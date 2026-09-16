@@ -1,0 +1,41 @@
+use serde::Serialize;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum AppError {
+    #[error("vault is locked")]
+    Locked,
+    #[error("vault already exists")]
+    VaultExists,
+    #[error("vault does not exist")]
+    VaultMissing,
+    #[error("invalid master password")]
+    InvalidPassword,
+    #[error("invalid input")]
+    InvalidInput,
+    #[error("item not found")]
+    ItemNotFound,
+    #[error("decryption failed")]
+    Decryption,
+    #[error("cryptographic operation failed")]
+    Crypto,
+    #[error("database error")]
+    Database(#[from] rusqlite::Error),
+    #[error("serialization error")]
+    Serde(#[from] serde_json::Error),
+    #[error("clipboard error")]
+    Clipboard,
+    #[error("internal error")]
+    Internal,
+}
+
+impl Serialize for AppError {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, AppError>;

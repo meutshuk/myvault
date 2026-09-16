@@ -1,0 +1,237 @@
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::error::Result;
+
+const SCHEMA_VERSION: i64 = 1;
+
+const V1_SCHEMA: &str = "
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE items (
+  id         TEXT PRIMARY KEY,
+  item_type  TEXT NOT NULL,
+  ciphertext BLOB NOT NULL,
+  nonce      BLOB NOT NULL,
+  version    INTEGER NOT NULL DEFAULT 1,
+  deleted    INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE INDEX idx_items_type ON items (item_type, deleted);
+";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemRecord {
+    pub id: String,
+    pub item_type: String,
+    pub ciphertext: Vec<u8>,
+    pub nonce: Vec<u8>,
+    pub version: i64,
+    pub deleted: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+pub fn open(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+#[cfg(test)]
+pub fn open_in_memory() -> Result<Connection> {
+    let conn = Connection::open_in_memory()?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+pub fn migrate(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version < 1 {
+        conn.execute_batch(V1_SCHEMA)?;
+    }
+    if version < SCHEMA_VERSION {
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    Ok(())
+}
+
+pub fn get_meta(conn: &Connection, key: &str) -> Result<Option<String>> {
+    let value = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(value)
+}
+
+pub fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
+    conn.execute(
+        "INSERT INTO items (id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(id) DO UPDATE SET
+           item_type  = excluded.item_type,
+           ciphertext = excluded.ciphertext,
+           nonce      = excluded.nonce,
+           version    = excluded.version,
+           deleted    = excluded.deleted,
+           updated_at = excluded.updated_at",
+        params![
+            record.id,
+            record.item_type,
+            record.ciphertext,
+            record.nonce,
+            record.version,
+            record.deleted,
+            record.created_at,
+            record.updated_at,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn get_item(conn: &Connection, id: &str) -> Result<Option<ItemRecord>> {
+    let record = conn
+        .query_row(
+            "SELECT id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at
+             FROM items WHERE id = ?1",
+            params![id],
+            map_record,
+        )
+        .optional()?;
+    Ok(record)
+}
+
+pub fn list_items(conn: &Connection, include_deleted: bool) -> Result<Vec<ItemRecord>> {
+    let sql = if include_deleted {
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at
+         FROM items ORDER BY updated_at DESC"
+    } else {
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at
+         FROM items WHERE deleted = 0 ORDER BY updated_at DESC"
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map([], map_record)?;
+    let mut records = Vec::new();
+    for row in rows {
+        records.push(row?);
+    }
+    Ok(records)
+}
+
+pub fn now(conn: &Connection) -> Result<String> {
+    let value = conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
+        row.get(0)
+    })?;
+    Ok(value)
+}
+fn map_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ItemRecord> {
+    Ok(ItemRecord {
+        id: row.get(0)?,
+        item_type: row.get(1)?,
+        ciphertext: row.get(2)?,
+        nonce: row.get(3)?,
+        version: row.get(4)?,
+        deleted: row.get::<_, i64>(5)? != 0,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(id: &str, item_type: &str, version: i64) -> ItemRecord {
+        ItemRecord {
+            id: id.to_string(),
+            item_type: item_type.to_string(),
+            ciphertext: vec![1, 2, 3],
+            nonce: vec![0; 12],
+            version,
+            deleted: false,
+            created_at: "2026-01-01T00:00:00.000Z".to_string(),
+            updated_at: "2026-01-01T00:00:00.000Z".to_string(),
+        }
+    }
+
+    #[test]
+    fn migration_is_idempotent() {
+        let conn = open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn meta_roundtrip_and_overwrite() {
+        let conn = open_in_memory().unwrap();
+        assert_eq!(get_meta(&conn, "kdf_params").unwrap(), None);
+        set_meta(&conn, "kdf_params", "{\"version\":1}").unwrap();
+        assert_eq!(
+            get_meta(&conn, "kdf_params").unwrap().as_deref(),
+            Some("{\"version\":1}")
+        );
+        set_meta(&conn, "kdf_params", "{\"version\":2}").unwrap();
+        assert_eq!(
+            get_meta(&conn, "kdf_params").unwrap().as_deref(),
+            Some("{\"version\":2}")
+        );
+    }
+
+    #[test]
+    fn item_upsert_inserts_and_updates() {
+        let conn = open_in_memory().unwrap();
+        upsert_item(&conn, &record("id-1", "login", 1)).unwrap();
+        let stored = get_item(&conn, "id-1").unwrap().unwrap();
+        assert_eq!(stored.version, 1);
+
+        let mut updated = record("id-1", "login", 2);
+        updated.ciphertext = vec![9, 9, 9];
+        upsert_item(&conn, &updated).unwrap();
+
+        let stored = get_item(&conn, "id-1").unwrap().unwrap();
+        assert_eq!(stored.version, 2);
+        assert_eq!(stored.ciphertext, vec![9, 9, 9]);
+        assert_eq!(list_items(&conn, false).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn get_missing_item_returns_none() {
+        let conn = open_in_memory().unwrap();
+        assert!(get_item(&conn, "missing").unwrap().is_none());
+    }
+
+    #[test]
+    fn deleted_items_are_excluded_by_default() {
+        let conn = open_in_memory().unwrap();
+        upsert_item(&conn, &record("id-1", "login", 1)).unwrap();
+        let mut tombstone = record("id-2", "login", 2);
+        tombstone.deleted = true;
+        upsert_item(&conn, &tombstone).unwrap();
+
+        assert_eq!(list_items(&conn, false).unwrap().len(), 1);
+        assert_eq!(list_items(&conn, true).unwrap().len(), 2);
+    }
+}

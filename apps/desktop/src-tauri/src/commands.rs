@@ -1,0 +1,110 @@
+use std::time::Duration;
+
+use tauri::State;
+use zeroize::Zeroizing;
+
+use crate::clipboard;
+use crate::error::{AppError, Result};
+use crate::generator::{self, PasswordOptions};
+use crate::state::{persist_settings, AppState, Settings};
+use crate::vault::{self, ItemIndexEntry, ItemPayload, VaultStatus};
+
+#[tauri::command]
+pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {
+    let conn = state.db();
+    let session = state.vault();
+    vault::status(&conn, &session)
+}
+
+#[tauri::command]
+pub fn vault_create(state: State<AppState>, password: String) -> Result<()> {
+    let password = Zeroizing::new(password);
+    let conn = state.db();
+    vault::create(&conn, password.as_bytes())?;
+    let mut session = state.vault();
+    vault::unlock(&conn, &mut session, password.as_bytes())?;
+    state.touch();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn vault_unlock(state: State<AppState>, password: String) -> Result<()> {
+    let password = Zeroizing::new(password);
+    let conn = state.db();
+    let mut session = state.vault();
+    vault::unlock(&conn, &mut session, password.as_bytes())?;
+    state.touch();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn vault_lock(state: State<AppState>) -> Result<()> {
+    state.vault().lock();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn item_list(state: State<AppState>) -> Result<Vec<ItemIndexEntry>> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::list_items(&conn, &session)
+}
+
+#[tauri::command]
+pub fn item_get(state: State<AppState>, id: String) -> Result<ItemPayload> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::get_item(&conn, &session, &id)
+}
+
+#[tauri::command]
+pub fn item_save(
+    state: State<AppState>,
+    id: Option<String>,
+    payload: ItemPayload,
+) -> Result<String> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::save_item(&conn, &session, id, &payload)
+}
+
+#[tauri::command]
+pub fn item_delete(state: State<AppState>, id: String) -> Result<()> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::delete_item(&conn, &session, &id)
+}
+
+#[tauri::command]
+pub fn item_copy_field(state: State<AppState>, id: String, field: String) -> Result<()> {
+    let clear_after = Duration::from_secs(state.settings().clipboard_clear_secs);
+    let conn = state.db();
+    let session = state.vault();
+    let payload = vault::get_item(&conn, &session, &id)?;
+    let value = payload.field(&field).ok_or(AppError::InvalidInput)?;
+    clipboard::copy_secret(value, clear_after)?;
+    state.touch();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn generator_generate(options: PasswordOptions) -> Result<String> {
+    generator::generate_password(&options)
+}
+
+#[tauri::command]
+pub fn settings_get(state: State<AppState>) -> Result<Settings> {
+    Ok(state.settings().clone())
+}
+
+#[tauri::command]
+pub fn settings_set(state: State<AppState>, settings: Settings) -> Result<()> {
+    let conn = state.db();
+    persist_settings(&conn, &settings)?;
+    *state.settings() = settings;
+    Ok(())
+}

@@ -1,0 +1,145 @@
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
+use crate::storage;
+use crate::vault::VaultSession;
+
+const META_SETTINGS: &str = "settings";
+const MIN_AUTO_LOCK_SECS: u64 = 30;
+const MAX_AUTO_LOCK_SECS: u64 = 86_400;
+const MIN_CLIPBOARD_SECS: u64 = 5;
+const MAX_CLIPBOARD_SECS: u64 = 300;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Settings {
+    pub auto_lock_secs: u64,
+    pub clipboard_clear_secs: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            auto_lock_secs: 300,
+            clipboard_clear_secs: 45,
+        }
+    }
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<()> {
+        if !(MIN_AUTO_LOCK_SECS..=MAX_AUTO_LOCK_SECS).contains(&self.auto_lock_secs)
+            || !(MIN_CLIPBOARD_SECS..=MAX_CLIPBOARD_SECS).contains(&self.clipboard_clear_secs)
+        {
+            return Err(crate::error::AppError::InvalidInput);
+        }
+        Ok(())
+    }
+}
+
+pub fn load_settings(conn: &Connection) -> Result<Settings> {
+    match storage::get_meta(conn, META_SETTINGS)? {
+        Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+        None => Ok(Settings::default()),
+    }
+}
+
+pub fn save_settings(conn: &Connection, settings: &Settings) -> Result<()> {
+    settings.validate()?;
+    storage::set_meta(conn, META_SETTINGS, &serde_json::to_string(settings)?)
+}
+
+pub fn persist_settings(conn: &Connection, settings: &Settings) -> Result<()> {
+    save_settings(conn, settings)
+}
+
+pub struct AppState {
+    db: Mutex<Connection>,
+    vault: Mutex<VaultSession>,
+    settings: Mutex<Settings>,
+    activity: Mutex<Instant>,
+}
+
+impl AppState {
+    pub fn new(conn: Connection) -> Result<Self> {
+        let settings = load_settings(&conn)?;
+        Ok(Self {
+            db: Mutex::new(conn),
+            vault: Mutex::new(VaultSession::default()),
+            settings: Mutex::new(settings),
+            activity: Mutex::new(Instant::now()),
+        })
+    }
+
+    pub fn db(&self) -> MutexGuard<'_, Connection> {
+        self.db
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn vault(&self) -> MutexGuard<'_, VaultSession> {
+        self.vault
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn settings(&self) -> MutexGuard<'_, Settings> {
+        self.settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn touch(&self) {
+        if let Ok(mut activity) = self.activity.lock() {
+            *activity = Instant::now();
+        }
+    }
+
+    pub fn idle_for(&self) -> Duration {
+        self.activity
+            .lock()
+            .map(|activity| activity.elapsed())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_defaults_are_valid() {
+        assert!(Settings::default().validate().is_ok());
+    }
+
+    #[test]
+    fn settings_reject_out_of_range_values() {
+        let too_short = Settings {
+            auto_lock_secs: 1,
+            ..Settings::default()
+        };
+        assert!(too_short.validate().is_err());
+
+        let too_long = Settings {
+            clipboard_clear_secs: 10_000,
+            ..Settings::default()
+        };
+        assert!(too_long.validate().is_err());
+    }
+
+    #[test]
+    fn settings_roundtrip_through_meta() {
+        let conn = storage::open_in_memory().unwrap();
+        assert_eq!(load_settings(&conn).unwrap(), Settings::default());
+
+        let custom = Settings {
+            auto_lock_secs: 120,
+            clipboard_clear_secs: 30,
+        };
+        save_settings(&conn, &custom).unwrap();
+        assert_eq!(load_settings(&conn).unwrap(), custom);
+    }
+}
