@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const V1_SCHEMA: &str = "
 CREATE TABLE meta (
@@ -24,11 +24,6 @@ CREATE TABLE items (
 );
 
 CREATE INDEX idx_items_type ON items (item_type, deleted);
-";
-
-const V2_SCHEMA: &str = "
-ALTER TABLE items ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE items ADD COLUMN synced_version INTEGER NOT NULL DEFAULT 0;
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,11 +59,32 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     if version < 1 {
         conn.execute_batch(V1_SCHEMA)?;
     }
-    if version < 2 {
-        conn.execute_batch(V2_SCHEMA)?;
-    }
+    ensure_column(conn, "items", "dirty", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(
+        conn,
+        "items",
+        "synced_version",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
     if version < SCHEMA_VERSION {
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    Ok(())
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut statement = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names: Vec<String> = statement
+        .query_map([], |row| row.get(1))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(names.iter().any(|name| name == column))
+}
+
+fn ensure_column(conn: &Connection, table: &str, column: &str, declaration: &str) -> Result<()> {
+    if !column_exists(conn, table, column)? {
+        conn.execute_batch(&format!(
+            "ALTER TABLE {table} ADD COLUMN {column} {declaration};"
+        ))?;
     }
     Ok(())
 }
@@ -242,6 +258,39 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn migrating_a_stale_v2_database_adds_the_missing_column() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE items (
+               id TEXT PRIMARY KEY,
+               item_type TEXT NOT NULL,
+               ciphertext BLOB NOT NULL,
+               nonce BLOB NOT NULL,
+               version INTEGER NOT NULL DEFAULT 1,
+               deleted INTEGER NOT NULL DEFAULT 0,
+               created_at TEXT NOT NULL DEFAULT '',
+               updated_at TEXT NOT NULL DEFAULT '',
+               dirty INTEGER NOT NULL DEFAULT 0
+             );
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        assert!(column_exists(&conn, "items", "synced_version").unwrap());
+        assert!(column_exists(&conn, "items", "dirty").unwrap());
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+
+        upsert_item(&conn, &record("id-1", "login", 1)).unwrap();
+        assert!(get_item(&conn, "id-1").unwrap().is_some());
     }
 
     #[test]
