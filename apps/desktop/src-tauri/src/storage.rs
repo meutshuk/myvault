@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const V1_SCHEMA: &str = "
 CREATE TABLE meta (
@@ -26,6 +26,10 @@ CREATE TABLE items (
 CREATE INDEX idx_items_type ON items (item_type, deleted);
 ";
 
+const V2_SCHEMA: &str = "
+ALTER TABLE items ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
+";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemRecord {
     pub id: String,
@@ -34,6 +38,7 @@ pub struct ItemRecord {
     pub nonce: Vec<u8>,
     pub version: i64,
     pub deleted: bool,
+    pub dirty: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -56,6 +61,9 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version < 1 {
         conn.execute_batch(V1_SCHEMA)?;
+    }
+    if version < 2 {
+        conn.execute_batch(V2_SCHEMA)?;
     }
     if version < SCHEMA_VERSION {
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -85,14 +93,15 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> {
 
 pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
     conn.execute(
-        "INSERT INTO items (id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO items (id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(id) DO UPDATE SET
            item_type  = excluded.item_type,
            ciphertext = excluded.ciphertext,
            nonce      = excluded.nonce,
            version    = excluded.version,
            deleted    = excluded.deleted,
+           dirty      = excluded.dirty,
            updated_at = excluded.updated_at",
         params![
             record.id,
@@ -101,6 +110,7 @@ pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
             record.nonce,
             record.version,
             record.deleted,
+            record.dirty,
             record.created_at,
             record.updated_at,
         ],
@@ -111,7 +121,7 @@ pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
 pub fn get_item(conn: &Connection, id: &str) -> Result<Option<ItemRecord>> {
     let record = conn
         .query_row(
-            "SELECT id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at
+            "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
              FROM items WHERE id = ?1",
             params![id],
             map_record,
@@ -122,10 +132,10 @@ pub fn get_item(conn: &Connection, id: &str) -> Result<Option<ItemRecord>> {
 
 pub fn list_items(conn: &Connection, include_deleted: bool) -> Result<Vec<ItemRecord>> {
     let sql = if include_deleted {
-        "SELECT id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
          FROM items ORDER BY updated_at DESC"
     } else {
-        "SELECT id, item_type, ciphertext, nonce, version, deleted, created_at, updated_at
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
          FROM items WHERE deleted = 0 ORDER BY updated_at DESC"
     };
     let mut stmt = conn.prepare(sql)?;
@@ -135,6 +145,27 @@ pub fn list_items(conn: &Connection, include_deleted: bool) -> Result<Vec<ItemRe
         records.push(row?);
     }
     Ok(records)
+}
+
+pub fn list_dirty_items(conn: &Connection) -> Result<Vec<ItemRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
+         FROM items WHERE dirty = 1 ORDER BY updated_at ASC",
+    )?;
+    let rows = stmt.query_map([], map_record)?;
+    let mut records = Vec::new();
+    for row in rows {
+        records.push(row?);
+    }
+    Ok(records)
+}
+
+pub fn mark_synced(conn: &Connection, id: &str, version: i64, updated_at: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE items SET dirty = 0, version = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id, version, updated_at],
+    )?;
+    Ok(())
 }
 
 pub fn now(conn: &Connection) -> Result<String> {
@@ -151,8 +182,9 @@ fn map_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ItemRecord> {
         nonce: row.get(3)?,
         version: row.get(4)?,
         deleted: row.get::<_, i64>(5)? != 0,
-        created_at: row.get(6)?,
-        updated_at: row.get(7)?,
+        dirty: row.get::<_, i64>(6)? != 0,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
     })
 }
 
@@ -168,9 +200,31 @@ mod tests {
             nonce: vec![0; 12],
             version,
             deleted: false,
+            dirty: false,
             created_at: "2026-01-01T00:00:00.000Z".to_string(),
             updated_at: "2026-01-01T00:00:00.000Z".to_string(),
         }
+    }
+
+    #[test]
+    fn dirty_items_track_pending_sync() {
+        let conn = open_in_memory().unwrap();
+        let mut pending = record("id-1", "login", 1);
+        pending.dirty = true;
+        upsert_item(&conn, &pending).unwrap();
+        upsert_item(&conn, &record("id-2", "note", 1)).unwrap();
+
+        let dirty = list_dirty_items(&conn).unwrap();
+        assert_eq!(dirty.len(), 1);
+        assert_eq!(dirty[0].id, "id-1");
+
+        mark_synced(&conn, "id-1", 4, "2026-02-02T00:00:00.000Z").unwrap();
+        assert!(list_dirty_items(&conn).unwrap().is_empty());
+
+        let synced = get_item(&conn, "id-1").unwrap().unwrap();
+        assert_eq!(synced.version, 4);
+        assert_eq!(synced.updated_at, "2026-02-02T00:00:00.000Z");
+        assert!(!synced.dirty);
     }
 
     #[test]

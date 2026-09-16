@@ -310,6 +310,7 @@ pub fn save_item(
         nonce: envelope.nonce,
         version,
         deleted: false,
+        dirty: true,
         created_at,
         updated_at: now,
     };
@@ -323,6 +324,7 @@ pub fn delete_item(conn: &Connection, session: &VaultSession, id: &str) -> Resul
     let mut tombstone = record.clone();
     tombstone.deleted = true;
     tombstone.version += 1;
+    tombstone.dirty = true;
     tombstone.updated_at = storage::now(conn)?;
     storage::upsert_item(conn, &tombstone)?;
     Ok(())

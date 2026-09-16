@@ -32,6 +32,8 @@ russh = { version = "=0.63.1", default-features = false, features = ["ring", "rs
 tokio = { version = "1.53.1", features = ["rt", "sync", "io-util", "macros", "time"] }
 base64 = "0.23.1"
 ssh-key = { version = "0.7.0-rc.11", features = ["rand_core", "getrandom"] }
+hkdf = "0.13.0"
+sha2 = "0.11.0"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
