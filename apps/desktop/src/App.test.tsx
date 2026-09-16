@@ -4,7 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/ipc")>();
   const { fakeApi } = await import("./test/fakeIpc");
-  return { ...actual, api: fakeApi, onVaultLocked: vi.fn().mockResolvedValue(() => {}) };
+  const noopListener = vi.fn().mockResolvedValue(() => {});
+  return {
+    ...actual,
+    api: fakeApi,
+    onVaultLocked: noopListener,
+    onSshOutput: noopListener,
+    onSshClosed: noopListener,
+    onSshHostKeyUnknown: noopListener,
+    onSshHostKeyMismatch: noopListener,
+  };
 });
 
 import App from "./App";

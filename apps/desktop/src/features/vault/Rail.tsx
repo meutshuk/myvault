@@ -1,4 +1,4 @@
-export type Filter = "all" | "login" | "note";
+export type Filter = "all" | "login" | "note" | "ssh";
 
 type Props = {
   counts: Record<Filter, number>;
@@ -13,6 +13,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All items" },
   { key: "login", label: "Logins" },
   { key: "note", label: "Notes" },
+  { key: "ssh", label: "SSH" },
 ];
 
 export function Rail({ counts, filter, onFilter, onNewItem, onSettings, onLock }: Props) {

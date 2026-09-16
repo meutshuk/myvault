@@ -22,13 +22,17 @@ const login: LoginItem = {
 
 beforeEach(() => resetFakeApi());
 
-function renderDetail(overrides: { onDeleted?: () => void; onEdit?: () => void } = {}) {
+function renderDetail(
+  overrides: { onDeleted?: () => void; onEdit?: () => void; onConnect?: (id: string) => void } = {},
+) {
   return render(
     <ItemDetail
       id="1"
       copyClearSecs={45}
+      items={[]}
       onEdit={overrides.onEdit ?? (() => {})}
       onDeleted={overrides.onDeleted ?? (() => {})}
+      onConnect={overrides.onConnect ?? (() => {})}
     />,
   );
 }

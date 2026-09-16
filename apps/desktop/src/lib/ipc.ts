@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type ItemType = "login" | "note";
+export type ItemType = "login" | "note" | "ssh_key" | "ssh_host";
 
 export type LoginItem = {
   type: "login";
@@ -20,7 +20,40 @@ export type NoteItem = {
   content: string;
 };
 
-export type ItemPayload = LoginItem | NoteItem;
+export type SshKeyItem = {
+  type: "ssh_key";
+  schema_version?: number;
+  name: string;
+  key_type: string;
+  public_key: string;
+  private_key: string;
+  passphrase: string;
+  notes: string;
+};
+
+export type SshAuth =
+  | { method: "key"; key_item_id: string }
+  | { method: "password"; login_item_id: string };
+
+export type SshHostKey = {
+  key_type: string;
+  fingerprint: string;
+  added_at: string;
+};
+
+export type SshHostItem = {
+  type: "ssh_host";
+  schema_version?: number;
+  name: string;
+  hostname: string;
+  port: number;
+  username: string;
+  auth: SshAuth;
+  host_keys: SshHostKey[];
+  notes: string;
+};
+
+export type ItemPayload = LoginItem | NoteItem | SshKeyItem | SshHostItem;
 
 export type ItemIndexEntry = {
   id: string;
@@ -48,6 +81,30 @@ export type PasswordOptions = {
   symbols: boolean;
 };
 
+export type SshKeySummary = {
+  id: string;
+  key_type: string;
+  public_key: string;
+};
+
+export type SshHostKeyPrompt = {
+  session_id: string;
+  host: string;
+  port: number;
+  key_type: string;
+  fingerprint: string;
+};
+
+export type SshOutputEvent = {
+  session_id: string;
+  data: string;
+};
+
+export type SshClosedEvent = {
+  session_id: string;
+  reason: string;
+};
+
 export function toMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -71,10 +128,45 @@ export const api = {
   generatePassword: (options: PasswordOptions) =>
     invoke<string>("generator_generate", { options }),
 
+  sshKeyGenerate: (name: string, keyType: string) =>
+    invoke<SshKeySummary>("ssh_key_generate", { name, keyType }),
+  sshKeyImport: (name: string, privateKey: string, passphrase: string) =>
+    invoke<SshKeySummary>("ssh_key_import", { name, privateKey, passphrase }),
+  sshConnect: (hostItemId: string, cols?: number, rows?: number) =>
+    invoke<string>("ssh_connect", { hostItemId, cols, rows }),
+  sshRespondHostkey: (sessionId: string, accept: boolean, remember: boolean) =>
+    invoke<void>("ssh_respond_hostkey", { sessionId, accept, remember }),
+  terminalWrite: (sessionId: string, data: string) =>
+    invoke<void>("terminal_write", { sessionId, data }),
+  terminalResize: (sessionId: string, cols: number, rows: number) =>
+    invoke<void>("terminal_resize", { sessionId, cols, rows }),
+  terminalDisconnect: (sessionId: string) =>
+    invoke<void>("terminal_disconnect", { sessionId }),
+
   settingsGet: () => invoke<Settings>("settings_get"),
   settingsSet: (settings: Settings) => invoke<void>("settings_set", { settings }),
 };
 
 export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {
   return listen("vault-locked", () => handler());
+}
+
+export function onSshOutput(handler: (payload: SshOutputEvent) => void): Promise<UnlistenFn> {
+  return listen<SshOutputEvent>("ssh-output", (event) => handler(event.payload));
+}
+
+export function onSshClosed(handler: (payload: SshClosedEvent) => void): Promise<UnlistenFn> {
+  return listen<SshClosedEvent>("ssh-closed", (event) => handler(event.payload));
+}
+
+export function onSshHostKeyUnknown(
+  handler: (payload: SshHostKeyPrompt) => void,
+): Promise<UnlistenFn> {
+  return listen<SshHostKeyPrompt>("ssh-hostkey-unknown", (event) => handler(event.payload));
+}
+
+export function onSshHostKeyMismatch(
+  handler: (payload: SshHostKeyPrompt) => void,
+): Promise<UnlistenFn> {
+  return listen<SshHostKeyPrompt>("ssh-hostkey-mismatch", (event) => handler(event.payload));
 }

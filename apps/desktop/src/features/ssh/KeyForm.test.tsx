@@ -1,0 +1,106 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../lib/ipc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/ipc")>();
+  const { fakeApi } = await import("../../test/fakeIpc");
+  return { ...actual, api: fakeApi };
+});
+
+import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
+import type { SshKeyItem } from "../../lib/ipc";
+import { KeyForm } from "./KeyForm";
+
+beforeEach(() => resetFakeApi());
+
+describe("KeyForm", () => {
+  it("generates a key in Rust and reports the new id", async () => {
+    fakeApi.sshKeyGenerate.mockResolvedValue({
+      id: "key-1",
+      key_type: "ssh-ed25519",
+      public_key: "ssh-ed25519 AAAA",
+    });
+    const onCreated = vi.fn();
+
+    render(
+      <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "prod" } });
+    fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
+
+    await vi.waitFor(() => expect(fakeApi.sshKeyGenerate).toHaveBeenCalledWith("prod", "ssh-ed25519"));
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
+  });
+
+  it("imports a pasted private key", async () => {
+    fakeApi.sshKeyImport.mockResolvedValue({
+      id: "key-2",
+      key_type: "ssh-ed25519",
+      public_key: "ssh-ed25519 AAAA",
+    });
+    const onCreated = vi.fn();
+
+    render(
+      <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "imported" } });
+    fireEvent.click(screen.getByRole("tab", { name: /import/i }));
+    fireEvent.change(screen.getByLabelText(/private key/i), {
+      target: { value: "-----BEGIN OPENSSH PRIVATE KEY-----" },
+    });
+    fireEvent.change(screen.getByLabelText(/passphrase/i), { target: { value: "hunter42" } });
+    fireEvent.click(screen.getByRole("button", { name: /import key/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.sshKeyImport).toHaveBeenCalledWith(
+        "imported",
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "hunter42",
+      ),
+    );
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-2"));
+  });
+
+  it("requires a name before generating", () => {
+    const onCreated = vi.fn();
+    render(
+      <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
+    expect(screen.getByText(/give this key a name/i)).toBeInTheDocument();
+    expect(fakeApi.sshKeyGenerate).not.toHaveBeenCalled();
+  });
+
+  it("edits metadata while preserving the stored private key", async () => {
+    const item: SshKeyItem = {
+      type: "ssh_key",
+      name: "prod",
+      key_type: "ssh-ed25519",
+      public_key: "ssh-ed25519 AAAA",
+      private_key: "-----BEGIN OPENSSH PRIVATE KEY-----",
+      passphrase: "",
+      notes: "",
+    };
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <KeyForm id="key-1" item={item} onCreated={vi.fn()} onSave={onSave} onCancel={vi.fn()} />,
+    );
+
+    expect(screen.getByLabelText(/public key/i)).toHaveValue("ssh-ed25519 AAAA");
+    fireEvent.click(screen.getByRole("button", { name: /save key/i }));
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        "key-1",
+        expect.objectContaining({
+          type: "ssh_key",
+          name: "prod",
+          private_key: "-----BEGIN OPENSSH PRIVATE KEY-----",
+        }),
+      ),
+    );
+  });
+});

@@ -307,6 +307,12 @@ textarea {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
+}
+
+.content-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -467,4 +473,205 @@ textarea {
     transition: none !important;
     animation: none !important;
   }
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Workspace tabs */
+
+.tabstrip {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.tab {
+  padding: 6px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.tab-group {
+  display: flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+}
+
+.tab-group.is-active {
+  border-bottom-color: var(--accent);
+}
+
+.tab-label {
+  padding: 6px 4px 6px 12px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.tab-group.is-active .tab-label {
+  color: var(--text);
+}
+
+.tab-close {
+  padding: 6px 10px 6px 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-base);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tab-close:hover {
+  color: var(--danger);
+}
+
+/* Terminal */
+
+.terminal-panel {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.terminal {
+  position: absolute;
+  inset: 0;
+  padding: var(--space-2) 0 0 var(--space-2);
+  background: var(--ink);
+}
+
+/* Modal */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: rgba(10, 14, 15, 0.7);
+}
+
+.modal {
+  width: 100%;
+  max-width: 460px;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.modal-warning {
+  margin-top: var(--space-3);
+  color: var(--warn);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.fingerprint {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+.fingerprint dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.fingerprint dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.modal-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+/* Picker and segmented control */
+
+.chooser {
+  padding: var(--space-5) var(--space-6);
+}
+
+.chooser-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  max-width: 560px;
+}
+
+.chooser-option {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chooser-option:hover {
+  border-color: var(--accent);
+}
+
+.chooser-option span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  gap: 2px;
+}
+
+.segmented-option {
+  padding: 5px 14px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.segmented-option[aria-selected="true"] {
+  background: var(--accent-quiet);
+  color: var(--text);
 }

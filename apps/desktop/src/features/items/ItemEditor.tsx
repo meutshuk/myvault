@@ -4,13 +4,16 @@ import { api, toMessage, type ItemPayload } from "../../lib/ipc";
 type Props = {
   id: string | null;
   item: ItemPayload | null;
+  initialType?: "login" | "note";
   onSave: (id: string | null, payload: ItemPayload) => Promise<void>;
   onCancel: () => void;
 };
 
-export function ItemEditor({ id, item, onSave, onCancel }: Props) {
+export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }: Props) {
   const editing = item !== null;
-  const [type, setType] = useState<"login" | "note">(item?.type ?? "login");
+  const startingType: "login" | "note" =
+    item && (item.type === "login" || item.type === "note") ? item.type : initialType;
+  const [type, setType] = useState<"login" | "note">(startingType);
   const [name, setName] = useState(item?.name ?? "");
   const [username, setUsername] = useState(item?.type === "login" ? item.username : "");
   const [password, setPassword] = useState(item?.type === "login" ? item.password : "");

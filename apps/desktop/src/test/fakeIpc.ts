@@ -11,6 +11,13 @@ export const fakeApi = {
   itemDelete: vi.fn(),
   itemCopyField: vi.fn(),
   generatePassword: vi.fn(),
+  sshKeyGenerate: vi.fn(),
+  sshKeyImport: vi.fn(),
+  sshConnect: vi.fn(),
+  sshRespondHostkey: vi.fn(),
+  terminalWrite: vi.fn(),
+  terminalResize: vi.fn(),
+  terminalDisconnect: vi.fn(),
   settingsGet: vi.fn(),
   settingsSet: vi.fn(),
 };

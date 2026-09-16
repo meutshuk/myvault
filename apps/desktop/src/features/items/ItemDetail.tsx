@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { api, toMessage, type ItemPayload } from "../../lib/ipc";
+import { api, toMessage, type ItemIndexEntry, type ItemPayload } from "../../lib/ipc";
 
 type Props = {
   id: string;
   copyClearSecs: number;
+  items: ItemIndexEntry[];
   onEdit: (payload: ItemPayload) => void;
   onDeleted: () => void;
+  onConnect: (id: string) => void;
 };
 
 type LedgerRowProps = {
@@ -57,7 +59,18 @@ function LedgerRow({
   );
 }
 
-export function ItemDetail({ id, copyClearSecs, onEdit, onDeleted }: Props) {
+function itemName(items: ItemIndexEntry[], id: string): string {
+  return items.find((entry) => entry.id === id)?.name ?? "missing item";
+}
+
+export function ItemDetail({
+  id,
+  copyClearSecs,
+  items,
+  onEdit,
+  onDeleted,
+  onConnect,
+}: Props) {
   const [payload, setPayload] = useState<ItemPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -110,9 +123,19 @@ export function ItemDetail({ id, copyClearSecs, onEdit, onDeleted }: Props) {
       <header className="detail-head">
         <div>
           <h2 className="detail-title">{payload.name}</h2>
-          <p className="detail-kind">{payload.type === "login" ? "Login" : "Secure note"}</p>
+          <p className="detail-kind">
+            {payload.type === "login" && "Login"}
+            {payload.type === "note" && "Secure note"}
+            {payload.type === "ssh_key" && "SSH key"}
+            {payload.type === "ssh_host" && "SSH host"}
+          </p>
         </div>
         <div className="detail-actions">
+          {payload.type === "ssh_host" && (
+            <button type="button" className="btn btn-primary" onClick={() => onConnect(id)}>
+              Connect
+            </button>
+          )}
           <button type="button" className="btn" onClick={() => onEdit(payload)}>
             Edit
           </button>
@@ -144,7 +167,7 @@ export function ItemDetail({ id, copyClearSecs, onEdit, onDeleted }: Props) {
       {error && <p className="error-text">{error}</p>}
 
       <div className="ledger">
-        {payload.type === "login" ? (
+        {payload.type === "login" && (
           <>
             <LedgerRow
               label="Username"
@@ -168,7 +191,9 @@ export function ItemDetail({ id, copyClearSecs, onEdit, onDeleted }: Props) {
             )}
             {payload.notes && <LedgerRow label="Notes" value={payload.notes} />}
           </>
-        ) : (
+        )}
+
+        {payload.type === "note" && (
           <LedgerRow
             label="Content"
             value={payload.content}
@@ -176,6 +201,50 @@ export function ItemDetail({ id, copyClearSecs, onEdit, onDeleted }: Props) {
             onCopy={() => copy("content")}
             copied={copied === "content"}
           />
+        )}
+
+        {payload.type === "ssh_key" && (
+          <>
+            <LedgerRow label="Key type" value={payload.key_type} mono />
+            <LedgerRow
+              label="Public key"
+              value={payload.public_key}
+              mono
+              onCopy={() => copy("public_key")}
+              copied={copied === "public_key"}
+            />
+            <LedgerRow label="Passphrase" value={payload.passphrase ? "Set" : "None"} />
+            <LedgerRow label="Private key" value="Stored in the vault" />
+            {payload.notes && <LedgerRow label="Notes" value={payload.notes} />}
+          </>
+        )}
+
+        {payload.type === "ssh_host" && (
+          <>
+            <LedgerRow label="Hostname" value={payload.hostname} mono />
+            <LedgerRow label="Port" value={String(payload.port)} mono />
+            <LedgerRow label="Username" value={payload.username} mono />
+            <LedgerRow
+              label="Authentication"
+              value={
+                payload.auth.method === "key"
+                  ? `SSH key: ${itemName(items, payload.auth.key_item_id)}`
+                  : `Password: ${itemName(items, payload.auth.login_item_id)}`
+              }
+            />
+            <LedgerRow
+              label="Host key"
+              value={
+                payload.host_keys.length === 0
+                  ? "Not trusted yet — you will be asked on first connect"
+                  : payload.host_keys
+                      .map((key) => `${key.key_type} ${key.fingerprint}`)
+                      .join("\n")
+              }
+              mono
+            />
+            {payload.notes && <LedgerRow label="Notes" value={payload.notes} />}
+          </>
         )}
       </div>
 
