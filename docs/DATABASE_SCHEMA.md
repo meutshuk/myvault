@@ -1,8 +1,10 @@
 # MyVault - Database Schema
 
-**Status:** `meta` and `items` are implemented (Phase 1). `known_hosts` lands in
-Phase 2 with the SSH client; the server schema lands in Phase 3. This document is
-the contract; migrations must match it or update it first.
+**Status:** `meta` and `items` are implemented (Phase 1), including `ssh_key` and
+`ssh_host` payloads (Phase 2). Trusted SSH host keys live inside the `ssh_host`
+item (`host_keys`), so there is no separate `known_hosts` table. The server schema
+lands in Phase 3. This document is the contract; migrations must match it or
+update it first.
 
 ## Rules
 
@@ -32,17 +34,11 @@ CREATE TABLE items (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX idx_items_type ON items (item_type, deleted);
-
-CREATE TABLE known_hosts (
-  host          TEXT NOT NULL,     -- hostname:port (stored encrypted, see note)
-  key_type      TEXT NOT NULL,     -- 'ssh-ed25519', 'rsa-sha2-256', ...
-  fingerprint   TEXT NOT NULL,     -- SHA256:base64 (OpenSSH format)
-  first_seen_at TEXT NOT NULL
-);
 ```
 
-Note: `known_hosts` rows are stored through the same encryption envelope helper as
-items (hostnames are sensitive); the shown columns describe the logical model.
+Trusted SSH host keys are not a separate table: they live in the encrypted
+`ssh_host` payload as `host_keys: [{ key_type, fingerprint, added_at }]`, so they
+sync with the host in Phase 3 and require no local-only trust store.
 
 ## Server (PostgreSQL, Phase 3)
 

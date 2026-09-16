@@ -74,8 +74,9 @@ document. Encrypted payload formats are never changed casually.
 | Clipboard | Secrets copied in Rust, never through the webview; auto-clear after 45 s where the platform allows |
 | Logging | Never log secrets, keys, decrypted payloads, terminal I/O, or SSH credentials. Errors surface codes, not secret-bearing messages. |
 | Crash/telemetry | No telemetry. No crash reports leave the machine by default. |
-| SSH keys | Decrypted on use only; zeroized after authentication. Never written to disk outside the encrypted vault; never sent to the server. |
-| Host fingerprints | TOFU with an explicit confirmation dialog; changed fingerprint = hard block. Reset requires a deliberate action in host settings. |
+| SSH keys | Generated/imported and decrypted only in Rust; used for auth then dropped. Never written outside the encrypted vault; never sent to the server. Generated keys never enter the webview. |
+| Host fingerprints | TOFU with an explicit confirmation dialog; changed fingerprint = hard block with no UI override. Trusted keys are stored in the encrypted `ssh_host` item. |
+| SSH sessions | PTY I/O stays between Rust and the terminal; never logged. Session count is bounded; host-key decisions time out to deny. All sessions end when the vault locks. |
 | Screenshots | Not prevented in v1; documented as a known limitation (OS-level tools exist). |
 | Password generator | OS CSPRNG; defaults 20 chars; passphrase mode is planned, not built |
 

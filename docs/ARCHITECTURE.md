@@ -78,11 +78,13 @@ All item content is a JSON document encrypted as a single blob. Types:
 
 // ssh_host
 { "type": "ssh_host", "schema_version": 1, "name": "prod-web", "hostname": "…",
-  "port": 22, "username": "deploy", "auth": { "method": "key", "key_item_id": "…" } }
+  "port": 22, "username": "deploy", "auth": { "method": "key", "key_item_id": "…" },
+  "host_keys": [ { "key_type": "ssh-ed25519", "fingerprint": "SHA256:…", "added_at": "…" } ] }
 ```
 
-`ssh_host` references its key by item id; both are encrypted, and references
-resolve after decryption. The server sees none of these fields.
+`ssh_host` references its key or login by item id; both are encrypted, and references
+resolve after decryption. Trusted host keys are stored in the host item itself, so
+trust travels with the host when sync lands. The server sees none of these fields.
 
 ## IPC design
 
@@ -148,6 +150,6 @@ docker compose up -d    # self-host stack (Phase 3+)
 |-------|------------------------------------------|-------------|
 | 0     | Scaffold, docs, CI, hardening baseline   | done        |
 | 1     | Local vault (usable offline)             | done        |
-| 2     | SSH terminal                             | next        |
-| 3     | Self-hosted sync backend                 | planned     |
+| 2     | SSH terminal                             | done        |
+| 3     | Self-hosted sync backend                 | next        |
 | 4     | Import/export, packaging, release        | planned     |

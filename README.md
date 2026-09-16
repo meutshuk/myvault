@@ -20,9 +20,10 @@ device.
 
 ## Status
 
-**Phase 0 - foundation** (scaffold, docs, CI). The vault and SSH terminal arrive
-in Phases 1-2; sync backend in Phase 3. See `docs/ARCHITECTURE.md` for the
-roadmap.
+**Phases 0-2 built:** the encrypted local vault (logins, notes, SSH keys, SSH
+hosts, generator, clipboard auto-clear) and the integrated SSH terminal with
+host-key verification. The self-hosted sync backend arrives in Phase 3. See
+`docs/ARCHITECTURE.md` for the roadmap.
 
 ## Stack
 

@@ -55,6 +55,9 @@ without sudo; verified on this machine).
 - Clipboard writes happen in Rust (`item_copy_field`), not the webview.
 - Changed SSH host fingerprint = hard block by default.
 - Vault lock zeroizes keys and terminates SSH sessions (fail closed).
+- Trusted SSH host keys live in the `ssh_host` item; `ssh_connect` takes only a
+  host item id (never host/port/credentials from JS). Keys created via
+  `ssh_key_generate` are generated in and kept in the Rust core.
 
 Details: `docs/SECURITY_MODEL.md`. If a task requires violating an invariant,
 stop and flag it; do not silently change architecture.
@@ -72,11 +75,12 @@ stop and flag it; do not silently change architecture.
 
 ## Current status
 
-Phase 1 (local vault) is built: Argon2id + AES-256-GCM crypto core, SQLite
-storage, vault lifecycle with auto-lock, item CRUD (login/note), clipboard with
-auto-clear, password generator, and the React workbench UI. SSH terminal
-(Phase 2) and the sync backend (Phase 3) do not exist yet.
+Phases 0-2 are built: Argon2id + AES-256-GCM crypto core, SQLite storage, vault
+lifecycle with auto-lock, item CRUD (login/note/ssh_key/ssh_host), clipboard with
+auto-clear, password generator, the React workbench, and the SSH terminal
+(russh client, key/password auth, TOFU host-key verification, xterm.js tabs).
+The sync backend (Phase 3) does not exist yet.
 
 Frontend design tokens live in `apps/desktop/src/styles/tokens.css`. The only
 place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
-way.
+way. SSH session state is routed through `src/features/terminal/useSessions.ts`.
