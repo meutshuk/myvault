@@ -1,10 +1,28 @@
 from fastapi import FastAPI
 
+from app.config import get_settings
+from app.routers import auth, devices, items
+
 app = FastAPI(
     title="MyVault Sync API",
     version="0.0.0",
     description="Zero-knowledge encrypted vault synchronization.",
 )
+
+_settings = get_settings()
+if _settings.cors_origins:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_settings.cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+app.include_router(auth.router)
+app.include_router(devices.router)
+app.include_router(items.router)
 
 
 @app.get("/health")
