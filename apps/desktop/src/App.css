@@ -1,0 +1,57 @@
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e8e8ea;
+  background-color: #14151a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+.container {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+}
+
+h1 {
+  font-size: 2rem;
+  margin: 0 0 0.25rem;
+  letter-spacing: -0.02em;
+}
+
+.tagline {
+  color: #9a9aa5;
+  margin: 0 0 2rem;
+}
+
+.card {
+  border: 1px solid #2a2b33;
+  border-radius: 10px;
+  padding: 1.25rem 1.5rem;
+  background: #1a1b21;
+}
+
+.card h2 {
+  font-size: 1rem;
+  margin: 0 0 0.75rem;
+  color: #cfcfd6;
+}
+
+.card p {
+  margin: 0 0 0.5rem;
+  color: #9a9aa5;
+  line-height: 1.5;
+  font-size: 0.9rem;
+}
+
+.status {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #7ee2a8 !important;
+}

@@ -1,0 +1,19 @@
+{
+  "name": "myvault",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Self-hosted, open-source password manager with integrated SSH terminal",
+  "packageManager": "pnpm@9.4.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @myvault/desktop tauri dev",
+    "build": "pnpm --filter @myvault/desktop tauri build",
+    "test": "pnpm -r --if-present test",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm --filter @myvault/desktop typecheck",
+    "server:dev": "uv run --directory apps/server uvicorn app.main:app --reload --port 8000",
+    "server:test": "uv run --directory apps/server pytest"
+  }
+}

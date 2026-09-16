@@ -1,0 +1,25 @@
+# Node
+node_modules/
+dist/
+*.local
+
+# Rust
+target/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Env / secrets — never commit credentials
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+.idea/
