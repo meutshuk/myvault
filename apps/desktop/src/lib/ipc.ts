@@ -105,6 +105,27 @@ export type SshClosedEvent = {
   reason: string;
 };
 
+export type SyncStatus = {
+  configured: boolean;
+  server_url: string | null;
+  email: string | null;
+  device_id: string | null;
+};
+
+export type SyncReport = {
+  pushed: number;
+  pulled: number;
+  conflicts: number;
+};
+
+export type SyncDevice = {
+  id: string;
+  name: string;
+  created_at: string;
+  last_seen_at: string;
+  revoked: boolean;
+};
+
 export function toMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -145,6 +166,20 @@ export const api = {
 
   settingsGet: () => invoke<Settings>("settings_get"),
   settingsSet: (settings: Settings) => invoke<void>("settings_set", { settings }),
+
+  syncStatus: () => invoke<SyncStatus>("sync_status"),
+  accountRegister: (
+    serverUrl: string,
+    email: string,
+    password: string,
+    deviceName?: string,
+  ) => invoke<SyncStatus>("account_register", { serverUrl, email, password, deviceName }),
+  accountLogin: (serverUrl: string, email: string, password: string, deviceName?: string) =>
+    invoke<SyncStatus>("account_login", { serverUrl, email, password, deviceName }),
+  accountLogout: () => invoke<void>("account_logout"),
+  syncNow: () => invoke<SyncReport>("sync_now"),
+  syncDevices: () => invoke<SyncDevice[]>("sync_devices"),
+  syncRevokeDevice: (deviceId: string) => invoke<void>("sync_revoke_device", { deviceId }),
 };
 
 export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {

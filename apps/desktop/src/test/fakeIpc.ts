@@ -20,6 +20,13 @@ export const fakeApi = {
   terminalDisconnect: vi.fn(),
   settingsGet: vi.fn(),
   settingsSet: vi.fn(),
+  syncStatus: vi.fn(),
+  accountRegister: vi.fn(),
+  accountLogin: vi.fn(),
+  accountLogout: vi.fn(),
+  syncNow: vi.fn(),
+  syncDevices: vi.fn(),
+  syncRevokeDevice: vi.fn(),
 };
 
 export function resetFakeApi() {

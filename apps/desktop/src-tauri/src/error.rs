@@ -29,6 +29,10 @@ pub enum AppError {
     Ssh,
     #[error("ssh authentication failed")]
     SshAuth,
+    #[error("could not reach the sync server")]
+    Network,
+    #[error("the sync server rejected the request")]
+    Server,
     #[error("internal error")]
     Internal,
 }

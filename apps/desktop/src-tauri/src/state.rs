@@ -57,12 +57,18 @@ pub fn persist_settings(conn: &Connection, settings: &Settings) -> Result<()> {
     save_settings(conn, settings)
 }
 
+#[derive(Default)]
+pub struct SyncState {
+    pub access_token: Option<String>,
+}
+
 pub struct AppState {
     db: Mutex<Connection>,
     vault: Mutex<VaultSession>,
     settings: Mutex<Settings>,
     activity: Mutex<Instant>,
     ssh: SshService,
+    sync: Mutex<SyncState>,
 }
 
 impl AppState {
@@ -74,11 +80,18 @@ impl AppState {
             settings: Mutex::new(settings),
             activity: Mutex::new(Instant::now()),
             ssh: SshService::default(),
+            sync: Mutex::new(SyncState::default()),
         })
     }
 
     pub fn ssh(&self) -> &SshService {
         &self.ssh
+    }
+
+    pub fn sync(&self) -> MutexGuard<'_, SyncState> {
+        self.sync
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {

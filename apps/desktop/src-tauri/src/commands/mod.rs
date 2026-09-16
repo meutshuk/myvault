@@ -10,6 +10,7 @@ use crate::state::{persist_settings, AppState, Settings};
 use crate::vault::{self, ItemIndexEntry, ItemPayload, VaultStatus};
 
 pub mod ssh;
+pub mod sync;
 
 #[tauri::command]
 pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {

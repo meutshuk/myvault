@@ -28,6 +28,7 @@ CREATE INDEX idx_items_type ON items (item_type, deleted);
 
 const V2_SCHEMA: &str = "
 ALTER TABLE items ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN synced_version INTEGER NOT NULL DEFAULT 0;
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,7 @@ pub struct ItemRecord {
     pub version: i64,
     pub deleted: bool,
     pub dirty: bool,
+    pub synced_version: i64,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -93,8 +95,8 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> {
 
 pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
     conn.execute(
-        "INSERT INTO items (id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        "INSERT INTO items (id, item_type, ciphertext, nonce, version, deleted, dirty, synced_version, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(id) DO UPDATE SET
            item_type  = excluded.item_type,
            ciphertext = excluded.ciphertext,
@@ -102,6 +104,7 @@ pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
            version    = excluded.version,
            deleted    = excluded.deleted,
            dirty      = excluded.dirty,
+           synced_version = excluded.synced_version,
            updated_at = excluded.updated_at",
         params![
             record.id,
@@ -111,6 +114,7 @@ pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
             record.version,
             record.deleted,
             record.dirty,
+            record.synced_version,
             record.created_at,
             record.updated_at,
         ],
@@ -121,7 +125,7 @@ pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
 pub fn get_item(conn: &Connection, id: &str) -> Result<Option<ItemRecord>> {
     let record = conn
         .query_row(
-            "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
+            "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, synced_version, created_at, updated_at
              FROM items WHERE id = ?1",
             params![id],
             map_record,
@@ -132,10 +136,10 @@ pub fn get_item(conn: &Connection, id: &str) -> Result<Option<ItemRecord>> {
 
 pub fn list_items(conn: &Connection, include_deleted: bool) -> Result<Vec<ItemRecord>> {
     let sql = if include_deleted {
-        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, synced_version, created_at, updated_at
          FROM items ORDER BY updated_at DESC"
     } else {
-        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, synced_version, created_at, updated_at
          FROM items WHERE deleted = 0 ORDER BY updated_at DESC"
     };
     let mut stmt = conn.prepare(sql)?;
@@ -149,7 +153,7 @@ pub fn list_items(conn: &Connection, include_deleted: bool) -> Result<Vec<ItemRe
 
 pub fn list_dirty_items(conn: &Connection) -> Result<Vec<ItemRecord>> {
     let mut stmt = conn.prepare(
-        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, created_at, updated_at
+        "SELECT id, item_type, ciphertext, nonce, version, deleted, dirty, synced_version, created_at, updated_at
          FROM items WHERE dirty = 1 ORDER BY updated_at ASC",
     )?;
     let rows = stmt.query_map([], map_record)?;
@@ -162,7 +166,7 @@ pub fn list_dirty_items(conn: &Connection) -> Result<Vec<ItemRecord>> {
 
 pub fn mark_synced(conn: &Connection, id: &str, version: i64, updated_at: &str) -> Result<()> {
     conn.execute(
-        "UPDATE items SET dirty = 0, version = ?2, updated_at = ?3 WHERE id = ?1",
+        "UPDATE items SET dirty = 0, version = ?2, synced_version = ?2, updated_at = ?3 WHERE id = ?1",
         params![id, version, updated_at],
     )?;
     Ok(())
@@ -183,8 +187,9 @@ fn map_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ItemRecord> {
         version: row.get(4)?,
         deleted: row.get::<_, i64>(5)? != 0,
         dirty: row.get::<_, i64>(6)? != 0,
-        created_at: row.get(7)?,
-        updated_at: row.get(8)?,
+        synced_version: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
     })
 }
 
@@ -201,6 +206,7 @@ mod tests {
             version,
             deleted: false,
             dirty: false,
+            synced_version: 0,
             created_at: "2026-01-01T00:00:00.000Z".to_string(),
             updated_at: "2026-01-01T00:00:00.000Z".to_string(),
         }

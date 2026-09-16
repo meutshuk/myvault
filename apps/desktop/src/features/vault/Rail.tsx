@@ -5,6 +5,7 @@ type Props = {
   filter: Filter;
   onFilter: (filter: Filter) => void;
   onNewItem: () => void;
+  onAccount: () => void;
   onSettings: () => void;
   onLock: () => void;
 };
@@ -16,7 +17,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "ssh", label: "SSH" },
 ];
 
-export function Rail({ counts, filter, onFilter, onNewItem, onSettings, onLock }: Props) {
+export function Rail({ counts, filter, onFilter, onNewItem, onAccount, onSettings, onLock }: Props) {
   return (
     <nav className="rail" aria-label="Vault">
       <div className="rail-head">
@@ -39,6 +40,9 @@ export function Rail({ counts, filter, onFilter, onNewItem, onSettings, onLock }
       <div className="rail-actions">
         <button type="button" className="btn btn-primary" onClick={onNewItem}>
           New item
+        </button>
+        <button type="button" className="btn btn-quiet" onClick={onAccount}>
+          Account
         </button>
         <button type="button" className="btn btn-quiet" onClick={onSettings}>
           Settings

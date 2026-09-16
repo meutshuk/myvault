@@ -6,8 +6,8 @@ use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
 use crate::storage::{self, ItemRecord};
 
-const META_KDF_PARAMS: &str = "kdf_params";
-const META_WRAPPED_VAULT_KEY: &str = "wrapped_vault_key";
+pub const META_KDF_PARAMS: &str = "kdf_params";
+pub const META_WRAPPED_VAULT_KEY: &str = "wrapped_vault_key";
 const MIN_PASSWORD_LEN: usize = 8;
 
 pub const ITEM_TYPE_LOGIN: &str = "login";
@@ -129,6 +129,19 @@ impl ItemPayload {
         }
     }
 
+    pub fn with_name_suffix(&self, suffix: &str) -> ItemPayload {
+        let mut payload = self.clone();
+        match &mut payload {
+            ItemPayload::Login { name, .. }
+            | ItemPayload::Note { name, .. }
+            | ItemPayload::SshKey { name, .. }
+            | ItemPayload::SshHost { name, .. } => {
+                *name = format!("{name}{suffix}");
+            }
+        }
+        payload
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.name().trim().is_empty() {
             return Err(AppError::InvalidInput);
@@ -217,10 +230,38 @@ impl VaultSession {
             .map(|unlocked| &unlocked.key)
             .ok_or(AppError::Locked)
     }
+
+    pub fn vault_key(&self) -> Result<&Key> {
+        self.key()
+    }
 }
 
 pub fn exists(conn: &Connection) -> Result<bool> {
     Ok(storage::get_meta(conn, META_KDF_PARAMS)?.is_some())
+}
+
+pub fn read_kdf_params(conn: &Connection) -> Result<KdfParams> {
+    let json = storage::get_meta(conn, META_KDF_PARAMS)?.ok_or(AppError::VaultMissing)?;
+    Ok(serde_json::from_str(&json)?)
+}
+
+pub fn read_wrapped_vault_key(conn: &Connection) -> Result<Envelope> {
+    let json = storage::get_meta(conn, META_WRAPPED_VAULT_KEY)?.ok_or(AppError::VaultMissing)?;
+    Ok(serde_json::from_str(&json)?)
+}
+
+pub fn write_vault_material(
+    conn: &Connection,
+    params: &KdfParams,
+    wrapped: &Envelope,
+) -> Result<()> {
+    storage::set_meta(conn, META_KDF_PARAMS, &serde_json::to_string(params)?)?;
+    storage::set_meta(
+        conn,
+        META_WRAPPED_VAULT_KEY,
+        &serde_json::to_string(wrapped)?,
+    )?;
+    Ok(())
 }
 
 pub fn status(conn: &Connection, session: &VaultSession) -> Result<VaultStatus> {
@@ -311,6 +352,7 @@ pub fn save_item(
         version,
         deleted: false,
         dirty: true,
+        synced_version: 0,
         created_at,
         updated_at: now,
     };

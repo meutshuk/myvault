@@ -14,6 +14,7 @@ import { ItemDetail } from "../items/ItemDetail";
 import { ItemEditor } from "../items/ItemEditor";
 import { ItemList } from "../items/ItemList";
 import { SettingsPanel } from "../settings/SettingsPanel";
+import { AccountPanel } from "../sync/AccountPanel";
 import { HostForm } from "../ssh/HostForm";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { KeyForm } from "../ssh/KeyForm";
@@ -27,6 +28,7 @@ type View =
   | { mode: "editor"; id: string | null; item: ItemPayload | null; initialType: "login" | "note" }
   | { mode: "key"; id: string | null; item: SshKeyItem | null }
   | { mode: "host"; id: string | null; item: SshHostItem | null }
+  | { mode: "account" }
   | { mode: "settings" };
 
 type Props = {
@@ -199,6 +201,9 @@ export function VaultShell({ settings, onLocked }: Props) {
         />
       );
     }
+    if (view.mode === "account") {
+      return <AccountPanel onClose={() => setView({ mode: "detail" })} />;
+    }
     if (view.mode === "chooser") {
       return (
         <div className="chooser">
@@ -317,6 +322,7 @@ export function VaultShell({ settings, onLocked }: Props) {
         filter={filter}
         onFilter={setFilter}
         onNewItem={() => setView({ mode: "chooser" })}
+        onAccount={() => setView({ mode: "account" })}
         onSettings={() => setView({ mode: "settings" })}
         onLock={lock}
       />

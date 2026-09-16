@@ -6,6 +6,7 @@ mod generator;
 mod ssh;
 mod state;
 mod storage;
+mod sync;
 mod vault;
 
 use std::time::Duration;
@@ -162,7 +163,14 @@ pub fn run() {
             commands::ssh::ssh_respond_hostkey,
             commands::ssh::terminal_write,
             commands::ssh::terminal_resize,
-            commands::ssh::terminal_disconnect
+            commands::ssh::terminal_disconnect,
+            commands::sync::sync_status,
+            commands::sync::account_register,
+            commands::sync::account_login,
+            commands::sync::account_logout,
+            commands::sync::sync_now,
+            commands::sync::sync_devices,
+            commands::sync::sync_revoke_device
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
