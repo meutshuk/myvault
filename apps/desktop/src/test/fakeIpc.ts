@@ -1,0 +1,22 @@
+import { vi } from "vitest";
+
+export const fakeApi = {
+  vaultStatus: vi.fn(),
+  vaultCreate: vi.fn(),
+  vaultUnlock: vi.fn(),
+  vaultLock: vi.fn(),
+  itemList: vi.fn(),
+  itemGet: vi.fn(),
+  itemSave: vi.fn(),
+  itemDelete: vi.fn(),
+  itemCopyField: vi.fn(),
+  generatePassword: vi.fn(),
+  settingsGet: vi.fn(),
+  settingsSet: vi.fn(),
+};
+
+export function resetFakeApi() {
+  for (const method of Object.values(fakeApi)) {
+    method.mockReset();
+  }
+}

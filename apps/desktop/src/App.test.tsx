@@ -1,18 +1,45 @@
 import { render, screen } from "@testing-library/react";
-import App from "./App";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn().mockResolvedValue({ name: "MyVault", version: "0.1.0" }),
-}));
+vi.mock("./lib/ipc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lib/ipc")>();
+  const { fakeApi } = await import("./test/fakeIpc");
+  return { ...actual, api: fakeApi, onVaultLocked: vi.fn().mockResolvedValue(() => {}) };
+});
+
+import App from "./App";
+import { fakeApi, resetFakeApi } from "./test/fakeIpc";
+
+beforeEach(() => resetFakeApi());
 
 describe("App", () => {
-  it("renders the product name", () => {
+  it("offers vault creation when none exists", async () => {
+    fakeApi.vaultStatus.mockResolvedValue({ exists: false, unlocked: false });
     render(<App />);
-    expect(screen.getByRole("heading", { name: "MyVault" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /create vault/i })).toBeInTheDocument();
   });
 
-  it("reports a healthy IPC bridge to the Rust core", async () => {
+  it("shows the unlock screen when the vault exists but is locked", async () => {
+    fakeApi.vaultStatus.mockResolvedValue({ exists: true, unlocked: false });
     render(<App />);
-    expect(await screen.findByText(/IPC connected/i)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^unlock$/i })).toBeInTheDocument();
+  });
+
+  it("shows the workbench with an empty state when unlocked", async () => {
+    fakeApi.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
+    fakeApi.itemList.mockResolvedValue([]);
+    fakeApi.settingsGet.mockResolvedValue({ auto_lock_secs: 300, clipboard_clear_secs: 45 });
+
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: /new item/i })).toBeInTheDocument();
+    expect(await screen.findByText(/nothing saved yet/i)).toBeInTheDocument();
+    expect(fakeApi.itemList).toHaveBeenCalled();
+  });
+
+  it("surfaces a status failure", async () => {
+    fakeApi.vaultStatus.mockRejectedValue("database error");
+    render(<App />);
+    expect(await screen.findByText(/database error/i)).toBeInTheDocument();
   });
 });

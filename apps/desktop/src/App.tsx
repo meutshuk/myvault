@@ -1,42 +1,71 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
 
-type AppInfo = {
-  name: string;
-  version: string;
-};
+import { LockScreen } from "./features/lock/LockScreen";
+import { VaultShell } from "./features/vault/VaultShell";
+import { api, onVaultLocked, toMessage, type Settings, type VaultStatus } from "./lib/ipc";
 
-type IpcState =
-  | { status: "checking" }
-  | { status: "connected"; info: AppInfo }
-  | { status: "error"; message: string };
-
-function App() {
-  const [ipc, setIpc] = useState<IpcState>({ status: "checking" });
+export default function App() {
+  const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    invoke<AppInfo>("app_info")
-      .then((info) => setIpc({ status: "connected", info }))
-      .catch((error: unknown) => setIpc({ status: "error", message: String(error) }));
+    api
+      .vaultStatus()
+      .then(setStatus)
+      .catch((err) => setError(toMessage(err)));
   }, []);
 
-  return (
-    <main className="container">
-      <h1>MyVault</h1>
-      <p className="tagline">Self-hosted password manager with an integrated SSH terminal.</p>
+  useEffect(() => {
+    const unlisten = onVaultLocked(() => {
+      setStatus((current) => (current ? { ...current, unlocked: false } : current));
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
+  }, []);
 
-      <section className="card">
-        <h2>Phase 0 — foundation</h2>
-        <p>Scaffold is running. The vault, SSH terminal, and sync server land in the next phases.</p>
-        <p className="status" data-testid="ipc-status">
-          {ipc.status === "checking" && "Checking Rust core…"}
-          {ipc.status === "connected" && `IPC connected — ${ipc.info.name} v${ipc.info.version}`}
-          {ipc.status === "error" && `IPC error: ${ipc.message}`}
-        </p>
-      </section>
-    </main>
+  useEffect(() => {
+    if (status?.unlocked) {
+      api
+        .settingsGet()
+        .then(setSettings)
+        .catch(() => setSettings(null));
+    }
+  }, [status?.unlocked]);
+
+  if (error) {
+    return (
+      <div className="lock-screen">
+        <div className="lock-panel">
+          <h1 className="wordmark">MyVault</h1>
+          <p className="error-text">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!status) {
+    return (
+      <div className="lock-screen">
+        <p className="muted">Opening vault…</p>
+      </div>
+    );
+  }
+
+  if (!status.unlocked) {
+    return (
+      <LockScreen
+        vaultExists={status.exists}
+        onUnlocked={() => setStatus({ exists: true, unlocked: true })}
+      />
+    );
+  }
+
+  return (
+    <VaultShell
+      settings={settings}
+      onLocked={() => setStatus({ exists: true, unlocked: false })}
+    />
   );
 }
-
-export default App;
