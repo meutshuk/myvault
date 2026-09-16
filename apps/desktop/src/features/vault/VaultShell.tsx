@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   api,
+  onMenu,
   toMessage,
   type ItemIndexEntry,
   type ItemPayload,
@@ -104,13 +105,53 @@ export function VaultShell({ settings, onLocked }: Props) {
     });
   }, [items, filter, query]);
 
-  async function lock() {
+  const lock = useCallback(async () => {
     try {
       await api.vaultLock();
     } finally {
       onLocked();
     }
-  }
+  }, [onLocked]);
+
+  useEffect(() => {
+    const unlisten = onMenu((action) => {
+      switch (action) {
+        case "new-login":
+          setView({ mode: "editor", id: null, item: null, initialType: "login" });
+          break;
+        case "new-note":
+          setView({ mode: "editor", id: null, item: null, initialType: "note" });
+          break;
+        case "new-ssh-key":
+          setView({ mode: "key", id: null, item: null });
+          break;
+        case "new-ssh-host":
+          setView({ mode: "host", id: null, item: null });
+          break;
+        case "settings":
+          setView({ mode: "settings" });
+          break;
+        case "lock-vault":
+          void lock();
+          break;
+        case "filter-all":
+        case "filter-login":
+        case "filter-note":
+        case "filter-ssh":
+          setActiveTab("vault");
+          setFilter(action.replace("filter-", "") as Filter);
+          break;
+        case "toggle-terminal":
+          setActiveTab((current) => (current === "terminal" ? "vault" : "terminal"));
+          break;
+        default:
+          break;
+      }
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
+  }, [lock]);
 
   const afterSave = useCallback(
     async (savedId: string) => {
@@ -334,6 +375,11 @@ export function VaultShell({ settings, onLocked }: Props) {
               </button>
             </span>
           ))}
+          {sessions.sessions.some((session) => session.status === "closed") && (
+            <button type="button" className="tab-close-all" onClick={sessions.closeClosed}>
+              Close closed
+            </button>
+          )}
         </div>
 
         {error && <p className="banner">{error}</p>}
@@ -356,6 +402,11 @@ export function VaultShell({ settings, onLocked }: Props) {
               registerWriter={sessions.registerWriter}
               unregisterWriter={sessions.unregisterWriter}
             />
+            {session.status === "closed" && (
+              <p className="terminal-status">
+                Session closed{session.reason ? ` · ${session.reason}` : ""}
+              </p>
+            )}
           </div>
         ))}
       </main>

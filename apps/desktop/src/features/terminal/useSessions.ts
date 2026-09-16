@@ -108,6 +108,18 @@ export function useSessions() {
     setActiveId((current) => (current === id ? null : current));
   }, []);
 
+  const closeClosed = useCallback(() => {
+    const closedIds = new Set(
+      sessions.filter((session) => session.status === "closed").map((session) => session.id),
+    );
+    for (const id of closedIds) {
+      writers.current.delete(id);
+      buffers.current.delete(id);
+    }
+    setSessions((current) => current.filter((session) => session.status !== "closed"));
+    setActiveId((current) => (current && closedIds.has(current) ? null : current));
+  }, [sessions]);
+
   const respondHostKey = useCallback(
     async (accept: boolean, remember: boolean) => {
       const current = hostKeyPrompt;
@@ -144,6 +156,7 @@ export function useSessions() {
     resize,
     disconnect,
     close,
+    closeClosed,
     respondHostKey,
     clearHostKeyPrompt,
     registerWriter,

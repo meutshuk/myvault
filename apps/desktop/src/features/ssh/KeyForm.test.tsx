@@ -47,7 +47,7 @@ describe("KeyForm", () => {
 
     fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "imported" } });
     fireEvent.click(screen.getByRole("tab", { name: /import/i }));
-    fireEvent.change(screen.getByLabelText(/private key/i), {
+    fireEvent.change(screen.getByLabelText("Private key"), {
       target: { value: "-----BEGIN OPENSSH PRIVATE KEY-----" },
     });
     fireEvent.change(screen.getByLabelText(/passphrase/i), { target: { value: "hunter42" } });
@@ -61,6 +61,25 @@ describe("KeyForm", () => {
       ),
     );
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-2"));
+  });
+
+  it("loads a private key from a file", async () => {
+    render(
+      <KeyForm id={null} item={null} onCreated={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /import/i }));
+    const file = new File(["-----BEGIN OPENSSH PRIVATE KEY-----\nabc"], "id_ed25519", {
+      type: "text/plain",
+    });
+    fireEvent.change(screen.getByLabelText("Private key file"), { target: { files: [file] } });
+
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Private key")).toHaveValue(
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nabc",
+      ),
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("id_ed25519");
   });
 
   it("requires a name before generating", () => {

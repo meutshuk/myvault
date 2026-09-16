@@ -545,16 +545,41 @@ textarea {
 /* Terminal */
 
 .terminal-panel {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
 }
 
 .terminal {
-  position: absolute;
-  inset: 0;
+  flex: 1;
+  min-height: 0;
   padding: var(--space-2) 0 0 var(--space-2);
   background: var(--ink);
+}
+
+.terminal-status {
+  margin: 0;
+  padding: 6px var(--space-3);
+  border-top: 1px solid var(--line);
+  background: var(--panel-raised);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.tab-close-all {
+  margin-left: auto;
+  align-self: center;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.tab-close-all:hover {
+  color: var(--text);
 }
 
 /* Modal */

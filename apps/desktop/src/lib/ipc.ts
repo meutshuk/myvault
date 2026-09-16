@@ -151,6 +151,10 @@ export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {
   return listen("vault-locked", () => handler());
 }
 
+export function onMenu(handler: (action: string) => void): Promise<UnlistenFn> {
+  return listen<string>("menu", (event) => handler(event.payload));
+}
+
 export function onSshOutput(handler: (payload: SshOutputEvent) => void): Promise<UnlistenFn> {
   return listen<SshOutputEvent>("ssh-output", (event) => handler(event.payload));
 }

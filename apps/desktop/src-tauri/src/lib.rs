@@ -11,6 +11,7 @@ mod vault;
 use std::time::Duration;
 
 use serde::Serialize;
+use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Emitter, Manager};
 
 use crate::state::AppState;
@@ -29,6 +30,86 @@ fn app_info() -> AppInfo {
     }
 }
 
+fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let app_menu = SubmenuBuilder::new(app, "MyVault")
+        .item(&PredefinedMenuItem::about(app, None, None)?)
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("settings", "Settings...")
+                .accelerator("CmdOrCtrl+,")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("lock-vault", "Lock Vault")
+                .accelerator("CmdOrCtrl+L")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::hide(app, None)?)
+        .item(&PredefinedMenuItem::hide_others(app, None)?)
+        .item(&PredefinedMenuItem::show_all(app, None)?)
+        .separator()
+        .item(&PredefinedMenuItem::quit(app, None)?)
+        .build()?;
+
+    let file_menu = SubmenuBuilder::new(app, "File")
+        .item(
+            &MenuItemBuilder::with_id("new-login", "New Login")
+                .accelerator("CmdOrCtrl+N")
+                .build(app)?,
+        )
+        .item(&MenuItemBuilder::with_id("new-note", "New Note").build(app)?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("new-ssh-key", "New SSH Key").build(app)?)
+        .item(&MenuItemBuilder::with_id("new-ssh-host", "New SSH Host").build(app)?)
+        .separator()
+        .item(&PredefinedMenuItem::close_window(app, None)?)
+        .build()?;
+
+    let edit_menu = SubmenuBuilder::new(app, "Edit")
+        .item(&PredefinedMenuItem::undo(app, None)?)
+        .item(&PredefinedMenuItem::redo(app, None)?)
+        .separator()
+        .item(&PredefinedMenuItem::cut(app, None)?)
+        .item(&PredefinedMenuItem::copy(app, None)?)
+        .item(&PredefinedMenuItem::paste(app, None)?)
+        .item(&PredefinedMenuItem::select_all(app, None)?)
+        .build()?;
+
+    let view_menu = SubmenuBuilder::new(app, "View")
+        .item(
+            &MenuItemBuilder::with_id("filter-all", "All Items")
+                .accelerator("CmdOrCtrl+1")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("filter-login", "Logins")
+                .accelerator("CmdOrCtrl+2")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("filter-note", "Notes")
+                .accelerator("CmdOrCtrl+3")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("filter-ssh", "SSH")
+                .accelerator("CmdOrCtrl+4")
+                .build(app)?,
+        )
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("toggle-terminal", "Toggle Terminal")
+                .accelerator("CmdOrCtrl+Shift+T")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::fullscreen(app, None)?)
+        .build()?;
+
+    Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu])
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -39,6 +120,12 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let conn = storage::open(&data_dir.join("myvault.db"))?;
             app.manage(AppState::new(conn)?);
+
+            let menu = build_menu(app.handle())?;
+            app.set_menu(menu)?;
+            app.on_menu_event(|app, event| {
+                let _ = app.emit("menu", event.id().as_ref().to_string());
+            });
 
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {

@@ -9,6 +9,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     ...actual,
     api: fakeApi,
     onVaultLocked: noopListener,
+    onMenu: noopListener,
     onSshOutput: noopListener,
     onSshClosed: noopListener,
     onSshHostKeyUnknown: noopListener,

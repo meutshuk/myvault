@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { api, toMessage, type ItemPayload, type SshKeyItem } from "../../lib/ipc";
 
@@ -25,6 +25,22 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
   const [notes, setNotes] = useState(item?.notes ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function chooseKeyFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setPrivateKey(text);
+      setName((current) => current || file.name.replace(/\.[^.]+$/, ""));
+      setError(null);
+    } catch {
+      setError("Could not read that file.");
+    } finally {
+      event.target.value = "";
+    }
+  }
 
   function validateName(): boolean {
     if (name.trim().length === 0) {
@@ -201,6 +217,23 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
             value={privateKey}
             onChange={(event) => setPrivateKey(event.target.value)}
           />
+          <div className="inline-field">
+            <input
+              ref={fileInputRef}
+              type="file"
+              hidden
+              aria-label="Private key file"
+              onChange={chooseKeyFile}
+            />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Choose key file…
+            </button>
+            <span className="hint">Or paste the key above.</span>
+          </div>
           <label htmlFor="key-passphrase">Passphrase (if the key has one)</label>
           <input
             id="key-passphrase"
