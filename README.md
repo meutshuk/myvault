@@ -1,0 +1,73 @@
+# MyVault
+
+Self-hosted, open-source password manager with an integrated SSH terminal.
+
+MyVault keeps logins, notes, SSH keys, and SSH hosts in an end-to-end encrypted
+vault, syncs them through your own server, and connects to your servers from a
+built-in terminal using the stored key. No more editing `~/.ssh/config` on every
+device.
+
+## Why
+
+- **Zero-knowledge sync**: the server only ever stores ciphertext. A fully
+  compromised backend cannot read your vault.
+- **SSH keys in the vault, usable from the app**: one click connects and opens a
+  terminal, with host fingerprint verification (trust-on-first-use, fail closed
+  on change).
+- **Local-first**: the desktop app works fully offline; sync is additive.
+- **Self-hosted**: `docker compose up` on your own machine; multi-user, no
+  sharing complexity.
+
+## Status
+
+**Phase 0 - foundation** (scaffold, docs, CI). The vault and SSH terminal arrive
+in Phases 1-2; sync backend in Phase 3. See `docs/ARCHITECTURE.md` for the
+roadmap.
+
+## Stack
+
+Tauri 2 desktop (React 19 + TypeScript UI, Rust core, SQLite) with a
+FastAPI/PostgreSQL sync backend. SSH via russh, terminal via xterm.js.
+
+## Development
+
+Prerequisites: Node 20+ with pnpm, Rust stable, [uv](https://docs.astral.sh/uv/),
+Docker (for the self-host stack).
+
+```bash
+pnpm install
+
+# Desktop app (compiles the Rust core, opens the app window)
+pnpm dev
+
+# Frontend checks
+pnpm --filter @myvault/desktop test
+pnpm --filter @myvault/desktop lint
+pnpm --filter @myvault/desktop typecheck
+
+# Rust core checks
+(cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
+
+# Server checks
+(cd apps/server && uv sync --extra dev && uv run ruff check . && uv run mypy . && uv run pytest -q)
+
+# Self-host stack (Phase 3+)
+cp .env.example .env    # then set a real POSTGRES_PASSWORD
+docker compose up -d
+```
+
+**macOS tip:** if Rust linking fails with an Xcode license error, run
+`sudo xcodebuild -license accept` once (or prefix cargo commands with
+`DEVELOPER_DIR=/Library/Developer/CommandLineTools`).
+
+## Documentation
+
+- `docs/PROJECT_SPEC.md` - scope and success criteria
+- `docs/ARCHITECTURE.md` - components, data flows, repo layout, commands
+- `docs/SECURITY_MODEL.md` - threat model, crypto design, policies
+- `docs/DATABASE_SCHEMA.md` - local and server schemas
+- `AGENTS.md` - conventions for AI agents working in this repo
+
+## License
+
+TBD (AGPL-3.0 proposed).

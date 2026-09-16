@@ -1,0 +1,75 @@
+# MyVault - Agent Guide
+
+Self-hosted, open-source password manager with an integrated SSH terminal.
+Tauri 2 desktop (React/TS UI + Rust core + SQLite); FastAPI/PostgreSQL sync
+backend is zero-knowledge and treated as untrusted.
+
+## Layout
+
+- `apps/desktop/src` - React UI (Vite, Vitest, ESLint)
+- `apps/desktop/src-tauri` - Rust core: vault, crypto, SQLite, SSH, terminal
+- `apps/server` - FastAPI sync API (Phase 3), pytest, ruff, mypy
+- `docs/` - plan of record: PROJECT_SPEC, ARCHITECTURE, SECURITY_MODEL, DATABASE_SCHEMA
+- `docker-compose.yml` - self-host stack (api + postgres)
+
+## Commands
+
+```bash
+# Frontend (from repo root)
+pnpm --filter @myvault/desktop test        # Vitest
+pnpm --filter @myvault/desktop lint        # ESLint
+pnpm --filter @myvault/desktop typecheck   # tsc --noEmit
+
+# Rust core
+cd apps/desktop/src-tauri
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+
+# Server
+cd apps/server
+uv sync --extra dev
+uv run ruff check . && uv run mypy . && uv run pytest -q
+
+# Run the app
+pnpm dev                                   # tauri dev (compiles Rust, opens window)
+```
+
+**macOS toolchain quirk:** if linking fails with "You have not agreed to the Xcode
+license agreements", either run `sudo xcodebuild -license accept` once, or prefix
+cargo commands with `DEVELOPER_DIR=/Library/Developer/CommandLineTools` (works
+without sudo; verified on this machine).
+
+## Hard invariants (never violate)
+
+- Master password, Master Key, Vault Key, plaintext items, and SSH private keys
+  never reach React persistence, the server, logs, errors, or crash reports.
+- The server stores ciphertext + nonce + version only. It must never be able to
+  decrypt anything.
+- SSH connections originate from the desktop to the target host; the backend
+  never proxies SSH.
+- Crypto uses established crates only (Argon2id, AES-256-GCM via RustCrypto).
+  No custom primitives. Unique nonce per encryption; AAD binds context.
+- IPC commands are narrow and verb-based and require an unlocked vault where
+  secrets are involved. Never expose generic command/shell execution.
+- Clipboard writes happen in Rust (`item_copy_field`), not the webview.
+- Changed SSH host fingerprint = hard block by default.
+- Vault lock zeroizes keys and terminates SSH sessions (fail closed).
+
+Details: `docs/SECURITY_MODEL.md`. If a task requires violating an invariant,
+stop and flag it; do not silently change architecture.
+
+## Workflow
+
+- **Plan -> Code -> Review** in phases (see `docs/ARCHITECTURE.md` roadmap).
+- **Phase gates:** each phase ends with a review (what was built, how to run it,
+  test results) and requires explicit user approval before the next phase.
+- **1 task = 1 commit**, tests ship in the same commit as the code. A task is not
+  done until its tests pass.
+- Code and docs disagreeing: code wins for behavior, docs win for architecture
+  and security invariants. Flag discrepancies instead of guessing.
+- Do not commit secrets or `.env` files; `.env.example` is the template.
+
+## Current status
+
+Phase 0 (scaffold, docs, CI, hardening). No vault or SSH code exists yet.

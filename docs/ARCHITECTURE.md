@@ -1,0 +1,153 @@
+# MyVault — Architecture
+
+## Components
+
+```
+┌─────────────────────────────── Desktop (trusted) ───────────────────────────────┐
+│                                                                                 │
+│  React + TypeScript UI          Rust core (Tauri 2)                             │
+│  ┌──────────────────┐  IPC     ┌─────────────────────────────────────────────┐ │
+│  │ items, vault     │ ───────▶ │ vault · crypto · SQLite · SSH client        │ │
+│  │ ssh, terminal    │ ◀─────── │ clipboard · generator · session registry    │ │
+│  └──────────────────┘  events   └──────────────┬──────────────────────────────┘ │
+│                                                │                                │
+└────────────────────────────────────────────────┼────────────────────────────────┘
+                                                 │
+                        ┌────────────────────────┼─────────────────────┐
+                        │ HTTPS (encrypted blobs)│                     │ SSH (direct)
+                        ▼                        │                     ▼
+              ┌───────────────────┐              │            ┌──────────────────┐
+              │ FastAPI (untrusted)│             │            │  SSH servers     │
+              │ PostgreSQL         │             │            └──────────────────┘
+              └───────────────────┘              │
+```
+
+- **React** is a UI layer. It renders the vault index and transiently shows secrets
+  for display only. It never persists secrets and never talks to the network
+  except through the Rust core.
+- **Rust core** owns all sensitive operations: crypto, key lifecycles, SQLite,
+  SSH, clipboard, terminal sessions.
+- **FastAPI/PostgreSQL** stores per-user encrypted blobs, item versions, and
+  account/device records. It is treated as compromised-by-default.
+
+## Repository layout
+
+```
+apps/desktop        Tauri app
+  src/              React UI (features: vault, items, ssh, terminal, settings)
+  src-tauri/        Rust core
+    src/            commands/, vault/, db/, ssh/, ...
+apps/server         FastAPI sync server (Phase 3)
+  app/              main.py, auth.py, items.py, devices.py, models.py
+  tests/
+docs/               PROJECT_SPEC, ARCHITECTURE, SECURITY_MODEL, DATABASE_SCHEMA
+docker-compose.yml  self-host stack (api + postgres)
+```
+
+## Key management
+
+```
+Master Password ──Argon2id(salt, versioned params)──▶ Master Key (in Rust memory only)
+Master Key ──AES-256-GCM key wrap──▶ wrapped Vault Key blob (stored locally + on server)
+Vault Key (random 256-bit) ──AES-256-GCM──▶ each item ciphertext
+```
+
+- `Master Key` never leaves Rust memory; zeroized on lock.
+- `Vault Key` is unwrapped on unlock, held in Rust memory, zeroized on lock.
+- Server-side auth uses a **derived auth key** (HKDF from Master Key, distinct
+  purpose) — the master password itself is never transmitted.
+- Master password change re-wraps the Vault Key; items are not re-encrypted.
+
+Details and parameters: `SECURITY_MODEL.md`.
+
+## Item payloads
+
+All item content is a JSON document encrypted as a single blob. Types:
+
+```jsonc
+// login
+{ "type": "login", "schema_version": 1, "name": "…", "username": "…",
+  "password": "…", "urls": ["…"], "notes": "…" }
+
+// note
+{ "type": "note", "schema_version": 1, "name": "…", "content": "…" }
+
+// ssh_key
+{ "type": "ssh_key", "schema_version": 1, "name": "…", "key_type": "ed25519",
+  "public_key": "…", "private_key": "…", "passphrase": null }
+
+// ssh_host
+{ "type": "ssh_host", "schema_version": 1, "name": "prod-web", "hostname": "…",
+  "port": 22, "username": "deploy", "auth": { "method": "key", "key_item_id": "…" } }
+```
+
+`ssh_host` references its key by item id; both are encrypted, and references
+resolve after decryption. The server sees none of these fields.
+
+## IPC design
+
+- Commands are narrow and verb-based (`item_copy_field`, `terminal_write`), never
+  generic (`execute_shell`, `run_command`).
+- Every command that touches vault data requires an unlocked vault; the core
+  re-checks lock state per call, independent of UI state.
+- Secrets reach React only for display (`item_get`). Clipboard writes bypass the
+  webview entirely (`item_copy_field` handled in Rust).
+- Terminal data flows as events; terminal sessions are terminated on vault lock.
+
+## SSH session flow
+
+```
+UI "Connect" ─▶ IPC ssh_connect(host_item_id)
+   Rust: decrypt ssh_host + referenced ssh_key
+       ─▶ TCP connect ─▶ host key ─▶ fingerprint check (TOFU / hard block)
+       ─▶ public-key auth ─▶ drop key material
+       ─▶ open channel, request PTY (xterm-256color)
+xterm.js ◀─ terminal-output events ── session task
+   │
+   └─ terminal_write / terminal_resize / terminal_disconnect ─▶ IPC
+```
+
+## Sync protocol (Phase 3)
+
+- Each item has a monotonic `version`. Clients push with `base_version`; the
+  server rejects mismatches with `409` and returns its current copy.
+- On conflict the client keeps both: server version wins and the local edit is
+  saved as an explicit conflict-copy item. Nothing is silently lost.
+- Deletes are tombstones (`deleted=true` + newer version) so they propagate.
+- Pull is cursor-based (`GET /items?since=…`); the cursor lives in local `meta`.
+- The server enforces per-user isolation, blob size limits, and rate limits.
+
+## Tech stack
+
+| Layer    | Choice                                        |
+|----------|-----------------------------------------------|
+| Desktop  | Tauri 2, React 19, TypeScript, Vite           |
+| Core     | Rust (RustCrypto crates, russh, rusqlite)     |
+| Terminal | xterm.js                                      |
+| Server   | FastAPI, SQLAlchemy, Alembic, PostgreSQL      |
+| Tests    | cargo test, Vitest + Testing Library, pytest  |
+
+## Development commands
+
+```bash
+pnpm dev                # desktop app (tauri dev)
+pnpm build              # production desktop build
+pnpm --filter @myvault/desktop test    # frontend unit tests
+pnpm --filter @myvault/desktop lint
+pnpm --filter @myvault/desktop typecheck
+
+cd apps/desktop/src-tauri && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
+
+cd apps/server && uv sync --extra dev && uv run ruff check . && uv run mypy . && uv run pytest
+docker compose up -d    # self-host stack (Phase 3+)
+```
+
+## Roadmap
+
+| Phase | Deliverable                              | Status      |
+|-------|------------------------------------------|-------------|
+| 0     | Scaffold, docs, CI, hardening baseline   | in progress |
+| 1     | Local vault (usable offline)             | planned     |
+| 2     | SSH terminal                             | planned     |
+| 3     | Self-hosted sync backend                 | planned     |
+| 4     | Import/export, packaging, release        | planned     |

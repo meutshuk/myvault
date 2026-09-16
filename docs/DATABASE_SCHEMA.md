@@ -1,0 +1,100 @@
+# MyVault - Database Schema
+
+**Status:** planned. Local schema lands in Phase 1, server schema in Phase 3.
+This document is the contract; migrations must match it or update it first.
+
+## Rules
+
+- **No plaintext secret columns, ever.** Names, usernames, hostnames, URLs,
+  notes, keys, and passwords live inside encrypted payloads.
+- Structural columns only: ids, types, versions, timestamps, tombstones,
+  and ciphertext envelopes (`ciphertext`, `nonce`).
+- Every payload format carries `schema_version` (bound in the AAD).
+- Deletes are tombstones so they propagate through sync.
+
+## Local (SQLite, Phase 1)
+
+```sql
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,          -- 'kdf_params', 'schema_version', 'sync_cursor', ...
+  value TEXT NOT NULL
+);
+
+CREATE TABLE items (
+  id         TEXT PRIMARY KEY,     -- UUIDv4 (client-generated)
+  item_type  TEXT NOT NULL,        -- 'login' | 'note' | 'ssh_key' | 'ssh_host'
+  ciphertext BLOB NOT NULL,
+  nonce      BLOB NOT NULL,
+  version    INTEGER NOT NULL DEFAULT 1,
+  deleted    INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_items_type ON items (item_type, deleted);
+
+CREATE TABLE known_hosts (
+  host          TEXT NOT NULL,     -- hostname:port (stored encrypted, see note)
+  key_type      TEXT NOT NULL,     -- 'ssh-ed25519', 'rsa-sha2-256', ...
+  fingerprint   TEXT NOT NULL,     -- SHA256:base64 (OpenSSH format)
+  first_seen_at TEXT NOT NULL
+);
+```
+
+Note: `known_hosts` rows are stored through the same encryption envelope helper as
+items (hostnames are sensitive); the shown columns describe the logical model.
+
+## Server (PostgreSQL, Phase 3)
+
+```sql
+CREATE TABLE users (
+  id               UUID PRIMARY KEY,
+  email            TEXT NOT NULL UNIQUE,
+  auth_hash        TEXT NOT NULL,      -- argon2id/bcrypt of the derived Auth Key
+  kdf_params       JSONB NOT NULL,     -- {algo, salt, m, t, p, version}
+  wrapped_vault_key BLOB NOT NULL,     -- envelope encrypts the Vault Key
+  wrapped_nonce    BLOB NOT NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  disabled         BOOLEAN NOT NULL DEFAULT false
+);
+
+CREATE TABLE devices (
+  id                 UUID PRIMARY KEY,
+  user_id            UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name               TEXT NOT NULL,
+  refresh_token_hash TEXT NOT NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at       TIMESTAMPTZ,
+  revoked            BOOLEAN NOT NULL DEFAULT false
+);
+
+CREATE TABLE items (
+  id         UUID NOT NULL,
+  user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_type  TEXT NOT NULL,
+  ciphertext BLOB NOT NULL,
+  nonce      BLOB NOT NULL,
+  version    INTEGER NOT NULL,
+  deleted    BOOLEAN NOT NULL DEFAULT false,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
+);
+CREATE INDEX idx_items_user_updated ON items (user_id, updated_at);
+```
+
+## Sync invariants
+
+- Push (`PUT /items/{id}`) includes `base_version`; mismatch -> `409` with the
+  server's current record.
+- Pull (`GET /items?since=<cursor>`) returns rows with `updated_at` newer than
+  the cursor, including tombstones.
+- `updated_at` is server-assigned; the client cursor stores the server value.
+- Conflict rule: the server version wins and the local edit is preserved as a
+  conflict-copy item. Never delete data to resolve a conflict.
+
+## Migration policy
+
+- SQLite: numbered migrations in `apps/desktop/src-tauri` applied on app start.
+- Postgres: Alembic revisions in `apps/server`.
+- Encrypted payload format changes require a `schema_version` bump plus a
+  documented migration or a compatibility reader. Never change a shipped format
+  in place.

@@ -1,0 +1,115 @@
+# MyVault - Security Model
+
+This document is the plan of record for security decisions. Code and plans must not
+contradict it. If they do, treat it as a bug in the code or an intentional change
+recorded here first.
+
+## Threat model
+
+**We defend against:**
+
+| Adversary | Capability | Consequence |
+|---|---|---|
+| Compromised/malicious server | Full DB + API control | Learns nothing but ciphertext, metadata (item count/versions/timestamps), and account email |
+| Network attacker | TLS interception attempts | No secrets transmitted at all; all payloads already encrypted client-side |
+| Disk thief | Reads local SQLite / backups | Only ciphertext; vault unusable without master password |
+| Malicious webview content (XSS) | Arbitrary JS in the UI layer | No direct filesystem/network/key access; secrets only via narrow IPC; CSP enforced |
+| SSH MITM | Presents wrong host key | Fingerprint mismatch blocks connection by default |
+
+**We do not defend against:**
+
+- A compromised local machine while the vault is unlocked (malware, keyloggers,
+  memory inspection). This is inherent to any client-side E2E design.
+- Shoulder surfing; users must protect their screen and master password.
+- Weak master passwords beyond enforcing a minimum length at creation.
+
+## Cryptographic design
+
+Established primitives only (RustCrypto crates). No custom algorithms, hashes,
+KDFs, or RNGs. Randomness comes from the OS CSPRNG via `getrandom`.
+
+### Key hierarchy
+
+```
+Master Password
+   | Argon2id (salt, versioned params)
+   v
+Master Key (256-bit)                     [Rust memory only, zeroized on lock]
+   |                                      | HKDF-SHA256(info="myvault-auth-v1")
+   | AES-256-GCM key wrap                 v
+   v                                    Auth Key --> over TLS --> server stores
+Wrapped Vault Key blob (local+server)                       argon2id/bcrypt hash of it
+   | unwrap on unlock
+   v
+Vault Key (random 256-bit, per user)     [Rust memory only, zeroized on lock]
+   | AES-256-GCM per item
+   v
+Item ciphertext (local SQLite + server)
+```
+
+### Parameters and policy
+
+| Concern | Decision |
+|---|---|
+| KDF | Argon2id; defaults `m=64 MiB, t=3, p=4`; params + salt stored per-vault and versioned so they can be raised later (upgrade re-wraps, never loses data) |
+| Key wrap | AES-256-GCM, AAD = `{purpose:"vault-key-wrap", params_version}` |
+| Item encryption | AES-256-GCM; AAD = `{purpose:"item", item_id, item_type, schema_version}`; 12-byte random nonce per encryption operation |
+| Nonce safety | Random 96-bit nonces; safe up to ~2^32 operations per key; item counts stay far below this |
+| Integrity | GCM authentication tag; tampered ciphertext, wrong key, or wrong AAD must all fail decryption |
+| Key lifetime | Master/Vault Keys exist only in Rust memory while unlocked; zeroized on lock (see auto-lock policy) |
+| Auth | Server receives only the derived Auth Key, never the master password or anything that can unwrap the Vault Key |
+| Sessions | Short-lived access token (JWT) + opaque refresh token, stored hashed server-side, revocable per device |
+
+### Payload versioning
+
+Every encrypted payload includes `schema_version` in its AAD-bound envelope.
+Format changes require a version bump, a migration path, and a review of this
+document. Encrypted payload formats are never changed casually.
+
+## Policies
+
+| Policy | Default |
+|---|---|
+| Auto-lock | On idle (5 min), on system sleep/lock. Lock zeroizes keys **and terminates all SSH sessions** (fail closed). |
+| Clipboard | Secrets copied in Rust, never through the webview; auto-clear after 45 s where the platform allows |
+| Logging | Never log secrets, keys, decrypted payloads, terminal I/O, or SSH credentials. Errors surface codes, not secret-bearing messages. |
+| Crash/telemetry | No telemetry. No crash reports leave the machine by default. |
+| SSH keys | Decrypted on use only; zeroized after authentication. Never written to disk outside the encrypted vault; never sent to the server. |
+| Host fingerprints | TOFU with an explicit confirmation dialog; changed fingerprint = hard block. Reset requires a deliberate action in host settings. |
+| Screenshots | Not prevented in v1; documented as a known limitation (OS-level tools exist). |
+| Password generator | OS CSPRNG; defaults 20 chars / 5-word passphrases |
+
+## What the server must never receive
+
+- Master password
+- Master Key or Vault Key
+- Plaintext items or item metadata beyond ids/versions/timestamps
+- SSH private keys, passphrases, hostnames, usernames
+- Terminal session data of any kind
+
+## React boundary
+
+Plaintext secrets may transit React **only** for display in an unlocked session.
+They must never be persisted, logged, embedded in analytics/errors, or retained
+after lock. Clipboard operations are the exception path and are handled entirely
+in Rust.
+
+## Security testing requirements
+
+Every phase ships tests for its security claims:
+
+- Crypto: roundtrip, tampered ciphertext rejected, wrong key/AAD rejected,
+  nonce uniqueness smoke tests
+- Vault: locked state denies all operations; lock zeroizes state
+- Server: ciphertext-only storage, cross-user isolation (401/403), no plaintext
+  fields in the database schema, blob size limits
+- SSH: fingerprint TOFU flow, mismatch blocks, key material dropped after auth,
+  sessions terminated on lock
+- Protocol: version conflicts return 409 and resolve without data loss
+
+## Open items
+
+- Platform-level key storage (macOS Keychain) for release builds; evaluate in
+  Phase 4. The vault remains the source of truth either way.
+- Memory hardening (`mlock`, `zeroize` on all key types): `zeroize` is required
+  from Phase 1; `mlock` evaluated in Phase 4.
