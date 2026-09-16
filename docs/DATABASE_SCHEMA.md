@@ -1,10 +1,11 @@
 # MyVault - Database Schema
 
-**Status:** `meta` and `items` are implemented (Phase 1), including `ssh_key` and
-`ssh_host` payloads (Phase 2). Trusted SSH host keys live inside the `ssh_host`
-item (`host_keys`), so there is no separate `known_hosts` table. The server schema
-lands in Phase 3. This document is the contract; migrations must match it or
-update it first.
+**Status:** local `meta` and `items` are implemented (Phase 1), including `ssh_key`
+and `ssh_host` payloads (Phase 2), plus dirty/synced tracking for push (Phase 3).
+The PostgreSQL schema below is implemented in Phase 3 via an Alembic migration
+(`apps/server/migrations`). Trusted SSH host keys live inside the `ssh_host` item
+(`host_keys`), so there is no separate `known_hosts` table. This document is the
+contract; migrations must match it or update it first.
 
 ## Rules
 
@@ -41,7 +42,6 @@ Trusted SSH host keys are not a separate table: they live in the encrypted
 sync with the host in Phase 3 and require no local-only trust store.
 
 ## Server (PostgreSQL, Phase 3)
-
 ```sql
 CREATE TABLE users (
   id               UUID PRIMARY KEY,

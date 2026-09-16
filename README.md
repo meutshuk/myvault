@@ -20,10 +20,12 @@ device.
 
 ## Status
 
-**Phases 0-2 built:** the encrypted local vault (logins, notes, SSH keys, SSH
-hosts, generator, clipboard auto-clear) and the integrated SSH terminal with
-host-key verification. The self-hosted sync backend arrives in Phase 3. See
-`docs/ARCHITECTURE.md` for the roadmap.
+**Phases 0-3 built:** the encrypted local vault (logins, notes, SSH keys, SSH
+hosts, generator, clipboard auto-clear), the integrated SSH terminal with
+host-key verification, and the self-hosted sync backend with multi-device
+encrypted synchronization. Phase 4 (Bitwarden/1Password import, packaging)
+is next. See `docs/ARCHITECTURE.md` for the roadmap and
+`docs/SELF_HOSTING.md` for running the server.
 
 ## Stack
 
@@ -67,6 +69,7 @@ docker compose up -d
 - `docs/ARCHITECTURE.md` - components, data flows, repo layout, commands
 - `docs/SECURITY_MODEL.md` - threat model, crypto design, policies
 - `docs/DATABASE_SCHEMA.md` - local and server schemas
+- `docs/SELF_HOSTING.md` - running the sync server and inspecting the data
 - `AGENTS.md` - conventions for AI agents working in this repo
 
 ## License

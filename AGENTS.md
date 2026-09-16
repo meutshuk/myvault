@@ -75,12 +75,18 @@ stop and flag it; do not silently change architecture.
 
 ## Current status
 
-Phases 0-2 are built: Argon2id + AES-256-GCM crypto core, SQLite storage, vault
-lifecycle with auto-lock, item CRUD (login/note/ssh_key/ssh_host), clipboard with
-auto-clear, password generator, the React workbench, and the SSH terminal
-(russh client, key/password auth, TOFU host-key verification, xterm.js tabs).
-The sync backend (Phase 3) does not exist yet.
+Phases 0-3 are built: crypto core, SQLite storage, vault lifecycle with
+auto-lock, item CRUD (login/note/ssh_key/ssh_host), clipboard, generator, the
+React workbench, the SSH terminal (russh, TOFU host-key verification, xterm.js),
+and the self-hosted sync backend (FastAPI + Postgres, derived auth keys,
+versioned encrypted sync with tombstones and conflict copies). Phase 4
+(import/export, packaging) does not exist yet.
 
 Frontend design tokens live in `apps/desktop/src/styles/tokens.css`. The only
 place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
-way. SSH session state is routed through `src/features/terminal/useSessions.ts`.
+way. SSH session state is routed through `src/features/terminal/useSessions.ts`;
+sync HTTP lives in `apps/desktop/src-tauri/src/sync/`.
+
+Self-hosting: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
+The server stores ciphertext only; refresh tokens are wrapped under the vault key
+on the client.
