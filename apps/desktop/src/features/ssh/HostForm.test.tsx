@@ -108,4 +108,38 @@ describe("HostForm", () => {
     expect(screen.getByText(/port between 1 and 65535/i)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  it("can forget a trusted host key", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const host = {
+      type: "ssh_host" as const,
+      name: "prod-web",
+      hostname: "10.0.0.5",
+      port: 22,
+      username: "deploy",
+      auth: { method: "key" as const, key_item_id: "key-1" },
+      host_keys: [
+        {
+          key_type: "ssh-ed25519",
+          fingerprint: "SHA256:old",
+          added_at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      notes: "",
+    };
+
+    render(
+      <HostForm id="host-1" item={host} items={items} onSave={onSave} onCancel={vi.fn()} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /forget/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save host/i }));
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        "host-1",
+        expect.objectContaining({ host_keys: [] }),
+      ),
+    );
+  });
 });

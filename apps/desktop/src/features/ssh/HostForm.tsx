@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import type { ItemIndexEntry, ItemPayload, SshAuth, SshHostItem } from "../../lib/ipc";
+import type { ItemIndexEntry, ItemPayload, SshAuth, SshHostItem, SshHostKey } from "../../lib/ipc";
 
 type Props = {
   id: string | null;
@@ -22,6 +22,7 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
     return item.auth.method === "key" ? item.auth.key_item_id : item.auth.login_item_id;
   });
   const [notes, setNotes] = useState(item?.notes ?? "");
+  const [hostKeys, setHostKeys] = useState<SshHostKey[]>(item?.host_keys ?? []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -66,7 +67,7 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
         port: Number(port),
         username: username.trim(),
         auth,
-        host_keys: item?.host_keys ?? [],
+        host_keys: hostKeys,
         notes,
       });
     } catch (err) {
@@ -150,6 +151,34 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
         value={notes}
         onChange={(event) => setNotes(event.target.value)}
       />
+
+      {editing && hostKeys.length > 0 && (
+        <div className="trusted-keys">
+          <span className="editor-section-label">Trusted host keys</span>
+          {hostKeys.map((key) => (
+            <div key={`${key.key_type}:${key.fingerprint}`} className="trusted-key">
+              <span className="mono">{`${key.key_type} ${key.fingerprint}`}</span>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() =>
+                  setHostKeys((current) =>
+                    current.filter(
+                      (candidate) =>
+                        !(
+                          candidate.key_type === key.key_type &&
+                          candidate.fingerprint === key.fingerprint
+                        ),
+                    ),
+                  )
+                }
+              >
+                Forget
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {error && <p className="error-text">{error}</p>}
       <div className="editor-actions">
