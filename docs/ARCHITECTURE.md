@@ -146,8 +146,8 @@ docker compose up -d    # self-host stack (Phase 3+)
 
 | Phase | Deliverable                              | Status      |
 |-------|------------------------------------------|-------------|
-| 0     | Scaffold, docs, CI, hardening baseline   | in progress |
-| 1     | Local vault (usable offline)             | planned     |
-| 2     | SSH terminal                             | planned     |
+| 0     | Scaffold, docs, CI, hardening baseline   | done        |
+| 1     | Local vault (usable offline)             | done        |
+| 2     | SSH terminal                             | next        |
 | 3     | Self-hosted sync backend                 | planned     |
 | 4     | Import/export, packaging, release        | planned     |

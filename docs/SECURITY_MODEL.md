@@ -77,7 +77,7 @@ document. Encrypted payload formats are never changed casually.
 | SSH keys | Decrypted on use only; zeroized after authentication. Never written to disk outside the encrypted vault; never sent to the server. |
 | Host fingerprints | TOFU with an explicit confirmation dialog; changed fingerprint = hard block. Reset requires a deliberate action in host settings. |
 | Screenshots | Not prevented in v1; documented as a known limitation (OS-level tools exist). |
-| Password generator | OS CSPRNG; defaults 20 chars / 5-word passphrases |
+| Password generator | OS CSPRNG; defaults 20 chars; passphrase mode is planned, not built |
 
 ## What the server must never receive
 

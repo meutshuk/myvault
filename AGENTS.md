@@ -72,4 +72,11 @@ stop and flag it; do not silently change architecture.
 
 ## Current status
 
-Phase 0 (scaffold, docs, CI, hardening). No vault or SSH code exists yet.
+Phase 1 (local vault) is built: Argon2id + AES-256-GCM crypto core, SQLite
+storage, vault lifecycle with auto-lock, item CRUD (login/note), clipboard with
+auto-clear, password generator, and the React workbench UI. SSH terminal
+(Phase 2) and the sync backend (Phase 3) do not exist yet.
+
+Frontend design tokens live in `apps/desktop/src/styles/tokens.css`. The only
+place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
+way.

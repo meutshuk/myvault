@@ -1,7 +1,8 @@
 # MyVault - Database Schema
 
-**Status:** planned. Local schema lands in Phase 1, server schema in Phase 3.
-This document is the contract; migrations must match it or update it first.
+**Status:** `meta` and `items` are implemented (Phase 1). `known_hosts` lands in
+Phase 2 with the SSH client; the server schema lands in Phase 3. This document is
+the contract; migrations must match it or update it first.
 
 ## Rules
 
