@@ -12,6 +12,22 @@ const MIN_PASSWORD_LEN: usize = 8;
 
 pub const ITEM_TYPE_LOGIN: &str = "login";
 pub const ITEM_TYPE_NOTE: &str = "note";
+pub const ITEM_TYPE_SSH_KEY: &str = "ssh_key";
+pub const ITEM_TYPE_SSH_HOST: &str = "ssh_host";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "method", rename_all = "snake_case")]
+pub enum SshAuth {
+    Key { key_item_id: String },
+    Password { login_item_id: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SshHostKey {
+    pub key_type: String,
+    pub fingerprint: String,
+    pub added_at: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -31,10 +47,40 @@ pub enum ItemPayload {
         name: String,
         content: String,
     },
+    SshKey {
+        #[serde(default = "default_schema_version")]
+        schema_version: u32,
+        name: String,
+        key_type: String,
+        public_key: String,
+        private_key: String,
+        #[serde(default)]
+        passphrase: String,
+        #[serde(default)]
+        notes: String,
+    },
+    SshHost {
+        #[serde(default = "default_schema_version")]
+        schema_version: u32,
+        name: String,
+        hostname: String,
+        #[serde(default = "default_port")]
+        port: u16,
+        username: String,
+        auth: SshAuth,
+        #[serde(default)]
+        host_keys: Vec<SshHostKey>,
+        #[serde(default)]
+        notes: String,
+    },
 }
 
 fn default_schema_version() -> u32 {
     SCHEMA_VERSION
+}
+
+fn default_port() -> u16 {
+    22
 }
 
 impl ItemPayload {
@@ -42,26 +88,34 @@ impl ItemPayload {
         match self {
             ItemPayload::Login { .. } => ITEM_TYPE_LOGIN,
             ItemPayload::Note { .. } => ITEM_TYPE_NOTE,
+            ItemPayload::SshKey { .. } => ITEM_TYPE_SSH_KEY,
+            ItemPayload::SshHost { .. } => ITEM_TYPE_SSH_HOST,
         }
     }
 
     pub fn name(&self) -> &str {
         match self {
-            ItemPayload::Login { name, .. } | ItemPayload::Note { name, .. } => name,
+            ItemPayload::Login { name, .. }
+            | ItemPayload::Note { name, .. }
+            | ItemPayload::SshKey { name, .. }
+            | ItemPayload::SshHost { name, .. } => name,
         }
     }
 
     pub fn username(&self) -> Option<&str> {
         match self {
             ItemPayload::Login { username, .. } => Some(username),
-            ItemPayload::Note { .. } => None,
+            ItemPayload::SshHost { username, .. } => Some(username),
+            _ => None,
         }
     }
 
     pub fn schema_version(&self) -> u32 {
         match self {
             ItemPayload::Login { schema_version, .. }
-            | ItemPayload::Note { schema_version, .. } => *schema_version,
+            | ItemPayload::Note { schema_version, .. }
+            | ItemPayload::SshKey { schema_version, .. }
+            | ItemPayload::SshHost { schema_version, .. } => *schema_version,
         }
     }
 
@@ -70,6 +124,7 @@ impl ItemPayload {
             (ItemPayload::Login { username, .. }, "username") => Some(username),
             (ItemPayload::Login { password, .. }, "password") => Some(password),
             (ItemPayload::Note { content, .. }, "content") => Some(content),
+            (ItemPayload::SshKey { public_key, .. }, "public_key") => Some(public_key),
             _ => None,
         }
     }
@@ -77,6 +132,40 @@ impl ItemPayload {
     pub fn validate(&self) -> Result<()> {
         if self.name().trim().is_empty() {
             return Err(AppError::InvalidInput);
+        }
+        match self {
+            ItemPayload::SshKey {
+                key_type,
+                public_key,
+                private_key,
+                ..
+            } => {
+                if key_type.trim().is_empty()
+                    || public_key.trim().is_empty()
+                    || private_key.trim().is_empty()
+                {
+                    return Err(AppError::InvalidInput);
+                }
+            }
+            ItemPayload::SshHost {
+                hostname,
+                port,
+                username,
+                auth,
+                ..
+            } => {
+                if hostname.trim().is_empty() || *port == 0 || username.trim().is_empty() {
+                    return Err(AppError::InvalidInput);
+                }
+                let reference = match auth {
+                    SshAuth::Key { key_item_id } => key_item_id,
+                    SshAuth::Password { login_item_id } => login_item_id,
+                };
+                if reference.trim().is_empty() {
+                    return Err(AppError::InvalidInput);
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -95,6 +184,13 @@ pub struct ItemIndexEntry {
 pub struct VaultStatus {
     pub exists: bool,
     pub unlocked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SshKeySummary {
+    pub id: String,
+    pub key_type: String,
+    pub public_key: String,
 }
 
 struct UnlockedVault {
@@ -434,5 +530,126 @@ mod tests {
         assert!(!haystack.contains("s3cret"));
         assert!(!haystack.contains("GitHub"));
         assert!(!haystack.contains("user@example.com"));
+    }
+
+    fn ssh_key(name: &str) -> ItemPayload {
+        ItemPayload::SshKey {
+            schema_version: SCHEMA_VERSION,
+            name: name.to_string(),
+            key_type: "ssh-ed25519".to_string(),
+            public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI test".to_string(),
+            private_key:
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret\n-----END OPENSSH PRIVATE KEY-----"
+                    .to_string(),
+            passphrase: String::new(),
+            notes: String::new(),
+        }
+    }
+
+    fn ssh_host(name: &str) -> ItemPayload {
+        ItemPayload::SshHost {
+            schema_version: SCHEMA_VERSION,
+            name: name.to_string(),
+            hostname: "10.0.0.5".to_string(),
+            port: 2222,
+            username: "deploy".to_string(),
+            auth: SshAuth::Key {
+                key_item_id: "key-1".to_string(),
+            },
+            host_keys: vec![SshHostKey {
+                key_type: "ssh-ed25519".to_string(),
+                fingerprint: "SHA256:abcdef".to_string(),
+                added_at: "2026-01-01T00:00:00.000Z".to_string(),
+            }],
+            notes: String::new(),
+        }
+    }
+
+    #[test]
+    fn ssh_key_roundtrips_and_stays_out_of_the_index_secrets() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let payload = ssh_key("prod");
+        let id = save_item(&conn, &session, None, &payload).unwrap();
+
+        assert_eq!(get_item(&conn, &session, &id).unwrap(), payload);
+
+        let index = list_items(&conn, &session).unwrap();
+        let entry = index.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!(entry.item_type, "ssh_key");
+        assert_eq!(entry.username, None);
+        assert_eq!(entry.name, "prod");
+    }
+
+    #[test]
+    fn ssh_host_roundtrips_with_auth_and_host_keys() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let payload = ssh_host("prod-web");
+        let id = save_item(&conn, &session, None, &payload).unwrap();
+
+        assert_eq!(get_item(&conn, &session, &id).unwrap(), payload);
+
+        let index = list_items(&conn, &session).unwrap();
+        let entry = index.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!(entry.item_type, "ssh_host");
+        assert_eq!(entry.username.as_deref(), Some("deploy"));
+    }
+
+    #[test]
+    fn ssh_key_requires_key_material() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+
+        let mut without_private = ssh_key("prod");
+        if let ItemPayload::SshKey { private_key, .. } = &mut without_private {
+            *private_key = "   ".to_string();
+        }
+        assert!(matches!(
+            save_item(&conn, &session, None, &without_private),
+            Err(AppError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn ssh_host_requires_hostname_and_auth_reference() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+
+        let mut empty_host = ssh_host("prod-web");
+        if let ItemPayload::SshHost { hostname, .. } = &mut empty_host {
+            *hostname = String::new();
+        }
+        assert!(matches!(
+            save_item(&conn, &session, None, &empty_host),
+            Err(AppError::InvalidInput)
+        ));
+
+        let mut no_reference = ssh_host("prod-web");
+        if let ItemPayload::SshHost { auth, .. } = &mut no_reference {
+            *auth = SshAuth::Key {
+                key_item_id: "  ".to_string(),
+            };
+        }
+        assert!(matches!(
+            save_item(&conn, &session, None, &no_reference),
+            Err(AppError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn changing_the_stored_item_type_breaks_decryption() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &ssh_key("prod")).unwrap();
+
+        let mut record = storage::get_item(&conn, &id).unwrap().unwrap();
+        record.item_type = "login".to_string();
+        storage::upsert_item(&conn, &record).unwrap();
+
+        assert!(matches!(
+            get_item(&conn, &session, &id),
+            Err(AppError::Decryption)
+        ));
     }
 }

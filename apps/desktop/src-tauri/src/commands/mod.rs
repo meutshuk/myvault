@@ -9,6 +9,8 @@ use crate::generator::{self, PasswordOptions};
 use crate::state::{persist_settings, AppState, Settings};
 use crate::vault::{self, ItemIndexEntry, ItemPayload, VaultStatus};
 
+pub mod ssh;
+
 #[tauri::command]
 pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {
     let conn = state.db();
@@ -40,6 +42,7 @@ pub fn vault_unlock(state: State<AppState>, password: String) -> Result<()> {
 #[tauri::command]
 pub fn vault_lock(state: State<AppState>) -> Result<()> {
     state.vault().lock();
+    state.ssh().disconnect_all();
     Ok(())
 }
 

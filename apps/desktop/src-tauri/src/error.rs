@@ -25,8 +25,18 @@ pub enum AppError {
     Serde(#[from] serde_json::Error),
     #[error("clipboard error")]
     Clipboard,
+    #[error("ssh error")]
+    Ssh,
+    #[error("ssh authentication failed")]
+    SshAuth,
     #[error("internal error")]
     Internal,
+}
+
+impl From<russh::Error> for AppError {
+    fn from(_: russh::Error) -> Self {
+        AppError::Ssh
+    }
 }
 
 impl Serialize for AppError {

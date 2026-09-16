@@ -3,6 +3,7 @@ mod commands;
 mod crypto;
 mod error;
 mod generator;
+mod ssh;
 mod state;
 mod storage;
 mod vault;
@@ -47,6 +48,7 @@ pub fn run() {
                 let unlocked = state.vault().is_unlocked();
                 if unlocked && auto_lock_secs > 0 && state.idle_for().as_secs() >= auto_lock_secs {
                     state.vault().lock();
+                    state.ssh().disconnect_all();
                     let _ = handle.emit("vault-locked", ());
                 }
             });
@@ -66,7 +68,14 @@ pub fn run() {
             commands::item_copy_field,
             commands::generator_generate,
             commands::settings_get,
-            commands::settings_set
+            commands::settings_set,
+            commands::ssh::ssh_key_generate,
+            commands::ssh::ssh_key_import,
+            commands::ssh::ssh_connect,
+            commands::ssh::ssh_respond_hostkey,
+            commands::ssh::terminal_write,
+            commands::ssh::terminal_resize,
+            commands::ssh::terminal_disconnect
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

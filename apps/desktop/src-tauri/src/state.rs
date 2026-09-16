@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
+use crate::ssh::session::SshService;
 use crate::storage;
 use crate::vault::VaultSession;
 
@@ -61,6 +62,7 @@ pub struct AppState {
     vault: Mutex<VaultSession>,
     settings: Mutex<Settings>,
     activity: Mutex<Instant>,
+    ssh: SshService,
 }
 
 impl AppState {
@@ -71,7 +73,12 @@ impl AppState {
             vault: Mutex::new(VaultSession::default()),
             settings: Mutex::new(settings),
             activity: Mutex::new(Instant::now()),
+            ssh: SshService::default(),
         })
+    }
+
+    pub fn ssh(&self) -> &SshService {
+        &self.ssh
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
