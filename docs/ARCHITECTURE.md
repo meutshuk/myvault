@@ -149,6 +149,10 @@ cd apps/server && uv sync --extra dev && uv run ruff check . && uv run mypy . &&
 docker compose up -d    # self-host stack (Phase 3+)
 ```
 
+The desktop app traces every IPC command and app event to stderr as
+`[myvault HH:MM:SS] ipc|event <name>`. Names only — never arguments or secrets.
+Set `MYVAULT_LOG=0` to silence it.
+
 ## Roadmap
 
 | Phase | Deliverable                              | Status      |

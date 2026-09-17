@@ -12,6 +12,7 @@ use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
 use crate::error::{AppError, Result};
+use crate::logging;
 use crate::ssh::fingerprint::{decide, fingerprint_of, HostKeyDecision};
 use crate::ssh::keys;
 use crate::state::AppState;
@@ -177,6 +178,7 @@ impl russh::client::Handler for ClientHandler {
         match decide(&self.known_keys, &key_type, &fingerprint) {
             HostKeyDecision::Trusted => Ok(true),
             HostKeyDecision::Mismatch => {
+                logging::event("ssh-hostkey-mismatch");
                 let _ = self.app.emit(
                     "ssh-hostkey-mismatch",
                     SshHostKeyPrompt {
@@ -200,6 +202,7 @@ impl russh::client::Handler for ClientHandler {
                         fingerprint: fingerprint.clone(),
                     },
                 );
+                logging::event("ssh-hostkey-unknown");
                 let _ = self.app.emit(
                     "ssh-hostkey-unknown",
                     SshHostKeyPrompt {
@@ -242,6 +245,7 @@ pub fn spawn_session(
             state.ssh().remove_session(&session_id);
             state.ssh().take_pending(&session_id);
         }
+        logging::event("ssh-closed");
         let _ = app.emit("ssh-closed", SshClosedPayload { session_id, reason });
     });
 }

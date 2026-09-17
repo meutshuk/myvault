@@ -3,6 +3,7 @@ mod commands;
 mod crypto;
 mod error;
 mod generator;
+mod logging;
 mod ssh;
 mod state;
 mod storage;
@@ -112,6 +113,35 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 pub fn run() {
+    let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        app_info,
+        commands::vault_status,
+        commands::vault_create,
+        commands::vault_unlock,
+        commands::vault_lock,
+        commands::item_list,
+        commands::item_get,
+        commands::item_save,
+        commands::item_delete,
+        commands::item_copy_field,
+        commands::generator_generate,
+        commands::settings_get,
+        commands::settings_set,
+        commands::ssh::ssh_key_generate,
+        commands::ssh::ssh_key_import,
+        commands::ssh::ssh_connect,
+        commands::ssh::ssh_respond_hostkey,
+        commands::ssh::terminal_write,
+        commands::ssh::terminal_resize,
+        commands::ssh::terminal_disconnect,
+        commands::sync::sync_status,
+        commands::sync::account_connect,
+        commands::sync::account_logout,
+        commands::sync::sync_now,
+        commands::sync::sync_devices,
+        commands::sync::sync_revoke_device
+    ];
+
     tauri::Builder::default()
         .setup(|app| {
             let data_dir = app
@@ -125,6 +155,7 @@ pub fn run() {
             let menu = build_menu(app.handle())?;
             app.set_menu(menu)?;
             app.on_menu_event(|app, event| {
+                logging::event("menu");
                 let _ = app.emit("menu", event.id().as_ref().to_string());
             });
 
@@ -137,40 +168,17 @@ pub fn run() {
                 if unlocked && auto_lock_secs > 0 && state.idle_for().as_secs() >= auto_lock_secs {
                     state.vault().lock();
                     state.ssh().disconnect_all();
+                    logging::event("vault-locked");
                     let _ = handle.emit("vault-locked", ());
                 }
             });
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            app_info,
-            commands::vault_status,
-            commands::vault_create,
-            commands::vault_unlock,
-            commands::vault_lock,
-            commands::item_list,
-            commands::item_get,
-            commands::item_save,
-            commands::item_delete,
-            commands::item_copy_field,
-            commands::generator_generate,
-            commands::settings_get,
-            commands::settings_set,
-            commands::ssh::ssh_key_generate,
-            commands::ssh::ssh_key_import,
-            commands::ssh::ssh_connect,
-            commands::ssh::ssh_respond_hostkey,
-            commands::ssh::terminal_write,
-            commands::ssh::terminal_resize,
-            commands::ssh::terminal_disconnect,
-            commands::sync::sync_status,
-            commands::sync::account_connect,
-            commands::sync::account_logout,
-            commands::sync::sync_now,
-            commands::sync::sync_devices,
-            commands::sync::sync_revoke_device
-        ])
+        .invoke_handler(move |invoke| {
+            logging::command(invoke.message.command());
+            handler(invoke)
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
