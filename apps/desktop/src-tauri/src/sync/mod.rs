@@ -13,6 +13,15 @@ pub const META_DEVICE_ID: &str = "sync_device_id";
 pub const META_REFRESH_TOKEN: &str = "sync_refresh_token";
 pub const META_CURSOR: &str = "sync_cursor";
 
+pub const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:8000";
+
+pub fn server_url() -> &'static str {
+    match option_env!("MYVAULT_SYNC_URL") {
+        Some(url) if !url.trim().is_empty() => url,
+        _ => DEFAULT_SERVER_URL,
+    }
+}
+
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,6 +139,22 @@ pub fn plan_pull(local: Option<LocalSummary>, remote: &RemoteItem) -> PullAction
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectAction {
+    Login,
+    Register,
+}
+
+// Prelogin returns KDF params only for an existing account, so that alone
+// decides whether connecting should sign in or create the account.
+pub fn plan_connect(kdf_params: Option<&serde_json::Value>) -> ConnectAction {
+    if kdf_params.is_some() {
+        ConnectAction::Login
+    } else {
+        ConnectAction::Register
+    }
+}
+
 pub struct SyncClient {
     http: reqwest::Client,
     base: String,
@@ -156,6 +181,9 @@ impl SyncClient {
             .send()
             .await
             .map_err(|_| AppError::Network)?;
+        if response.status() == StatusCode::CONFLICT {
+            return Err(AppError::EmailTaken);
+        }
         decode(response).await
     }
 
@@ -461,5 +489,21 @@ mod tests {
             load_cursor(&conn).unwrap().as_deref(),
             Some("2026-01-01T00:00:00Z")
         );
+    }
+
+    #[test]
+    fn connect_signs_in_when_the_user_exists() {
+        let params = serde_json::json!({ "version": 1 });
+        assert_eq!(plan_connect(Some(&params)), ConnectAction::Login);
+    }
+
+    #[test]
+    fn connect_creates_an_account_when_the_user_is_unknown() {
+        assert_eq!(plan_connect(None), ConnectAction::Register);
+    }
+
+    #[test]
+    fn server_url_is_never_empty() {
+        assert!(!server_url().trim().is_empty());
     }
 }

@@ -111,6 +111,11 @@ xterm.js ◀─ terminal-output events ── session task
 
 ## Sync protocol (Phase 3)
 
+- The sync server URL is fixed at build time (`MYVAULT_SYNC_URL`, default
+  `http://127.0.0.1:8000`); it is not entered in the UI.
+- Connecting is one step: the client calls `/auth/prelogin`, which returns KDF
+  params only for an existing account. Known account => sign in; unknown =>
+  create the account (registering the same wrapped vault key).
 - Each item has a monotonic `version`. Clients push with `base_version`; the
   server rejects mismatches with `409` and returns its current copy.
 - On conflict the client keeps both: server version wins and the local edit is

@@ -31,33 +31,46 @@ beforeEach(() => {
 describe("AccountPanel", () => {
   it("shows the sign-in form when no account is configured", async () => {
     render(<AccountPanel onClose={() => {}} />);
-    expect(await screen.findByLabelText(/server url/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /create account/i })).toBeInTheDocument();
+    expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/master password/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/server url/i)).not.toBeInTheDocument();
   });
 
-  it("registers with the entered server and email", async () => {
-    fakeApi.accountRegister.mockResolvedValue(configured);
+  it("connects and reports a newly created account", async () => {
+    fakeApi.accountConnect.mockResolvedValue({ status: configured, created: true });
     render(<AccountPanel onClose={() => {}} />);
 
-    fireEvent.change(await screen.findByLabelText(/server url/i), {
-      target: { value: "https://vault.example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/email/i), {
+    fireEvent.change(await screen.findByLabelText(/email/i), {
       target: { value: "user@example.com" },
     });
     fireEvent.change(screen.getByLabelText(/master password/i), {
       target: { value: "correct horse battery staple" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
 
     await vi.waitFor(() =>
-      expect(fakeApi.accountRegister).toHaveBeenCalledWith(
-        "https://vault.example.com",
+      expect(fakeApi.accountConnect).toHaveBeenCalledWith(
         "user@example.com",
         "correct horse battery staple",
       ),
     );
-    expect(await screen.findByText(/can now sync/i)).toBeInTheDocument();
+    expect(await screen.findByText(/account created/i)).toBeInTheDocument();
+  });
+
+  it("signs in when the account already exists", async () => {
+    fakeApi.accountConnect.mockResolvedValue({ status: configured, created: false });
+    render(<AccountPanel onClose={() => {}} />);
+
+    fireEvent.change(await screen.findByLabelText(/email/i), {
+      target: { value: "user@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/master password/i), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByText(/signed in/i)).toBeInTheDocument();
   });
 
   it("syncs and reports the outcome", async () => {
@@ -97,6 +110,6 @@ describe("AccountPanel", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
-    expect(await screen.findByLabelText(/server url/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
   });
 });

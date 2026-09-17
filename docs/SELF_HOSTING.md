@@ -16,13 +16,22 @@ on port 8000. Check it with `curl http://<host>:8000/health`.
 
 ## Reaching it from your desktop
 
-The desktop app talks to `http(s)://<host>:8000`. Two options:
+The desktop app talks to a sync server baked in at build time. Set
+`MYVAULT_SYNC_URL` in `.env` (or the environment) before building the app; the
+default when unset is `http://127.0.0.1:8000`.
+
+```bash
+cp .env.example .env
+# MYVAULT_SYNC_URL=https://vault.example.com
+pnpm build
+```
 
 - **Reverse proxy with TLS (recommended).** Put Caddy or nginx in front and point
-  it at `api:8000`, then use `https://vault.example.com` as the server URL. Only
-  expose the proxy; keep `API_BIND=127.0.0.1`.
-- **Direct over the LAN.** Set `API_BIND=0.0.0.0`. Traffic is encrypted payloads
-  plus bearer tokens, but it is still plain HTTP; prefer TLS.
+  it at `api:8000`, then build with `MYVAULT_SYNC_URL=https://vault.example.com`.
+  Only expose the proxy; keep `API_BIND=127.0.0.1`.
+- **Direct over the LAN.** Set `API_BIND=0.0.0.0` and build with
+  `MYVAULT_SYNC_URL=http://<host>:8000`. Traffic is encrypted payloads plus
+  bearer tokens, but it is still plain HTTP; prefer TLS.
 
 ## Using your own PostgreSQL
 

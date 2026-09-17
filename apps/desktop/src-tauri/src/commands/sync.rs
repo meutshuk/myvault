@@ -9,12 +9,14 @@ use crate::error::{AppError, Result};
 use crate::state::AppState;
 use crate::storage::{self, ItemRecord};
 use crate::sync::{
-    self, LocalSummary, LoginBody, PullAction, PushRequest, RegisterBody, RemoteItem, SyncClient,
+    self, ConnectAction, LocalSummary, LoginBody, PullAction, PushRequest, RegisterBody,
+    RemoteItem, SyncClient,
 };
-use crate::vault;
+use crate::vault::{self, VaultSession};
 
 const B64: base64::engine::general_purpose::GeneralPurpose =
     base64::engine::general_purpose::STANDARD;
+const DEFAULT_DEVICE_NAME: &str = "MyVault";
 
 fn b64decode(value: &str) -> Result<Vec<u8>> {
     B64.decode(value).map_err(|_| AppError::Server)
@@ -37,6 +39,12 @@ pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
     pub conflicts: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConnectOutcome {
+    pub status: SyncStatus,
+    pub created: bool,
 }
 
 fn status_from(account: &sync::AccountMeta) -> SyncStatus {
@@ -63,14 +71,75 @@ pub fn sync_status(state: State<AppState>) -> Result<SyncStatus> {
 }
 
 #[tauri::command]
-pub async fn account_register(
+pub async fn account_connect(
     state: State<'_, AppState>,
-    server_url: String,
     email: String,
     password: String,
-    device_name: Option<String>,
-) -> Result<SyncStatus> {
+) -> Result<ConnectOutcome> {
     state.touch();
+    let server_url = sync::server_url().to_string();
+    let client = SyncClient::new(&server_url)?;
+    let password = Zeroizing::new(password);
+
+    let prelogin = client.prelogin(&email).await?;
+    match sync::plan_connect(prelogin.kdf_params.as_ref()) {
+        ConnectAction::Login => {
+            let status = login_account(
+                state.inner(),
+                &client,
+                &server_url,
+                &email,
+                password.as_bytes(),
+                prelogin.kdf_params,
+            )
+            .await?;
+            Ok(ConnectOutcome {
+                status,
+                created: false,
+            })
+        }
+        ConnectAction::Register => {
+            match register_account(
+                state.inner(),
+                &client,
+                &server_url,
+                &email,
+                password.as_bytes(),
+            )
+            .await
+            {
+                Ok(status) => Ok(ConnectOutcome {
+                    status,
+                    created: true,
+                }),
+                Err(AppError::EmailTaken) => {
+                    let status = login_account(
+                        state.inner(),
+                        &client,
+                        &server_url,
+                        &email,
+                        password.as_bytes(),
+                        None,
+                    )
+                    .await?;
+                    Ok(ConnectOutcome {
+                        status,
+                        created: false,
+                    })
+                }
+                Err(err) => Err(err),
+            }
+        }
+    }
+}
+
+async fn register_account(
+    state: &AppState,
+    client: &SyncClient,
+    server_url: &str,
+    email: &str,
+    password: &[u8],
+) -> Result<SyncStatus> {
     let (params, wrapped, vault_key) = {
         let conn = state.db();
         let session = state.vault();
@@ -81,18 +150,16 @@ pub async fn account_register(
         )
     };
 
-    let password = Zeroizing::new(password);
-    let master_key = crypto::derive_master_key(password.as_bytes(), &params)?;
+    let master_key = crypto::derive_master_key(password, &params)?;
     let auth_key = crypto::derive_auth_key(&master_key)?;
 
-    let client = SyncClient::new(&server_url)?;
     let body = RegisterBody {
-        email: email.clone(),
+        email: email.to_string(),
         auth_key: sync::encode_auth_key(&auth_key),
         kdf_params: serde_json::to_value(&params)?,
         wrapped_vault_key: b64encode(&wrapped.ciphertext),
         wrapped_nonce: b64encode(&wrapped.nonce),
-        device_name: device_name.unwrap_or_else(|| "MyVault".to_string()),
+        device_name: DEFAULT_DEVICE_NAME.to_string(),
     };
     let auth = client.register(&body).await?;
 
@@ -101,8 +168,8 @@ pub async fn account_register(
         sync::store_account(
             &conn,
             &vault_key,
-            &server_url,
-            &email,
+            server_url,
+            email,
             &auth.device_id,
             &auth.refresh_token,
         )?;
@@ -110,35 +177,38 @@ pub async fn account_register(
 
     Ok(SyncStatus {
         configured: true,
-        server_url: Some(server_url),
-        email: Some(email),
+        server_url: Some(server_url.to_string()),
+        email: Some(email.to_string()),
         device_id: Some(auth.device_id),
     })
 }
 
-#[tauri::command]
-pub async fn account_login(
-    state: State<'_, AppState>,
-    server_url: String,
-    email: String,
-    password: String,
-    device_name: Option<String>,
+async fn login_account(
+    state: &AppState,
+    client: &SyncClient,
+    server_url: &str,
+    email: &str,
+    password: &[u8],
+    kdf_params: Option<serde_json::Value>,
 ) -> Result<SyncStatus> {
-    state.touch();
-    let client = SyncClient::new(&server_url)?;
-    let prelogin = client.prelogin(&email).await?;
-    let params_value = prelogin.kdf_params.ok_or(AppError::InvalidInput)?;
+    let params_value = match kdf_params {
+        Some(value) => value,
+        None => client
+            .prelogin(email)
+            .await?
+            .kdf_params
+            .ok_or(AppError::InvalidInput)?,
+    };
     let params: crypto::KdfParams =
         serde_json::from_value(params_value).map_err(|_| AppError::Server)?;
 
-    let password = Zeroizing::new(password);
-    let master_key = crypto::derive_master_key(password.as_bytes(), &params)?;
+    let master_key = crypto::derive_master_key(password, &params)?;
     let auth_key = crypto::derive_auth_key(&master_key)?;
     let auth = client
         .login(&LoginBody {
-            email: email.clone(),
+            email: email.to_string(),
             auth_key: sync::encode_auth_key(&auth_key),
-            device_name: device_name.unwrap_or_else(|| "MyVault".to_string()),
+            device_name: DEFAULT_DEVICE_NAME.to_string(),
         })
         .await?;
 
@@ -148,18 +218,20 @@ pub async fn account_login(
         nonce: b64decode(&wrapped_nonce)?,
         ciphertext: b64decode(&wrapped_vault_key)?,
     };
+    let remote_vault_key = crypto::unwrap_vault_key(&master_key, &wrapped, params.version)?;
 
     {
         let conn = state.db();
-        vault::write_vault_material(&conn, &params, &wrapped)?;
         let mut session = state.vault();
-        vault::unlock(&conn, &mut session, password.as_bytes())?;
+        guard_local_vault(&conn, &mut session, password, &remote_vault_key)?;
+        vault::write_vault_material(&conn, &params, &wrapped)?;
+        vault::unlock(&conn, &mut session, password)?;
         let vault_key = Zeroizing::new(**session.vault_key()?);
         sync::store_account(
             &conn,
             &vault_key,
-            &server_url,
-            &email,
+            server_url,
+            email,
             &auth.device_id,
             &auth.refresh_token,
         )?;
@@ -167,10 +239,26 @@ pub async fn account_login(
 
     Ok(SyncStatus {
         configured: true,
-        server_url: Some(server_url),
-        email: Some(email),
+        server_url: Some(server_url.to_string()),
+        email: Some(email.to_string()),
         device_id: Some(auth.device_id),
     })
+}
+
+fn guard_local_vault(
+    conn: &Connection,
+    session: &mut VaultSession,
+    password: &[u8],
+    remote_vault_key: &crypto::Key,
+) -> Result<()> {
+    if !vault::exists(conn)? || storage::list_items(conn, false)?.is_empty() {
+        return Ok(());
+    }
+    vault::unlock(conn, session, password).map_err(|_| AppError::VaultMismatch)?;
+    if **session.vault_key()? != **remote_vault_key {
+        return Err(AppError::VaultMismatch);
+    }
+    Ok(())
 }
 
 #[tauri::command]

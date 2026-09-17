@@ -33,6 +33,10 @@ pub enum AppError {
     Network,
     #[error("the sync server rejected the request")]
     Server,
+    #[error("this email is already registered on the server")]
+    EmailTaken,
+    #[error("this account belongs to a different vault on this device")]
+    VaultMismatch,
     #[error("internal error")]
     Internal,
 }

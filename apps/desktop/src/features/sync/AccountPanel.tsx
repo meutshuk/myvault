@@ -9,10 +9,9 @@ type Props = {
 export function AccountPanel({ onClose }: Props) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [devices, setDevices] = useState<SyncDevice[]>([]);
-  const [serverUrl, setServerUrl] = useState("https://");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState<"register" | "login" | "sync" | null>(null);
+  const [busy, setBusy] = useState<"connect" | "sync" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,31 +42,21 @@ export function AccountPanel({ onClose }: Props) {
     };
   }, [status?.configured]);
 
-  const canSubmit = serverUrl.trim().length > 0 && email.trim().length > 0 && password.length > 0;
+  const canSubmit = email.trim().length > 0 && password.length > 0;
 
-  async function register() {
-    setBusy("register");
+  async function connect() {
+    setBusy("connect");
     setError(null);
     setMessage(null);
     try {
-      setStatus(await api.accountRegister(serverUrl.trim(), email.trim(), password));
+      const result = await api.accountConnect(email.trim(), password);
+      setStatus(result.status);
       setPassword("");
-      setMessage("Account created. This device can now sync.");
-    } catch (err) {
-      setError(toMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function login() {
-    setBusy("login");
-    setError(null);
-    setMessage(null);
-    try {
-      setStatus(await api.accountLogin(serverUrl.trim(), email.trim(), password));
-      setPassword("");
-      setMessage("Signed in.");
+      setMessage(
+        result.created
+          ? "Account created. This device can now sync."
+          : "Signed in. This device can now sync.",
+      );
     } catch (err) {
       setError(toMessage(err));
     } finally {
@@ -173,13 +162,9 @@ export function AccountPanel({ onClose }: Props) {
         </>
       ) : (
         <>
-          <label htmlFor="sync-server">Server URL</label>
-          <input
-            id="sync-server"
-            className="input"
-            value={serverUrl}
-            onChange={(event) => setServerUrl(event.target.value)}
-          />
+          <p className="hint">
+            Enter your email and master password. New here? An account is created automatically.
+          </p>
           <label htmlFor="sync-email">Email</label>
           <input
             id="sync-email"
@@ -200,18 +185,10 @@ export function AccountPanel({ onClose }: Props) {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={register}
+              onClick={connect}
               disabled={!canSubmit || busy !== null}
             >
-              {busy === "register" ? "Creating…" : "Create account"}
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={login}
-              disabled={!canSubmit || busy !== null}
-            >
-              {busy === "login" ? "Signing in…" : "Log in"}
+              {busy === "connect" ? "Connecting…" : "Sign in"}
             </button>
           </div>
         </>

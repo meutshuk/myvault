@@ -112,6 +112,11 @@ export type SyncStatus = {
   device_id: string | null;
 };
 
+export type AccountConnectResult = {
+  status: SyncStatus;
+  created: boolean;
+};
+
 export type SyncReport = {
   pushed: number;
   pulled: number;
@@ -168,14 +173,8 @@ export const api = {
   settingsSet: (settings: Settings) => invoke<void>("settings_set", { settings }),
 
   syncStatus: () => invoke<SyncStatus>("sync_status"),
-  accountRegister: (
-    serverUrl: string,
-    email: string,
-    password: string,
-    deviceName?: string,
-  ) => invoke<SyncStatus>("account_register", { serverUrl, email, password, deviceName }),
-  accountLogin: (serverUrl: string, email: string, password: string, deviceName?: string) =>
-    invoke<SyncStatus>("account_login", { serverUrl, email, password, deviceName }),
+  accountConnect: (email: string, password: string) =>
+    invoke<AccountConnectResult>("account_connect", { email, password }),
   accountLogout: () => invoke<void>("account_logout"),
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),
