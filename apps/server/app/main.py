@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.config import get_settings
+from app.ratelimit import RateLimitMiddleware
 from app.routers import auth, devices, items
 
 app = FastAPI(
@@ -19,6 +20,8 @@ if _settings.cors_origins:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+app.add_middleware(RateLimitMiddleware)
 
 app.include_router(auth.router)
 app.include_router(devices.router)

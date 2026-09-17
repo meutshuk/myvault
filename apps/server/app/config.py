@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     max_blob_bytes: int = 256 * 1024
     max_items_per_request: int = 500
     cors_origins: list[str] = []
+    rate_limit_enabled: bool = True
+    rate_limit_window_seconds: int = 60
+    rate_limit_auth: int = 15
+    rate_limit_refresh: int = 120
+    rate_limit_default: int = 1200
+    trust_proxy: bool = False
 
 
 @lru_cache

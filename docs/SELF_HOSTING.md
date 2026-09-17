@@ -91,3 +91,16 @@ Applied automatically on container start. To run manually:
 ```bash
 docker compose exec api alembic upgrade head
 ```
+
+## Rate limits
+
+The API limits requests per client IP in a 60-second window: 15 for the
+credential routes (`/api/v1/auth/login`, `prelogin`, `register`), 120 for token
+refresh, and 1200 for everything else. `/health` is exempt. Exceeding a limit
+returns `429` with a `Retry-After` header.
+
+Set `TRUST_PROXY=true` behind a reverse proxy or Cloudflare Tunnel so the client
+IP is read from `CF-Connecting-IP` / `X-Forwarded-For`. Tune the defaults with
+`RATE_LIMIT_AUTH`, `RATE_LIMIT_REFRESH`, `RATE_LIMIT_DEFAULT`, and
+`RATE_LIMIT_WINDOW_SECONDS`, or disable with `RATE_LIMIT_ENABLED=false`. Counters
+are in-memory: they reset on restart and are not shared across replicas.

@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -10,9 +10,22 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
+from app.config import get_settings
 from app.db import get_session
 from app.main import app
 from app.models import Base
+from app.ratelimit import reset as reset_rate_limit
+
+
+@pytest.fixture(autouse=True)
+def _rate_limit_off() -> Iterator[None]:
+    settings = get_settings()
+    previous = settings.rate_limit_enabled
+    settings.rate_limit_enabled = False
+    reset_rate_limit()
+    yield
+    settings.rate_limit_enabled = previous
+    reset_rate_limit()
 
 
 @pytest.fixture
