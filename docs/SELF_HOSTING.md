@@ -51,12 +51,47 @@ cp .env.example .env
 pnpm build
 ```
 
-- **Reverse proxy with TLS (recommended).** Put Caddy or nginx in front and point
-  it at `api:8000`, then build with `MYVAULT_SYNC_URL=https://vault.example.com`.
-  Only expose the proxy; keep `API_BIND=127.0.0.1`.
+- **Cloudflare Tunnel (recommended for a home server).** Expose the API without
+  opening any ports; see the next section.
+- **Reverse proxy with TLS.** Put Caddy or nginx in front and point it at
+  `api:8000`, then build with `MYVAULT_SYNC_URL=https://vault.example.com`. Only
+  expose the proxy; keep `API_BIND=127.0.0.1`.
 - **Direct over the LAN.** Set `API_BIND=0.0.0.0` and build with
   `MYVAULT_SYNC_URL=http://<host>:8000`. Traffic is encrypted payloads plus
   bearer tokens, but it is still plain HTTP; prefer TLS.
+
+## Cloudflare Tunnel (home server)
+
+No port-forwarding and no certificate setup: Cloudflare terminates TLS with a
+publicly trusted certificate, so the desktop app validates it out of the box.
+Keep the API on localhost (the default `API_BIND=127.0.0.1`) and point a tunnel
+at it:
+
+```bash
+cloudflared tunnel create myvault
+cloudflared tunnel route dns myvault vault.example.com
+```
+
+`~/.cloudflared/config.yml`:
+
+```yaml
+tunnel: myvault
+credentials-file: /root/.cloudflared/<tunnel-id>.json
+ingress:
+  - hostname: vault.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404
+```
+
+```bash
+cloudflared tunnel run myvault
+```
+
+Set `TRUST_PROXY=true` in `.env` so rate limits key on the real client IP
+(`CF-Connecting-IP`), then build the desktop app with
+`MYVAULT_SYNC_URL=https://vault.example.com`. If `cloudflared` runs on a separate
+container or VM from the API, point the tunnel at the API's LAN address instead
+and firewall it to the tunnel connector.
 
 ## Inspecting the data (DBeaver and friends)
 

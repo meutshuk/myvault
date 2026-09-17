@@ -56,7 +56,7 @@ pnpm --filter @myvault/desktop typecheck
 
 # Self-host stack (Phase 3+)
 cp .env.example .env    # then set DATABASE_URL and a real JWT_SECRET
-docker compose up -d
+docker compose up -d    # see docs/SELF_HOSTING.md for Cloudflare Tunnel setup
 ```
 
 **macOS tip:** if Rust linking fails with an Xcode license error, run
