@@ -55,7 +55,7 @@ pnpm --filter @myvault/desktop typecheck
 (cd apps/server && uv sync --extra dev && uv run ruff check . && uv run mypy . && uv run pytest -q)
 
 # Self-host stack (Phase 3+)
-cp .env.example .env    # then set a real POSTGRES_PASSWORD
+cp .env.example .env    # then set DATABASE_URL and a real JWT_SECRET
 docker compose up -d
 ```
 
