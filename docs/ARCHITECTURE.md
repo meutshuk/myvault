@@ -116,6 +116,10 @@ xterm.js ◀─ terminal-output events ── session task
 - Connecting is one step: the client calls `/auth/prelogin`, which returns KDF
   params only for an existing account. Known account => sign in; unknown =>
   create the account (registering the same wrapped vault key).
+- With `REQUIRE_EMAIL_VERIFICATION` enabled, `POST /auth/register/start` emails a
+  single-use code and `POST /auth/register` consumes it; the desktop can request
+  a code (`account_request_verification`) and retry with it. Key handling is
+  unchanged — the web page never sees the master password.
 - Each item has a monotonic `version`. Clients push with `base_version`; the
   server rejects mismatches with `409` and returns its current copy.
 - On conflict the client keeps both: server version wins and the local edit is

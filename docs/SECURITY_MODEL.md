@@ -72,6 +72,8 @@ document. Encrypted payload formats are never changed casually.
 |---|---|
 | Auto-lock | On idle (5 min), on system sleep/lock. Lock zeroizes keys **and terminates all SSH sessions** (fail closed). |
 | Clipboard | Secrets copied in Rust, never through the webview; auto-clear after 45 s where the platform allows |
+| Account recovery | No server-side reset: the server cannot re-wrap the Vault Key without the master password. A forgotten master password means a new vault. An optional plaintext hint (opt-in) may be stored and emailed on request. |
+| Email verification | Optional (`REQUIRE_EMAIL_VERIFICATION`). Tokens are random, single-use, expiring, and stored only as a SHA-256 hash. Verification happens on a static web page that never sees the master password. |
 | Logging | Never log secrets, keys, decrypted payloads, terminal I/O, or SSH credentials. Errors surface codes, not secret-bearing messages. |
 | Crash/telemetry | No telemetry. No crash reports leave the machine by default. |
 | SSH keys | Generated/imported and decrypted only in Rust; used for auth then dropped. Never written outside the encrypted vault; never sent to the server. Generated keys never enter the webview. |
@@ -87,6 +89,22 @@ document. Encrypted payload formats are never changed casually.
 - Plaintext items or item metadata beyond ids/versions/timestamps
 - SSH private keys, passphrases, hostnames, usernames
 - Terminal session data of any kind
+
+Account email, KDF params, the wrapped Vault Key, an optional password hint, and
+item ciphertext are the permitted server-side data.
+
+## Account recovery, hints, and email verification
+
+- There is **no password reset**: the server holds only the wrapped Vault Key and
+  cannot re-wrap it without the master password. A forgotten master password
+  means a new vault; the server cannot recover the account's ciphertext.
+- An optional **master password hint** may be stored server-side in plaintext and
+  emailed on request (`POST /auth/hint`). It is account metadata, never vault
+  data, and a hint can reveal password patterns — so it is opt-in.
+- Optional **email verification** proves control of the account email before
+  registration. The verification code is emailed by the server; the master
+  password, KDF, and Vault Key wrapping all stay in the desktop client, and the
+  web page never receives them.
 
 ## React boundary
 

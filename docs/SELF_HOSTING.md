@@ -139,3 +139,27 @@ IP is read from `CF-Connecting-IP` / `X-Forwarded-For`. Tune the defaults with
 `RATE_LIMIT_AUTH`, `RATE_LIMIT_REFRESH`, `RATE_LIMIT_DEFAULT`, and
 `RATE_LIMIT_WINDOW_SECONDS`, or disable with `RATE_LIMIT_ENABLED=false`. Counters
 are in-memory: they reset on restart and are not shared across replicas.
+
+## Email verification (optional)
+
+Off by default. Turn it on to require users to confirm their email before an
+account is created, and to allow master-password hints:
+
+```
+REQUIRE_EMAIL_VERIFICATION=true
+PUBLIC_BASE_URL=https://vault.example.com
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=apikey
+SMTP_PASSWORD=change-me
+SMTP_FROM="MyVault <vault@example.com>"
+```
+
+Any SMTP provider works — Resend, Brevo, and SendGrid all have free tiers, and a
+Gmail app password works for low volume. The API serves two plain pages:
+`/register` to request a code and `/verify` (the emailed link) to display it.
+Users then enter the code in the desktop app, which is where the master password
+and optional hint are set — the web page never sees them.
+
+There is no password reset: with zero-knowledge storage the server cannot recover
+a vault. `POST /api/v1/auth/hint` emails the stored hint, if one was set.
