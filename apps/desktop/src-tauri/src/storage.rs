@@ -7,12 +7,12 @@ use crate::error::Result;
 const SCHEMA_VERSION: i64 = 3;
 
 const V1_SCHEMA: &str = "
-CREATE TABLE meta (
+CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
 
-CREATE TABLE items (
+CREATE TABLE IF NOT EXISTS items (
   id         TEXT PRIMARY KEY,
   item_type  TEXT NOT NULL,
   ciphertext BLOB NOT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE items (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
-CREATE INDEX idx_items_type ON items (item_type, deleted);
+CREATE INDEX IF NOT EXISTS idx_items_type ON items (item_type, deleted);
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +42,9 @@ pub struct ItemRecord {
 
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+    back_up_if_repairing(&conn, path)?;
     migrate(&conn)?;
     Ok(conn)
 }
@@ -56,9 +58,7 @@ pub fn open_in_memory() -> Result<Connection> {
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version < 1 {
-        conn.execute_batch(V1_SCHEMA)?;
-    }
+    conn.execute_batch(V1_SCHEMA)?;
     ensure_column(conn, "items", "dirty", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(
         conn,
@@ -69,6 +69,32 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     if version < SCHEMA_VERSION {
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
+    Ok(())
+}
+
+fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            params![table],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
+fn back_up_if_repairing(conn: &Connection, path: &Path) -> Result<()> {
+    if table_exists(conn, "meta")? && table_exists(conn, "items")? {
+        return Ok(());
+    }
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(FULL);");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let mut backup = path.to_path_buf().into_os_string();
+    backup.push(format!(".repaired-{stamp}.bak"));
+    let _ = std::fs::copy(path, std::path::PathBuf::from(backup));
     Ok(())
 }
 
@@ -228,6 +254,38 @@ mod tests {
         }
     }
 
+    fn with_suffix(path: &Path, suffix: &str) -> std::path::PathBuf {
+        let mut value = path.to_path_buf().into_os_string();
+        value.push(suffix);
+        std::path::PathBuf::from(value)
+    }
+
+    fn temp_db_path(name: &str) -> std::path::PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!("myvault-test-{}-{name}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(with_suffix(&path, "-wal"));
+        let _ = std::fs::remove_file(with_suffix(&path, "-shm"));
+        path
+    }
+
+    fn cleanup_db(path: &Path) {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(with_suffix(path, "-wal"));
+        let _ = std::fs::remove_file(with_suffix(path, "-shm"));
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return;
+        };
+        let prefix = name.to_string_lossy().to_string();
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+
     #[test]
     fn dirty_items_track_pending_sync() {
         let conn = open_in_memory().unwrap();
@@ -291,6 +349,75 @@ mod tests {
 
         upsert_item(&conn, &record("id-1", "login", 1)).unwrap();
         assert!(get_item(&conn, "id-1").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_dropped_items_table_is_recreated_by_migrate() {
+        let conn = open_in_memory().unwrap();
+        set_meta(&conn, "kdf_params", "kept").unwrap();
+        conn.execute_batch("DROP TABLE items;").unwrap();
+
+        migrate(&conn).unwrap();
+
+        assert!(table_exists(&conn, "items").unwrap());
+        assert_eq!(
+            get_meta(&conn, "kdf_params").unwrap().as_deref(),
+            Some("kept")
+        );
+    }
+
+    #[test]
+    fn a_dropped_meta_table_is_recreated_by_migrate() {
+        let conn = open_in_memory().unwrap();
+        upsert_item(&conn, &record("id-1", "login", 1)).unwrap();
+        conn.execute_batch("DROP TABLE meta;").unwrap();
+
+        migrate(&conn).unwrap();
+
+        assert!(table_exists(&conn, "meta").unwrap());
+        assert!(get_item(&conn, "id-1").unwrap().is_some());
+    }
+
+    #[test]
+    fn opening_a_damaged_database_keeps_a_backup() {
+        let path = temp_db_path("backup");
+        {
+            let conn = open(&path).unwrap();
+            set_meta(&conn, "kdf_params", "kept").unwrap();
+            conn.execute_batch("DROP TABLE items;").unwrap();
+        }
+
+        let conn = open(&path).unwrap();
+        assert!(table_exists(&conn, "items").unwrap());
+        assert_eq!(
+            get_meta(&conn, "kdf_params").unwrap().as_deref(),
+            Some("kept")
+        );
+
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let backups = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                let entry_name = entry.file_name().to_string_lossy().to_string();
+                entry_name.starts_with(&name) && entry_name.contains(".repaired-")
+            })
+            .count();
+        assert!(backups >= 1);
+
+        drop(conn);
+        cleanup_db(&path);
+    }
+
+    #[test]
+    fn database_errors_include_the_sqlite_cause() {
+        use crate::error::AppError;
+        let conn = open_in_memory().unwrap();
+        let error: AppError = conn
+            .execute_batch("SELECT * FROM missing_table;")
+            .unwrap_err()
+            .into();
+        assert!(error.to_string().contains("no such table"));
     }
 
     #[test]

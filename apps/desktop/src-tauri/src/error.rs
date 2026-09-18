@@ -19,7 +19,7 @@ pub enum AppError {
     Decryption,
     #[error("cryptographic operation failed")]
     Crypto,
-    #[error("database error")]
+    #[error("database error: {0}")]
     Database(#[from] rusqlite::Error),
     #[error("serialization error")]
     Serde(#[from] serde_json::Error),
