@@ -38,7 +38,11 @@ describe("AccountPanel", () => {
   });
 
   it("connects and reports a newly created account", async () => {
-    fakeApi.accountConnect.mockResolvedValue({ status: configured, created: true });
+    fakeApi.accountConnect.mockResolvedValue({
+      status: configured,
+      created: true,
+      verification_required: false,
+    });
     render(<AccountPanel onClose={() => {}} />);
 
     fireEvent.change(await screen.findByLabelText(/email/i), {
@@ -53,13 +57,19 @@ describe("AccountPanel", () => {
       expect(fakeApi.accountConnect).toHaveBeenCalledWith(
         "user@example.com",
         "correct horse battery staple",
+        undefined,
+        undefined,
       ),
     );
     expect(await screen.findByText(/account created/i)).toBeInTheDocument();
   });
 
   it("signs in when the account already exists", async () => {
-    fakeApi.accountConnect.mockResolvedValue({ status: configured, created: false });
+    fakeApi.accountConnect.mockResolvedValue({
+      status: configured,
+      created: false,
+      verification_required: false,
+    });
     render(<AccountPanel onClose={() => {}} />);
 
     fireEvent.change(await screen.findByLabelText(/email/i), {
@@ -71,6 +81,62 @@ describe("AccountPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
 
     expect(await screen.findByText(/signed in/i)).toBeInTheDocument();
+  });
+
+  it("asks for a verification code when the server requires it", async () => {
+    fakeApi.accountConnect
+      .mockResolvedValueOnce({
+        status: { configured: false, server_url: null, email: null, device_id: null },
+        created: false,
+        verification_required: true,
+      })
+      .mockResolvedValueOnce({
+        status: configured,
+        created: true,
+        verification_required: false,
+      });
+    render(<AccountPanel onClose={() => {}} />);
+
+    fireEvent.change(await screen.findByLabelText(/email/i), {
+      target: { value: "new@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/master password/i), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    fireEvent.change(await screen.findByLabelText(/verification code/i), {
+      target: { value: "code-123" },
+    });
+    fireEvent.change(screen.getByLabelText(/password hint/i), {
+      target: { value: "first pet" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /verify and create account/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.accountConnect).toHaveBeenLastCalledWith(
+        "new@example.com",
+        "correct horse battery staple",
+        "code-123",
+        "first pet",
+      ),
+    );
+    expect(await screen.findByText(/account created/i)).toBeInTheDocument();
+  });
+
+  it("requests a verification code by email", async () => {
+    fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+    render(<AccountPanel onClose={() => {}} />);
+
+    fireEvent.change(await screen.findByLabelText(/email/i), {
+      target: { value: "new@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /email me a code/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.accountRequestVerification).toHaveBeenCalledWith("new@example.com"),
+    );
+    expect(await screen.findByText(/code sent/i)).toBeInTheDocument();
   });
 
   it("syncs and reports the outcome", async () => {

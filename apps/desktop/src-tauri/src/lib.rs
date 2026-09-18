@@ -136,6 +136,7 @@ pub fn run() {
         commands::ssh::terminal_disconnect,
         commands::sync::sync_status,
         commands::sync::account_connect,
+        commands::sync::account_request_verification,
         commands::sync::account_logout,
         commands::sync::sync_now,
         commands::sync::sync_devices,

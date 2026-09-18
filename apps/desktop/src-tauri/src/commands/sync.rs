@@ -45,6 +45,16 @@ pub struct SyncReport {
 pub struct ConnectOutcome {
     pub status: SyncStatus,
     pub created: bool,
+    pub verification_required: bool,
+}
+
+fn unconfigured_status() -> SyncStatus {
+    SyncStatus {
+        configured: false,
+        server_url: None,
+        email: None,
+        device_id: None,
+    }
 }
 
 fn status_from(account: &sync::AccountMeta) -> SyncStatus {
@@ -61,12 +71,7 @@ pub fn sync_status(state: State<AppState>) -> Result<SyncStatus> {
     let conn = state.db();
     match sync::load_account(&conn)? {
         Some(account) => Ok(status_from(&account)),
-        None => Ok(SyncStatus {
-            configured: false,
-            server_url: None,
-            email: None,
-            device_id: None,
-        }),
+        None => Ok(unconfigured_status()),
     }
 }
 
@@ -75,6 +80,8 @@ pub async fn account_connect(
     state: State<'_, AppState>,
     email: String,
     password: String,
+    verification_token: Option<String>,
+    password_hint: Option<String>,
 ) -> Result<ConnectOutcome> {
     state.touch();
     let server_url = sync::server_url().to_string();
@@ -96,6 +103,7 @@ pub async fn account_connect(
             Ok(ConnectOutcome {
                 status,
                 created: false,
+                verification_required: false,
             })
         }
         ConnectAction::Register => {
@@ -105,12 +113,15 @@ pub async fn account_connect(
                 &server_url,
                 &email,
                 password.as_bytes(),
+                verification_token.as_deref(),
+                password_hint.as_deref(),
             )
             .await
             {
                 Ok(status) => Ok(ConnectOutcome {
                     status,
                     created: true,
+                    verification_required: false,
                 }),
                 Err(AppError::EmailTaken) => {
                     let status = login_account(
@@ -125,12 +136,25 @@ pub async fn account_connect(
                     Ok(ConnectOutcome {
                         status,
                         created: false,
+                        verification_required: false,
                     })
                 }
+                Err(AppError::VerificationRequired) => Ok(ConnectOutcome {
+                    status: unconfigured_status(),
+                    created: false,
+                    verification_required: true,
+                }),
                 Err(err) => Err(err),
             }
         }
     }
+}
+
+#[tauri::command]
+pub async fn account_request_verification(state: State<'_, AppState>, email: String) -> Result<()> {
+    state.touch();
+    let client = SyncClient::new(sync::server_url())?;
+    client.register_start(&email).await
 }
 
 async fn register_account(
@@ -139,6 +163,8 @@ async fn register_account(
     server_url: &str,
     email: &str,
     password: &[u8],
+    token: Option<&str>,
+    hint: Option<&str>,
 ) -> Result<SyncStatus> {
     let (params, wrapped, vault_key) = {
         let conn = state.db();
@@ -160,6 +186,8 @@ async fn register_account(
         wrapped_vault_key: b64encode(&wrapped.ciphertext),
         wrapped_nonce: b64encode(&wrapped.nonce),
         device_name: DEFAULT_DEVICE_NAME.to_string(),
+        token: token.map(str::to_string),
+        hint: hint.map(str::to_string),
     };
     let auth = client.register(&body).await?;
 

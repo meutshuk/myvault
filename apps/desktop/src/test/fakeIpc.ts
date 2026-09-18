@@ -22,6 +22,7 @@ export const fakeApi = {
   settingsSet: vi.fn(),
   syncStatus: vi.fn(),
   accountConnect: vi.fn(),
+  accountRequestVerification: vi.fn(),
   accountLogout: vi.fn(),
   syncNow: vi.fn(),
   syncDevices: vi.fn(),

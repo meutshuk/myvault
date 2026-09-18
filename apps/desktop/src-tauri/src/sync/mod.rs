@@ -45,6 +45,10 @@ pub struct RegisterBody {
     pub wrapped_vault_key: String,
     pub wrapped_nonce: String,
     pub device_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,6 +159,16 @@ pub fn plan_connect(kdf_params: Option<&serde_json::Value>) -> ConnectAction {
     }
 }
 
+pub fn register_error(status: StatusCode) -> Option<AppError> {
+    match status {
+        StatusCode::CONFLICT => Some(AppError::EmailTaken),
+        StatusCode::FORBIDDEN => Some(AppError::VerificationRequired),
+        StatusCode::BAD_REQUEST => Some(AppError::VerificationInvalid),
+        StatusCode::SERVICE_UNAVAILABLE => Some(AppError::EmailNotConfigured),
+        _ => None,
+    }
+}
+
 pub struct SyncClient {
     http: reqwest::Client,
     base: String,
@@ -181,10 +195,26 @@ impl SyncClient {
             .send()
             .await
             .map_err(|_| AppError::Network)?;
-        if response.status() == StatusCode::CONFLICT {
-            return Err(AppError::EmailTaken);
+        if let Some(error) = register_error(response.status()) {
+            return Err(error);
         }
         decode(response).await
+    }
+
+    pub async fn register_start(&self, email: &str) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/auth/register/start", self.base))
+            .json(&PreloginBody {
+                email: email.to_string(),
+            })
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+            return Err(AppError::EmailNotConfigured);
+        }
+        ensure_success(response).await.map(|_| ())
     }
 
     pub async fn prelogin(&self, email: &str) -> Result<PreloginResponse> {
@@ -505,5 +535,26 @@ mod tests {
     #[test]
     fn server_url_is_never_empty() {
         assert!(!server_url().trim().is_empty());
+    }
+
+    #[test]
+    fn register_errors_map_to_specific_causes() {
+        assert!(matches!(
+            register_error(StatusCode::CONFLICT),
+            Some(AppError::EmailTaken)
+        ));
+        assert!(matches!(
+            register_error(StatusCode::FORBIDDEN),
+            Some(AppError::VerificationRequired)
+        ));
+        assert!(matches!(
+            register_error(StatusCode::BAD_REQUEST),
+            Some(AppError::VerificationInvalid)
+        ));
+        assert!(matches!(
+            register_error(StatusCode::SERVICE_UNAVAILABLE),
+            Some(AppError::EmailNotConfigured)
+        ));
+        assert!(register_error(StatusCode::OK).is_none());
     }
 }

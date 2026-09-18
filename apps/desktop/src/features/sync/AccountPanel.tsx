@@ -11,7 +11,10 @@ export function AccountPanel({ onClose }: Props) {
   const [devices, setDevices] = useState<SyncDevice[]>([]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState<"connect" | "sync" | null>(null);
+  const [verificationToken, setVerificationToken] = useState("");
+  const [passwordHint, setPasswordHint] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [busy, setBusy] = useState<"connect" | "code" | "sync" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,21 +45,52 @@ export function AccountPanel({ onClose }: Props) {
     };
   }, [status?.configured]);
 
-  const canSubmit = email.trim().length > 0 && password.length > 0;
+  const canSubmit =
+    email.trim().length > 0 &&
+    password.length > 0 &&
+    (!needsVerification || verificationToken.trim().length > 0);
 
   async function connect() {
     setBusy("connect");
     setError(null);
     setMessage(null);
     try {
-      const result = await api.accountConnect(email.trim(), password);
+      const result = await api.accountConnect(
+        email.trim(),
+        password,
+        needsVerification ? verificationToken.trim() : undefined,
+        needsVerification ? passwordHint.trim() || undefined : undefined,
+      );
+      if (result.verification_required) {
+        setNeedsVerification(true);
+        setMessage("Check your email for a verification code, then enter it below.");
+        return;
+      }
       setStatus(result.status);
       setPassword("");
+      setVerificationToken("");
+      setPasswordHint("");
+      setNeedsVerification(false);
       setMessage(
         result.created
           ? "Account created. This device can now sync."
           : "Signed in. This device can now sync.",
       );
+    } catch (err) {
+      setError(toMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function requestCode() {
+    setBusy("code");
+    setError(null);
+    setMessage(null);
+    try {
+      await api.accountRequestVerification(email.trim());
+      setNeedsVerification(true);
+      setMessage("Verification code sent. Check your email.");
     } catch (err) {
       setError(toMessage(err));
     } finally {
@@ -181,6 +215,24 @@ export function AccountPanel({ onClose }: Props) {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
+          {needsVerification && (
+            <>
+              <label htmlFor="sync-code">Verification code</label>
+              <input
+                id="sync-code"
+                className="input"
+                value={verificationToken}
+                onChange={(event) => setVerificationToken(event.target.value)}
+              />
+              <label htmlFor="sync-hint">Password hint (optional)</label>
+              <input
+                id="sync-hint"
+                className="input"
+                value={passwordHint}
+                onChange={(event) => setPasswordHint(event.target.value)}
+              />
+            </>
+          )}
           <div className="editor-actions">
             <button
               type="button"
@@ -188,7 +240,19 @@ export function AccountPanel({ onClose }: Props) {
               onClick={connect}
               disabled={!canSubmit || busy !== null}
             >
-              {busy === "connect" ? "Connecting…" : "Sign in"}
+              {busy === "connect"
+                ? "Connecting…"
+                : needsVerification
+                  ? "Verify and create account"
+                  : "Sign in"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={requestCode}
+              disabled={email.trim().length === 0 || busy !== null}
+            >
+              {busy === "code" ? "Sending…" : "Email me a code"}
             </button>
           </div>
         </>

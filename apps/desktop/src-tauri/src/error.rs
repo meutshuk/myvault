@@ -35,6 +35,12 @@ pub enum AppError {
     Server,
     #[error("this email is already registered on the server")]
     EmailTaken,
+    #[error("email verification required")]
+    VerificationRequired,
+    #[error("invalid or expired verification code")]
+    VerificationInvalid,
+    #[error("email delivery is not configured on the server")]
+    EmailNotConfigured,
     #[error("this account belongs to a different vault on this device")]
     VaultMismatch,
     #[error("internal error")]
