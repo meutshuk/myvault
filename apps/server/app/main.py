@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.config import get_settings
+from app.pages import router as pages_router
 from app.ratelimit import RateLimitMiddleware
 from app.routers import auth, devices, items
 
@@ -23,6 +24,7 @@ if _settings.cors_origins:
 
 app.add_middleware(RateLimitMiddleware)
 
+app.include_router(pages_router)
 app.include_router(auth.router)
 app.include_router(devices.router)
 app.include_router(items.router)

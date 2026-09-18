@@ -1,4 +1,5 @@
 import base64
+import re
 from typing import cast
 
 from httpx import AsyncClient
@@ -36,3 +37,20 @@ async def register(
 
 def bearer(tokens: dict[str, object]) -> dict[str, str]:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+class FakeMailer:
+    def __init__(self) -> None:
+        self.messages: list[tuple[str, str, str]] = []
+
+    async def send(self, to: str, subject: str, body: str) -> None:
+        self.messages.append((to, subject, body))
+
+    def token_for(self, to: str) -> str:
+        for recipient, _subject, body in reversed(self.messages):
+            if recipient != to:
+                continue
+            match = re.search(r"token=([A-Za-z0-9_-]+)", body)
+            if match is not None:
+                return match.group(1)
+        raise AssertionError(f"no verification token for {to}")

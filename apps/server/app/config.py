@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     rate_limit_refresh: int = 120
     rate_limit_default: int = 1200
     trust_proxy: bool = False
+    require_email_verification: bool = False
+    public_base_url: str = "http://127.0.0.1:8000"
+    registration_token_ttl_seconds: int = 60 * 60 * 24
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
 
 
 @lru_cache

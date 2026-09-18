@@ -11,6 +11,16 @@ class RegisterRequest(BaseModel):
     wrapped_vault_key: str
     wrapped_nonce: str
     device_name: str = Field(default="device", max_length=120)
+    token: str | None = Field(default=None, max_length=512)
+    hint: str | None = Field(default=None, max_length=255)
+
+
+class RegisterStartRequest(BaseModel):
+    email: EmailStr
+
+
+class HintRequest(BaseModel):
+    email: EmailStr
 
 
 class PreloginRequest(BaseModel):

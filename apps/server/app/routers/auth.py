@@ -1,29 +1,37 @@
+from datetime import timedelta
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from app.config import Settings
 from app.deps import (
     CurrentContext,
+    MailerDep,
     SessionDep,
     SettingsDep,
     b64decode,
     b64encode,
     unauthorized,
 )
-from app.models import Device, User, utcnow
+from app.mailer import MailerNotConfigured
+from app.models import Device, RegistrationToken, User, as_utc, utcnow
 from app.schemas import (
+    HintRequest,
     LoginRequest,
     PreloginRequest,
     PreloginResponse,
     RefreshRequest,
     RegisterRequest,
+    RegisterStartRequest,
     TokenResponse,
 )
 from app.security import (
     create_access_token,
     hash_auth_key,
     hash_refresh_token,
+    hash_token,
     new_refresh_token,
+    new_token,
     verify_auth_key,
 )
 
@@ -68,6 +76,82 @@ async def find_user(session: SessionDep, email: str) -> User | None:
     return result.scalar_one_or_none()
 
 
+async def consume_registration_token(session: SessionDep, email: str, token: str) -> None:
+    result = await session.execute(
+        select(RegistrationToken).where(RegistrationToken.token_hash == hash_token(token))
+    )
+    record = result.scalar_one_or_none()
+    now = utcnow()
+    if (
+        record is None
+        or record.consumed_at is not None
+        or as_utc(record.expires_at) <= now
+        or record.email != email.lower()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="invalid or expired verification code",
+        )
+    record.consumed_at = now
+
+
+@router.post("/register/start", status_code=status.HTTP_202_ACCEPTED)
+async def register_start(
+    payload: RegisterStartRequest,
+    session: SessionDep,
+    settings: SettingsDep,
+    mailer: MailerDep,
+) -> None:
+    if not settings.require_email_verification:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="email verification is not enabled",
+        )
+    email = payload.email.lower()
+    if await find_user(session, email) is not None:
+        return
+
+    token = new_token()
+    session.add(
+        RegistrationToken(
+            email=email,
+            token_hash=hash_token(token),
+            expires_at=utcnow() + timedelta(seconds=settings.registration_token_ttl_seconds),
+        )
+    )
+    await session.commit()
+
+    link = f"{settings.public_base_url.rstrip('/')}/verify?token={token}"
+    body = (
+        "Welcome to MyVault.\n\n"
+        f"Your verification code is:\n\n    {token}\n\n"
+        f"Or open this link:\n\n    {link}\n\n"
+        "Enter the code in the MyVault app to finish creating your account."
+    )
+    try:
+        await mailer.send(email, "Verify your MyVault account", body)
+    except MailerNotConfigured as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="email delivery is not configured",
+        ) from error
+
+
+@router.post("/hint", status_code=status.HTTP_202_ACCEPTED)
+async def send_hint(payload: HintRequest, session: SessionDep, mailer: MailerDep) -> None:
+    user = await find_user(session, payload.email)
+    if user is None or not user.hint:
+        return
+    body = f"Your MyVault master password hint is:\n\n    {user.hint}\n"
+    try:
+        await mailer.send(user.email, "MyVault master password hint", body)
+    except MailerNotConfigured as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="email delivery is not configured",
+        ) from error
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     payload: RegisterRequest, session: SessionDep, settings: SettingsDep
@@ -77,6 +161,16 @@ async def register(
             status_code=status.HTTP_409_CONFLICT, detail="email already registered"
         )
 
+    email_verified = False
+    if settings.require_email_verification:
+        if not payload.token:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="email verification required",
+            )
+        await consume_registration_token(session, payload.email, payload.token)
+        email_verified = True
+
     wrapped_key = b64decode(payload.wrapped_vault_key, field="wrapped_vault_key")
     wrapped_nonce = b64decode(payload.wrapped_nonce, field="wrapped_nonce")
     user = User(
@@ -85,6 +179,8 @@ async def register(
         kdf_params=payload.kdf_params,
         wrapped_vault_key=wrapped_key,
         wrapped_nonce=wrapped_nonce,
+        hint=payload.hint,
+        email_verified=email_verified,
     )
     session.add(user)
     await session.flush()

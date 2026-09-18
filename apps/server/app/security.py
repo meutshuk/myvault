@@ -37,9 +37,17 @@ def decode_access_token(secret: str, token: str) -> dict[str, object]:
     return jwt.decode(token, secret, algorithms=["HS256"])
 
 
-def new_refresh_token() -> str:
+def new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def hash_refresh_token(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_refresh_token() -> str:
+    return new_token()
+
+
+def hash_refresh_token(token: str) -> str:
+    return hash_token(token)

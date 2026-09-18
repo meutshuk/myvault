@@ -12,9 +12,11 @@ from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
 from app.db import get_session
+from app.mailer import get_mailer
 from app.main import app
 from app.models import Base
 from app.ratelimit import reset as reset_rate_limit
+from tests.helpers import FakeMailer
 
 
 @pytest.fixture(autouse=True)
@@ -26,6 +28,23 @@ def _rate_limit_off() -> Iterator[None]:
     yield
     settings.rate_limit_enabled = previous
     reset_rate_limit()
+
+
+@pytest.fixture
+def mailer() -> Iterator[FakeMailer]:
+    fake = FakeMailer()
+    app.dependency_overrides[get_mailer] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_mailer, None)
+
+
+@pytest.fixture
+def verification_enabled() -> Iterator[None]:
+    settings = get_settings()
+    previous = settings.require_email_verification
+    settings.require_email_verification = True
+    yield
+    settings.require_email_verification = previous
 
 
 @pytest.fixture
