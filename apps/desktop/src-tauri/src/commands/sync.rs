@@ -1,7 +1,7 @@
 use base64::Engine;
 use rusqlite::Connection;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use zeroize::Zeroizing;
 
 use crate::crypto;
@@ -78,6 +78,7 @@ pub fn sync_status(state: State<AppState>) -> Result<SyncStatus> {
 #[tauri::command]
 pub async fn account_connect(
     state: State<'_, AppState>,
+    app: AppHandle,
     email: String,
     password: String,
     verification_token: Option<String>,
@@ -89,7 +90,7 @@ pub async fn account_connect(
     let password = Zeroizing::new(password);
 
     let prelogin = client.prelogin(&email).await?;
-    match sync::plan_connect(prelogin.kdf_params.as_ref()) {
+    let outcome = match sync::plan_connect(prelogin.kdf_params.as_ref()) {
         ConnectAction::Login => {
             let status = login_account(
                 state.inner(),
@@ -100,11 +101,11 @@ pub async fn account_connect(
                 prelogin.kdf_params,
             )
             .await?;
-            Ok(ConnectOutcome {
+            ConnectOutcome {
                 status,
                 created: false,
                 verification_required: false,
-            })
+            }
         }
         ConnectAction::Register => {
             match register_account(
@@ -118,11 +119,11 @@ pub async fn account_connect(
             )
             .await
             {
-                Ok(status) => Ok(ConnectOutcome {
+                Ok(status) => ConnectOutcome {
                     status,
                     created: true,
                     verification_required: false,
-                }),
+                },
                 Err(AppError::EmailTaken) => {
                     let status = login_account(
                         state.inner(),
@@ -133,21 +134,28 @@ pub async fn account_connect(
                         None,
                     )
                     .await?;
-                    Ok(ConnectOutcome {
+                    ConnectOutcome {
                         status,
                         created: false,
                         verification_required: false,
-                    })
+                    }
                 }
-                Err(AppError::VerificationRequired) => Ok(ConnectOutcome {
+                Err(AppError::VerificationRequired) => ConnectOutcome {
                     status: unconfigured_status(),
                     created: false,
                     verification_required: true,
-                }),
-                Err(err) => Err(err),
+                },
+                Err(err) => return Err(err),
             }
         }
+    };
+
+    if outcome.status.configured {
+        if let Ok(report) = run(state.inner()).await {
+            emit_sync(&app, &report);
+        }
     }
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -306,9 +314,15 @@ pub async fn account_logout(state: State<'_, AppState>) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncReport> {
+pub async fn sync_now(state: State<'_, AppState>, app: AppHandle) -> Result<SyncReport> {
     state.touch();
-    let auth = authenticated(&state).await?;
+    let report = run(&state).await?;
+    emit_sync(&app, &report);
+    Ok(report)
+}
+
+pub(crate) async fn run(state: &AppState) -> Result<SyncReport> {
+    let auth = authenticated(state).await?;
     let mut report = SyncReport {
         pushed: 0,
         pulled: 0,
@@ -398,6 +412,10 @@ pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncReport> {
         sync::store_cursor(&conn, &response.cursor)?;
     }
     Ok(report)
+}
+
+pub(crate) fn emit_sync(app: &AppHandle, report: &SyncReport) {
+    let _ = app.emit("sync-completed", report.clone());
 }
 
 #[tauri::command]

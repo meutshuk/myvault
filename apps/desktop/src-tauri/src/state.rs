@@ -14,11 +14,19 @@ const MIN_AUTO_LOCK_SECS: u64 = 30;
 const MAX_AUTO_LOCK_SECS: u64 = 86_400;
 const MIN_CLIPBOARD_SECS: u64 = 5;
 const MAX_CLIPBOARD_SECS: u64 = 300;
+const MIN_AUTO_SYNC_SECS: u64 = 15;
+const MAX_AUTO_SYNC_SECS: u64 = 3600;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Settings {
     pub auto_lock_secs: u64,
     pub clipboard_clear_secs: u64,
+    #[serde(default = "default_auto_sync_secs")]
+    pub auto_sync_secs: u64,
+}
+
+fn default_auto_sync_secs() -> u64 {
+    60
 }
 
 impl Default for Settings {
@@ -26,14 +34,18 @@ impl Default for Settings {
         Self {
             auto_lock_secs: 300,
             clipboard_clear_secs: 45,
+            auto_sync_secs: default_auto_sync_secs(),
         }
     }
 }
 
 impl Settings {
     pub fn validate(&self) -> Result<()> {
+        let auto_sync_ok = self.auto_sync_secs == 0
+            || (MIN_AUTO_SYNC_SECS..=MAX_AUTO_SYNC_SECS).contains(&self.auto_sync_secs);
         if !(MIN_AUTO_LOCK_SECS..=MAX_AUTO_LOCK_SECS).contains(&self.auto_lock_secs)
             || !(MIN_CLIPBOARD_SECS..=MAX_CLIPBOARD_SECS).contains(&self.clipboard_clear_secs)
+            || !auto_sync_ok
         {
             return Err(crate::error::AppError::InvalidInput);
         }
@@ -151,6 +163,27 @@ mod tests {
     }
 
     #[test]
+    fn auto_sync_interval_is_validated_and_may_be_disabled() {
+        let too_short = Settings {
+            auto_sync_secs: 5,
+            ..Settings::default()
+        };
+        assert!(too_short.validate().is_err());
+
+        let too_long = Settings {
+            auto_sync_secs: 10_000,
+            ..Settings::default()
+        };
+        assert!(too_long.validate().is_err());
+
+        let disabled = Settings {
+            auto_sync_secs: 0,
+            ..Settings::default()
+        };
+        assert!(disabled.validate().is_ok());
+    }
+
+    #[test]
     fn settings_roundtrip_through_meta() {
         let conn = storage::open_in_memory().unwrap();
         assert_eq!(load_settings(&conn).unwrap(), Settings::default());
@@ -158,8 +191,21 @@ mod tests {
         let custom = Settings {
             auto_lock_secs: 120,
             clipboard_clear_secs: 30,
+            auto_sync_secs: 90,
         };
         save_settings(&conn, &custom).unwrap();
         assert_eq!(load_settings(&conn).unwrap(), custom);
+    }
+
+    #[test]
+    fn settings_without_auto_sync_default_to_enabled() {
+        let conn = storage::open_in_memory().unwrap();
+        storage::set_meta(
+            &conn,
+            META_SETTINGS,
+            "{\"auto_lock_secs\":300,\"clipboard_clear_secs\":45}",
+        )
+        .unwrap();
+        assert_eq!(load_settings(&conn).unwrap().auto_sync_secs, 60);
     }
 }

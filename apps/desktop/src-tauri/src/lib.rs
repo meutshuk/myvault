@@ -174,6 +174,41 @@ pub fn run() {
                 }
             });
 
+            let sync_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut last: Option<std::time::Instant> = None;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    let (interval, unlocked, configured) = {
+                        let state = sync_handle.state::<AppState>();
+                        let interval = state.settings().auto_sync_secs;
+                        let unlocked = state.vault().is_unlocked();
+                        let configured = {
+                            let conn = state.db();
+                            matches!(sync::load_account(&conn), Ok(Some(_)))
+                        };
+                        (interval, unlocked, configured)
+                    };
+                    if interval == 0 || !unlocked || !configured {
+                        continue;
+                    }
+                    let due = last
+                        .map(|moment| moment.elapsed().as_secs() >= interval)
+                        .unwrap_or(true);
+                    if !due {
+                        continue;
+                    }
+                    let report = {
+                        let state = sync_handle.state::<AppState>();
+                        commands::sync::run(&state).await
+                    };
+                    if let Ok(report) = report {
+                        commands::sync::emit_sync(&sync_handle, &report);
+                    }
+                    last = Some(std::time::Instant::now());
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(move |invoke| {
