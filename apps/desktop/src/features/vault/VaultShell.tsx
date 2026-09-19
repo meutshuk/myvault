@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   api,
   onMenu,
+  onSyncCompleted,
   toMessage,
   type ItemIndexEntry,
   type ItemPayload,
@@ -36,7 +37,11 @@ type Props = {
   onLocked: () => void;
 };
 
-const DEFAULT_SETTINGS: Settings = { auto_lock_secs: 300, clipboard_clear_secs: 45 };
+const DEFAULT_SETTINGS: Settings = {
+  auto_lock_secs: 300,
+  clipboard_clear_secs: 45,
+  auto_sync_secs: 60,
+};
 
 export function VaultShell({ settings, onLocked }: Props) {
   const [items, setItems] = useState<ItemIndexEntry[]>([]);
@@ -71,6 +76,15 @@ export function VaultShell({ settings, onLocked }: Props) {
       setError(toMessage(err));
     }
   }, []);
+
+  useEffect(() => {
+    const unlisten = onSyncCompleted(() => {
+      void loadItems();
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
+  }, [loadItems]);
 
   const selectedId = useMemo(() => {
     if (requestedId && items.some((item) => item.id === requestedId)) {

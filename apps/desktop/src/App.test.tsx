@@ -9,6 +9,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     ...actual,
     api: fakeApi,
     onVaultLocked: noopListener,
+    onSyncCompleted: noopListener,
     onMenu: noopListener,
     onSshOutput: noopListener,
     onSshClosed: noopListener,
@@ -23,10 +24,11 @@ import { fakeApi, resetFakeApi } from "./test/fakeIpc";
 beforeEach(() => resetFakeApi());
 
 describe("App", () => {
-  it("offers vault creation when none exists", async () => {
+  it("offers sign in and account creation when no vault exists", async () => {
     fakeApi.vaultStatus.mockResolvedValue({ exists: false, unlocked: false });
     render(<App />);
-    expect(await screen.findByRole("button", { name: /create vault/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /create account/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
   });
 
   it("shows the unlock screen when the vault exists but is locked", async () => {
@@ -38,7 +40,11 @@ describe("App", () => {
   it("shows the workbench with an empty state when unlocked", async () => {
     fakeApi.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
     fakeApi.itemList.mockResolvedValue([]);
-    fakeApi.settingsGet.mockResolvedValue({ auto_lock_secs: 300, clipboard_clear_secs: 45 });
+    fakeApi.settingsGet.mockResolvedValue({
+      auto_lock_secs: 300,
+      clipboard_clear_secs: 45,
+      auto_sync_secs: 60,
+    });
 
     render(<App />);
 

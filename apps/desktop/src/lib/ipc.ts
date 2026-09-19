@@ -71,6 +71,7 @@ export type VaultStatus = {
 export type Settings = {
   auto_lock_secs: number;
   clipboard_clear_secs: number;
+  auto_sync_secs: number;
 };
 
 export type PasswordOptions = {
@@ -140,7 +141,6 @@ export function toMessage(error: unknown): string {
 
 export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
-  vaultCreate: (password: string) => invoke<void>("vault_create", { password }),
   vaultUnlock: (password: string) => invoke<void>("vault_unlock", { password }),
   vaultLock: () => invoke<void>("vault_lock"),
 
@@ -196,6 +196,10 @@ export const api = {
 
 export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {
   return listen("vault-locked", () => handler());
+}
+
+export function onSyncCompleted(handler: (report: SyncReport) => void): Promise<UnlistenFn> {
+  return listen<SyncReport>("sync-completed", (event) => handler(event.payload));
 }
 
 export function onMenu(handler: (action: string) => void): Promise<UnlistenFn> {

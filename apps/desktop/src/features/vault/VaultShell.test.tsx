@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let menuHandler: ((action: string) => void) | null = null;
+let syncHandler: (() => void) | null = null;
 
 vi.mock("../../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/ipc")>();
@@ -11,6 +12,10 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
     api: fakeApi,
     onMenu: (handler: (action: string) => void) => {
       menuHandler = handler;
+      return Promise.resolve(() => {});
+    },
+    onSyncCompleted: (handler: () => void) => {
+      syncHandler = handler;
       return Promise.resolve(() => {});
     },
     onSshOutput: vi.fn().mockResolvedValue(() => {}),
@@ -23,11 +28,12 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
 import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
 import { VaultShell } from "./VaultShell";
 
-const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45 };
+const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
 
 beforeEach(() => {
   resetFakeApi();
   menuHandler = null;
+  syncHandler = null;
   fakeApi.itemList.mockResolvedValue([]);
 });
 
@@ -64,5 +70,14 @@ describe("VaultShell menu actions", () => {
 
     await vi.waitFor(() => expect(fakeApi.vaultLock).toHaveBeenCalled());
     expect(onLocked).toHaveBeenCalled();
+  });
+
+  it("reloads items when a background sync completes", async () => {
+    await renderShell();
+    fakeApi.itemList.mockClear();
+
+    act(() => syncHandler?.());
+
+    await vi.waitFor(() => expect(fakeApi.itemList).toHaveBeenCalled());
   });
 });

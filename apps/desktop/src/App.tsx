@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { LockScreen } from "./features/lock/LockScreen";
+import { WelcomeScreen } from "./features/onboarding/WelcomeScreen";
 import { VaultShell } from "./features/vault/VaultShell";
 import { api, onVaultLocked, toMessage, type Settings, type VaultStatus } from "./lib/ipc";
 
@@ -54,11 +55,13 @@ export default function App() {
   }
 
   if (!status.unlocked) {
+    if (!status.exists) {
+      return (
+        <WelcomeScreen onUnlocked={() => setStatus({ exists: true, unlocked: true })} />
+      );
+    }
     return (
-      <LockScreen
-        vaultExists={status.exists}
-        onUnlocked={() => setStatus({ exists: true, unlocked: true })}
-      />
+      <LockScreen onUnlocked={() => setStatus({ exists: true, unlocked: true })} />
     );
   }
 

@@ -23,9 +23,18 @@ const CLIPBOARD_CHOICES = [
   { value: 120, label: "After 2 minutes" },
 ];
 
+const AUTO_SYNC_CHOICES = [
+  { value: 0, label: "Off" },
+  { value: 30, label: "Every 30 seconds" },
+  { value: 60, label: "Every minute" },
+  { value: 300, label: "Every 5 minutes" },
+  { value: 900, label: "Every 15 minutes" },
+];
+
 export function SettingsPanel({ settings, onSave, onClose }: Props) {
   const [autoLock, setAutoLock] = useState(settings.auto_lock_secs);
   const [clipboard, setClipboard] = useState(settings.clipboard_clear_secs);
+  const [autoSync, setAutoSync] = useState(settings.auto_sync_secs);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +42,11 @@ export function SettingsPanel({ settings, onSave, onClose }: Props) {
     event.preventDefault();
     setError(null);
     try {
-      await onSave({ auto_lock_secs: autoLock, clipboard_clear_secs: clipboard });
+      await onSave({
+        auto_lock_secs: autoLock,
+        clipboard_clear_secs: clipboard,
+        auto_sync_secs: autoSync,
+      });
       setSaved(true);
     } catch {
       setError("Could not save settings.");
@@ -93,6 +106,30 @@ export function SettingsPanel({ settings, onSave, onClose }: Props) {
       </div>
 
       {error && <p className="error-text">{error}</p>}
+
+      <div className="settings-row">
+        <div>
+          <div className="settings-label">Sync automatically</div>
+          <div className="settings-help">
+            Pushes local changes and pulls updates from your other devices.
+          </div>
+        </div>
+        <select
+          className="input"
+          aria-label="Sync automatically"
+          value={autoSync}
+          onChange={(event) => {
+            setAutoSync(Number(event.target.value));
+            setSaved(false);
+          }}
+        >
+          {AUTO_SYNC_CHOICES.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <div className="editor-actions">
         <button type="submit" className="btn btn-primary">

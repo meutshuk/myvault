@@ -8,7 +8,7 @@ const { invoke, listen } = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen }));
 
-import { api, onVaultLocked } from "./ipc";
+import { api, onSyncCompleted, onVaultLocked } from "./ipc";
 
 beforeEach(() => {
   invoke.mockReset();
@@ -18,11 +18,6 @@ beforeEach(() => {
 
 describe("ipc boundary", () => {
   it("maps vault commands to their Rust names", async () => {
-    await api.vaultCreate("correct horse battery staple");
-    expect(invoke).toHaveBeenCalledWith("vault_create", {
-      password: "correct horse battery staple",
-    });
-
     await api.vaultUnlock("pw");
     expect(invoke).toHaveBeenCalledWith("vault_unlock", { password: "pw" });
 
@@ -80,5 +75,19 @@ describe("ipc boundary", () => {
 
     off();
     expect(unlisten).toHaveBeenCalled();
+  });
+
+  it("subscribes to the sync-completed event", async () => {
+    const handler = vi.fn();
+    listen.mockResolvedValue(() => {});
+
+    await onSyncCompleted(handler);
+    expect(listen).toHaveBeenCalledWith("sync-completed", expect.any(Function));
+
+    const registered = listen.mock.calls[0][1] as (event: {
+      payload: { pushed: number; pulled: number; conflicts: number };
+    }) => void;
+    registered({ payload: { pushed: 1, pulled: 2, conflicts: 0 } });
+    expect(handler).toHaveBeenCalledWith({ pushed: 1, pulled: 2, conflicts: 0 });
   });
 });
