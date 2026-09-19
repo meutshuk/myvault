@@ -336,14 +336,21 @@ impl SyncClient {
     }
 }
 
+fn status_error(status: StatusCode) -> Option<AppError> {
+    if status.is_success() {
+        None
+    } else if status == StatusCode::UNAUTHORIZED {
+        Some(AppError::AuthInvalid)
+    } else {
+        Some(AppError::Server)
+    }
+}
+
 async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response> {
-    if response.status().is_success() {
-        return Ok(response);
+    match status_error(response.status()) {
+        None => Ok(response),
+        Some(error) => Err(error),
     }
-    if response.status() == StatusCode::UNAUTHORIZED {
-        return Err(AppError::SshAuth);
-    }
-    Err(AppError::Server)
 }
 
 async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
@@ -556,5 +563,18 @@ mod tests {
             Some(AppError::EmailNotConfigured)
         ));
         assert!(register_error(StatusCode::OK).is_none());
+    }
+
+    #[test]
+    fn unauthorized_sync_calls_report_bad_credentials() {
+        assert!(matches!(
+            status_error(StatusCode::UNAUTHORIZED),
+            Some(AppError::AuthInvalid)
+        ));
+        assert!(matches!(
+            status_error(StatusCode::INTERNAL_SERVER_ERROR),
+            Some(AppError::Server)
+        ));
+        assert!(status_error(StatusCode::OK).is_none());
     }
 }

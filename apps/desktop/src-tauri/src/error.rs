@@ -33,6 +33,8 @@ pub enum AppError {
     Network,
     #[error("the sync server rejected the request")]
     Server,
+    #[error("invalid email or master password")]
+    AuthInvalid,
     #[error("this email is already registered on the server")]
     EmailTaken,
     #[error("email verification required")]

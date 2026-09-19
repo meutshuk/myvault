@@ -168,7 +168,11 @@ async fn register_account(
 ) -> Result<SyncStatus> {
     let (params, wrapped, vault_key) = {
         let conn = state.db();
-        let session = state.vault();
+        if !vault::exists(&conn)? {
+            vault::create(&conn, password)?;
+        }
+        let mut session = state.vault();
+        vault::unlock(&conn, &mut session, password)?;
         (
             vault::read_kdf_params(&conn)?,
             vault::read_wrapped_vault_key(&conn)?,
