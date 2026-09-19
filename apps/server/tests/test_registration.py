@@ -80,6 +80,54 @@ async def test_invalid_token_is_rejected(
     assert response.status_code == 400
 
 
+async def test_code_is_six_digits(
+    client: AsyncClient, mailer: FakeMailer, verification_enabled: None
+) -> None:
+    await client.post("/api/v1/auth/register/start", json={"email": "otp@example.com"})
+    token = mailer.token_for("otp@example.com")
+    assert len(token) == 6
+    assert token.isdigit()
+
+
+async def test_five_wrong_attempts_invalidate_the_code(
+    client: AsyncClient, mailer: FakeMailer, verification_enabled: None
+) -> None:
+    await client.post(
+        "/api/v1/auth/register/start", json={"email": "brute@example.com"}
+    )
+    token = mailer.token_for("brute@example.com")
+    wrong = "000000" if token != "000000" else "111111"
+    for _ in range(5):
+        rejected = await client.post(
+            "/api/v1/auth/register", json=_body("brute@example.com", token=wrong)
+        )
+        assert rejected.status_code == 400
+
+    response = await client.post(
+        "/api/v1/auth/register", json=_body("brute@example.com", token=token)
+    )
+    assert response.status_code == 400
+
+
+async def test_code_still_works_after_a_few_wrong_attempts(
+    client: AsyncClient, mailer: FakeMailer, verification_enabled: None
+) -> None:
+    await client.post(
+        "/api/v1/auth/register/start", json={"email": "patient@example.com"}
+    )
+    token = mailer.token_for("patient@example.com")
+    wrong = "999999" if token != "999999" else "888888"
+    for _ in range(3):
+        await client.post(
+            "/api/v1/auth/register", json=_body("patient@example.com", token=wrong)
+        )
+
+    response = await client.post(
+        "/api/v1/auth/register", json=_body("patient@example.com", token=token)
+    )
+    assert response.status_code == 201, response.text
+
+
 async def test_token_is_bound_to_the_email(
     client: AsyncClient, mailer: FakeMailer, verification_enabled: None
 ) -> None:

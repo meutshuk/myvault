@@ -30,12 +30,14 @@ from app.security import (
     hash_auth_key,
     hash_refresh_token,
     hash_token,
+    new_otp,
     new_refresh_token,
-    new_token,
     verify_auth_key,
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+
+MAX_VERIFICATION_ATTEMPTS = 5
 
 
 async def issue_device(
@@ -78,20 +80,26 @@ async def find_user(session: SessionDep, email: str) -> User | None:
 
 async def consume_registration_token(session: SessionDep, email: str, token: str) -> None:
     result = await session.execute(
-        select(RegistrationToken).where(RegistrationToken.token_hash == hash_token(token))
+        select(RegistrationToken)
+        .where(RegistrationToken.email == email.lower())
+        .where(RegistrationToken.consumed_at.is_(None))
+        .order_by(RegistrationToken.created_at.desc())
+        .limit(1)
     )
     record = result.scalar_one_or_none()
     now = utcnow()
-    if (
-        record is None
-        or record.consumed_at is not None
-        or as_utc(record.expires_at) <= now
-        or record.email != email.lower()
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="invalid or expired verification code",
-        )
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="invalid or expired verification code",
+    )
+    if record is None or as_utc(record.expires_at) <= now:
+        raise invalid
+    if record.attempts >= MAX_VERIFICATION_ATTEMPTS:
+        raise invalid
+    if record.token_hash != hash_token(token):
+        record.attempts += 1
+        await session.commit()
+        raise invalid
     record.consumed_at = now
 
 
@@ -111,7 +119,7 @@ async def register_start(
     if await find_user(session, email) is not None:
         return
 
-    token = new_token()
+    token = new_otp()
     session.add(
         RegistrationToken(
             email=email,

@@ -41,6 +41,10 @@ def new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def new_otp() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
