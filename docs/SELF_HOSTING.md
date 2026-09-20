@@ -1,10 +1,14 @@
-# Self-hosting MyVault
+# Operating the MyVault backend
 
-The sync backend is a FastAPI service backed by PostgreSQL. It is zero-knowledge:
-it stores ciphertext plus structural metadata, and can never decrypt a vault.
+This is the operator guide for the hosted backend. Users only install the desktop
+app; you run one instance of this service for everyone. It is zero-knowledge, so
+operating it centrally does not expose user data.
 
-MyVault ships only the API container. Point it at a PostgreSQL server you already
-run (a Proxmox VM, another host, or a managed instance).
+The sync backend is a FastAPI service backed by PostgreSQL. It stores ciphertext
+plus structural metadata and can never decrypt a vault.
+
+The repo ships only the API container. Point it at a PostgreSQL server you run (a
+Proxmox VM, another host, or a managed instance).
 
 ## Quick start
 
@@ -156,10 +160,11 @@ SMTP_FROM="MyVault <vault@example.com>"
 ```
 
 Any SMTP provider works — Resend, Brevo, and SendGrid all have free tiers, and a
-Gmail app password works for low volume. The API serves two plain pages:
-`/register` to request a code and `/verify` (the emailed link) to display it.
-Users then enter the code in the desktop app, which is where the master password
-and optional hint are set — the web page never sees them.
+Gmail app password works for low volume. The API emails a 6-digit code (valid for
+10 minutes) and serves two plain pages: `/register` to request a code and
+`/verify` (the emailed link) to display it. Users then enter the code in the
+desktop app, which is where the master password and optional hint are set — the
+web page never sees them.
 
 There is no password reset: with zero-knowledge storage the server cannot recover
 a vault. `POST /api/v1/auth/hint` emails the stored hint, if one was set.

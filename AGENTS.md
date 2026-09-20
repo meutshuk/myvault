@@ -1,16 +1,17 @@
 # MyVault - Agent Guide
 
-Self-hosted, open-source password manager with an integrated SSH terminal.
-Tauri 2 desktop (React/TS UI + Rust core + SQLite); FastAPI/PostgreSQL sync
-backend is zero-knowledge and treated as untrusted.
+Zero-knowledge SaaS password manager with an integrated SSH terminal. One
+operator-hosted backend; users install the Tauri 2 desktop app (React/TS UI + Rust
+core + SQLite). The FastAPI/PostgreSQL sync backend stores ciphertext only and is
+treated as untrusted.
 
 ## Layout
 
 - `apps/desktop/src` - React UI (Vite, Vitest, ESLint)
 - `apps/desktop/src-tauri` - Rust core: vault, crypto, SQLite, SSH, terminal
-- `apps/server` - FastAPI sync API (Phase 3), pytest, ruff, mypy
+- `apps/server` - FastAPI sync API, pytest, ruff, mypy
 - `docs/` - plan of record: PROJECT_SPEC, ARCHITECTURE, SECURITY_MODEL, DATABASE_SCHEMA
-- `docker-compose.yml` - self-host stack (api + postgres)
+- `docker-compose.yml` - operator stack (api; point it at your PostgreSQL)
 
 ## Commands
 
@@ -78,15 +79,17 @@ stop and flag it; do not silently change architecture.
 Phases 0-3 are built: crypto core, SQLite storage, vault lifecycle with
 auto-lock, item CRUD (login/note/ssh_key/ssh_host), clipboard, generator, the
 React workbench, the SSH terminal (russh, TOFU host-key verification, xterm.js),
-and the self-hosted sync backend (FastAPI + Postgres, derived auth keys,
-versioned encrypted sync with tombstones and conflict copies). Phase 4
-(import/export, packaging) does not exist yet.
+and the zero-knowledge sync backend (FastAPI + Postgres, derived auth keys,
+versioned encrypted sync with tombstones and conflict copies). Account-first
+onboarding (email OTP registration, sign-in on any device) and automatic
+background sync are built on top of Phase 3. Phase 4 (import/export, packaging)
+does not exist yet.
 
 Frontend design tokens live in `apps/desktop/src/styles/tokens.css`. The only
 place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
 way. SSH session state is routed through `src/features/terminal/useSessions.ts`;
 sync HTTP lives in `apps/desktop/src-tauri/src/sync/`.
 
-Self-hosting: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
+Operating the backend: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
 The server stores ciphertext only; refresh tokens are wrapped under the vault key
 on the client.

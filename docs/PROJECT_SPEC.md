@@ -1,6 +1,7 @@
 # MyVault — Project Spec
 
-Self-hosted, open-source password manager with an integrated SSH terminal.
+Zero-knowledge SaaS password manager with an integrated SSH terminal. The server
+is operated centrally (one instance, hosted by us); users just install the app.
 
 ## Problem
 
@@ -12,14 +13,17 @@ juggle multiple machines, keys, and host aliases manually.
 
 MyVault stores logins, notes, SSH keys, and SSH hosts in an end-to-end encrypted
 vault, and connects to those hosts from a built-in terminal using the stored key —
-one click, fingerprint-verified, on every device.
+one click, fingerprint-verified, on every device. Users register with an email and
+master password; the encrypted vault syncs through our hosted backend and is
+restored on any device they sign in to.
 
 ## Trust model (non-negotiable)
 
 - The **desktop app is the trusted client**. Master password, vault key, plaintext
   items, and SSH private keys never leave it.
 - The **sync server is untrusted** (zero-knowledge). It stores opaque ciphertext
-  blobs and can never decrypt vault data, even if fully compromised.
+  blobs and can never decrypt vault data, even if fully compromised — so operating
+  it centrally does not expose user data.
 - SSH connections originate from the desktop directly to the target server.
   The MyVault backend never proxies, executes, or sees SSH sessions.
 
@@ -27,7 +31,7 @@ one click, fingerprint-verified, on every device.
 
 ### Vault (Phase 1)
 
-- Create vault with master password; unlock/lock; auto-lock on idle/sleep
+- Master password creates/encrypts the vault; unlock/lock; auto-lock on idle/sleep
 - Item types: login, secure note, SSH key, SSH host
 - CRUD, search, password/passphrase generator
 - Clipboard copy with automatic clearing
@@ -42,12 +46,17 @@ one click, fingerprint-verified, on every device.
   changed fingerprint = hard block
 - `~/.ssh/config` import *(deferred — not in v1 scope)*
 
-### Sync (Phase 3)
+### Accounts and sync (Phase 3)
 
-- Self-hosted FastAPI + PostgreSQL backend (docker compose)
-- Multi-user accounts, no sharing/orgs
-- Zero-knowledge sync: versioned encrypted items, tombstones for deletes,
-  conflicts resolved as conflict copies (never silent data loss)
+- Operator-hosted FastAPI + PostgreSQL backend, zero-knowledge
+- Email + master-password accounts; optional email-verified registration (6-digit
+  OTP) and an optional master-password hint
+- Account-first onboarding: the first page registers (email → OTP → master
+  password) or signs in; signing in on a new device restores the vault
+- Automatic sync while unlocked: push local changes and pull remote updates on an
+  interval, with an immediate sync on connect
+- Versioned encrypted items, tombstones for deletes, conflicts resolved as
+  conflict copies (never silent data loss)
 - Device management: list and revoke devices
 
 ### Import / export (Phase 4)
@@ -67,6 +76,8 @@ one click, fingerprint-verified, on every device.
 - SSH agent socket (using vault keys from external CLI tools)
 - SFTP, port forwarding, session recording
 - Mobile apps
+- Web vault (all crypto stays in the desktop client)
+- End-user self-hosting (a single operator-hosted instance)
 - Password recovery (zero-knowledge = no recovery; encrypted export is the backup)
 
 ## Success criteria (Definition of Done)
@@ -74,10 +85,11 @@ one click, fingerprint-verified, on every device.
 1. Daily-drivable on macOS: vault, SSH terminal, sync across two devices.
 2. Security test suite green: server cannot decrypt, tampered ciphertext rejected,
    fingerprint mismatch blocks, locked vault denies access.
-3. A new user can self-host the backend with `docker compose up` and register.
+3. A new user can register with email + OTP and sign in on a second device with
+   all items already present.
 4. Import from Bitwarden/1Password produces a working vault.
 
 ## License
 
-TBD — proposed **AGPL-3.0** (standard for self-hosted open source; prevents closed
-forks). Must be decided before the first public release.
+TBD — proposed **AGPL-3.0** (prevents closed forks of the client and server). Must
+be decided before the first public release.

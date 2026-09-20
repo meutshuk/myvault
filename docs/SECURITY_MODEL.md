@@ -73,7 +73,8 @@ document. Encrypted payload formats are never changed casually.
 | Auto-lock | On idle (5 min), on system sleep/lock. Lock zeroizes keys **and terminates all SSH sessions** (fail closed). |
 | Clipboard | Secrets copied in Rust, never through the webview; auto-clear after 45 s where the platform allows |
 | Account recovery | No server-side reset: the server cannot re-wrap the Vault Key without the master password. A forgotten master password means a new vault. An optional plaintext hint (opt-in) may be stored and emailed on request. |
-| Email verification | Optional (`REQUIRE_EMAIL_VERIFICATION`). Tokens are random, single-use, expiring, and stored only as a SHA-256 hash. Verification happens on a static web page that never sees the master password. |
+| Email verification | Optional (`REQUIRE_EMAIL_VERIFICATION`). The code is a 6-digit OTP, single-use, expiring (10 min), stored only as a SHA-256 hash, and invalidated after five wrong attempts. Verification happens on a static web page that never sees the master password. |
+| Auto-sync | Background push/pull every `auto_sync_secs` while the vault is unlocked. The refresh token is wrapped under the Vault Key, so sync cannot run while locked (fail closed). Offline failures are skipped and retried. |
 | Logging | Never log secrets, keys, decrypted payloads, terminal I/O, or SSH credentials. Errors surface codes, not secret-bearing messages. |
 | Crash/telemetry | No telemetry. No crash reports leave the machine by default. |
 | SSH keys | Generated/imported and decrypted only in Rust; used for auth then dropped. Never written outside the encrypted vault; never sent to the server. Generated keys never enter the webview. |

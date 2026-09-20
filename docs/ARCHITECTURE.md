@@ -41,7 +41,7 @@ apps/server         FastAPI sync server (Phase 3)
   app/              main.py, auth.py, items.py, devices.py, models.py
   tests/
 docs/               PROJECT_SPEC, ARCHITECTURE, SECURITY_MODEL, DATABASE_SCHEMA
-docker-compose.yml  self-host stack (api + postgres)
+docker-compose.yml  operator backend (api; external PostgreSQL)
 ```
 
 ## Key management
@@ -109,17 +109,25 @@ xterm.js ◀─ terminal-output events ── session task
    └─ terminal_write / terminal_resize / terminal_disconnect ─▶ IPC
 ```
 
-## Sync protocol (Phase 3)
+## Accounts and sync
 
 - The sync server URL is fixed at build time (`MYVAULT_SYNC_URL`, default
   `http://127.0.0.1:8000`); it is not entered in the UI.
+- With no local vault the app opens an account-first welcome screen: **create**
+  (email → OTP → master password) or **sign in** (email + master password).
+  Registering generates the vault key in Rust and creates the account; signing in
+  restores the wrapped vault key and materializes the vault on this device.
 - Connecting is one step: the client calls `/auth/prelogin`, which returns KDF
   params only for an existing account. Known account => sign in; unknown =>
   create the account (registering the same wrapped vault key).
 - With `REQUIRE_EMAIL_VERIFICATION` enabled, `POST /auth/register/start` emails a
-  single-use code and `POST /auth/register` consumes it; the desktop can request
-  a code (`account_request_verification`) and retry with it. Key handling is
-  unchanged — the web page never sees the master password.
+  single-use 6-digit OTP and `POST /auth/register` consumes it; the desktop can
+  request a code (`account_request_verification`) and retry with it. Key handling
+  is unchanged — the web page never sees the master password.
+- **Automatic sync**: a background task pushes local changes and pulls remote
+  updates every `auto_sync_secs` (default 60, `0` disables) while the vault is
+  unlocked; connecting syncs immediately. Offline ticks are skipped and retried,
+  and success emits `sync-completed` so the UI reloads.
 - Each item has a monotonic `version`. Clients push with `base_version`; the
   server rejects mismatches with `409` and returns its current copy.
 - On conflict the client keeps both: server version wins and the local edit is
@@ -150,7 +158,7 @@ pnpm --filter @myvault/desktop typecheck
 cd apps/desktop/src-tauri && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 
 cd apps/server && uv sync --extra dev && uv run ruff check . && uv run mypy . && uv run pytest
-docker compose up -d    # self-host stack (Phase 3+)
+docker compose up -d    # operator backend (Phase 3+)
 ```
 
 The desktop app traces every IPC command and app event to stderr as
@@ -164,5 +172,6 @@ Set `MYVAULT_LOG=0` to silence it.
 | 0     | Scaffold, docs, CI, hardening baseline   | done        |
 | 1     | Local vault (usable offline)             | done        |
 | 2     | SSH terminal                             | done        |
-| 3     | Self-hosted sync backend                 | done        |
+| 3     | Zero-knowledge sync backend              | done        |
+| 3.5   | Account-first onboarding, OTP, auto-sync | done        |
 | 4     | Import/export, packaging, release        | next        |

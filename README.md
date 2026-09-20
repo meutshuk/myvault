@@ -1,9 +1,9 @@
 # MyVault
 
-Self-hosted, open-source password manager with an integrated SSH terminal.
+Zero-knowledge SaaS password manager with an integrated SSH terminal.
 
 MyVault keeps logins, notes, SSH keys, and SSH hosts in an end-to-end encrypted
-vault, syncs them through your own server, and connects to your servers from a
+vault, syncs them through a hosted backend, and connects to your servers from a
 built-in terminal using the stored key. No more editing `~/.ssh/config` on every
 device.
 
@@ -15,17 +15,18 @@ device.
   terminal, with host fingerprint verification (trust-on-first-use, fail closed
   on change).
 - **Local-first**: the desktop app works fully offline; sync is additive.
-- **Self-hosted**: `docker compose up` on your own machine; multi-user, no
-  sharing complexity.
+- **Account-first**: register with email + OTP, then sign in on any device and
+  your vault is restored automatically.
 
 ## Status
 
 **Phases 0-3 built:** the encrypted local vault (logins, notes, SSH keys, SSH
 hosts, generator, clipboard auto-clear), the integrated SSH terminal with
-host-key verification, and the self-hosted sync backend with multi-device
-encrypted synchronization. Phase 4 (Bitwarden/1Password import, packaging)
-is next. See `docs/ARCHITECTURE.md` for the roadmap and
-`docs/SELF_HOSTING.md` for running the server.
+host-key verification, the zero-knowledge sync backend with multi-device
+encrypted synchronization, account-first onboarding, and automatic background
+sync. Phase 4 (Bitwarden/1Password import, packaging) is next. See
+`docs/ARCHITECTURE.md` for the roadmap and `docs/SELF_HOSTING.md` for operating
+the backend.
 
 ## Stack
 
@@ -35,7 +36,7 @@ FastAPI/PostgreSQL sync backend. SSH via russh, terminal via xterm.js.
 ## Development
 
 Prerequisites: Node 20+ with pnpm, Rust stable, [uv](https://docs.astral.sh/uv/),
-Docker (for the self-host stack).
+Docker (to run the backend).
 
 ```bash
 pnpm install
@@ -54,7 +55,7 @@ pnpm --filter @myvault/desktop typecheck
 # Server checks
 (cd apps/server && uv sync --extra dev && uv run ruff check . && uv run mypy . && uv run pytest -q)
 
-# Self-host stack (Phase 3+)
+# Operator backend (Phase 3+)
 cp .env.example .env    # then set DATABASE_URL and a real JWT_SECRET
 docker compose up -d    # see docs/SELF_HOSTING.md for Cloudflare Tunnel setup
 ```
