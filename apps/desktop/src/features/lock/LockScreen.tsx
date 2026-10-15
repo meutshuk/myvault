@@ -50,6 +50,22 @@ export function LockScreen({ onUnlocked }: Props) {
           <button className="btn btn-primary" type="submit" disabled={!canSubmit}>
             Unlock
           </button>
+
+          <div className="form-links" style={{ justifyContent: "center", marginTop: "12px" }}>
+            <button
+              type="button"
+              className="btn-link"
+              onClick={async () => {
+                try {
+                  await api.accountLogout();
+                } catch (err) {
+                  setError(toMessage(err));
+                }
+              }}
+            >
+              Log out on this device
+            </button>
+          </div>
         </form>
       </div>
     </div>

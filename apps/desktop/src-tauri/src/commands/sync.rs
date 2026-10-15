@@ -338,14 +338,32 @@ fn guard_local_vault(
 }
 
 #[tauri::command]
-pub async fn account_logout(state: State<'_, AppState>) -> Result<()> {
+pub async fn account_logout(state: State<'_, AppState>, app: AppHandle) -> Result<()> {
     state.touch();
+    let email_to_remember = {
+        let conn = state.db();
+        sync::load_account(&conn)?.map(|a| a.email)
+    };
+
     if let Ok(auth) = authenticated(&state).await {
         let _ = auth.client.logout(&auth.access_token).await;
     }
-    let conn = state.db();
-    sync::clear_account(&conn)?;
+
+    state.vault().lock();
+    state.ssh().disconnect_all();
     state.sync().access_token = None;
+
+    {
+        let conn = state.db();
+        storage::reset(&conn)?;
+        sync::clear_account(&conn)?;
+        if let Some(ref email) = email_to_remember {
+            let _ = storage::set_meta(&conn, "last_email", email);
+        }
+    }
+
+    let _ = app.emit("vault-logged-out", &email_to_remember);
+    let _ = app.emit("vault-locked", ());
     Ok(())
 }
 

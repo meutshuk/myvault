@@ -233,4 +233,13 @@ describe("WelcomeScreen", () => {
     const submitBtn = screen.getByRole("button", { name: /create encrypted vault/i });
     expect(submitBtn).toBeDisabled();
   });
+
+  it("pre-fills remembered email from localStorage", () => {
+    localStorage.setItem("myvault:last_email", "remembered@example.com");
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+
+    const emailInput = screen.getByLabelText(/email/i) as HTMLInputElement;
+    expect(emailInput.value).toBe("remembered@example.com");
+    localStorage.removeItem("myvault:last_email");
+  });
 });

@@ -46,4 +46,15 @@ describe("LockScreen", () => {
     expect(await screen.findByText(/invalid master password/i)).toBeInTheDocument();
     expect(onUnlocked).not.toHaveBeenCalled();
   });
+
+  it("allows logging out from the lock screen", async () => {
+    fakeApi.accountLogout.mockResolvedValue(undefined);
+    render(<LockScreen onUnlocked={() => {}} />);
+
+    const logoutBtn = screen.getByRole("button", { name: /log out on this device/i });
+    expect(logoutBtn).toBeInTheDocument();
+    fireEvent.click(logoutBtn);
+
+    await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
+  });
 });

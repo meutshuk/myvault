@@ -225,6 +225,12 @@ export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {
   return listen("vault-locked", () => handler());
 }
 
+export function onVaultLoggedOut(
+  handler: (email: string | null) => void,
+): Promise<UnlistenFn> {
+  return listen<string | null>("vault-logged-out", (event) => handler(event.payload));
+}
+
 export function onSyncCompleted(handler: (report: SyncReport) => void): Promise<UnlistenFn> {
   return listen<SyncReport>("sync-completed", (event) => handler(event.payload));
 }

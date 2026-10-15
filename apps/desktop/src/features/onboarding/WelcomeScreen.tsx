@@ -52,7 +52,13 @@ export function WelcomeScreen({ onUnlocked }: Props) {
   const [createStep, setCreateStep] = useState<CreateStep>("email");
   const [signinStep, setSigninStep] = useState<SigninStep>("email");
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem("myvault:last_email") || "";
+    } catch {
+      return "";
+    }
+  });
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [hint, setHint] = useState("");
@@ -78,6 +84,14 @@ export function WelcomeScreen({ onUnlocked }: Props) {
     setPassword("");
     setConfirm("");
     setCode("");
+    if (next === "signin") {
+      try {
+        const remembered = localStorage.getItem("myvault:last_email");
+        if (remembered) setEmail(remembered);
+      } catch {
+        // ignore
+      }
+    }
   }
 
   // --- Sign Up Step 1: Request OTP ---
@@ -153,6 +167,11 @@ export function WelcomeScreen({ onUnlocked }: Props) {
         code.trim(),
         hint.trim() || undefined,
       );
+      try {
+        localStorage.setItem("myvault:last_email", email.trim());
+      } catch {
+        // ignore
+      }
       setPassword("");
       setConfirm("");
       onUnlocked();
@@ -195,6 +214,11 @@ export function WelcomeScreen({ onUnlocked }: Props) {
     setMessage(null);
     try {
       await api.accountConnect(email.trim(), password);
+      try {
+        localStorage.setItem("myvault:last_email", email.trim());
+      } catch {
+        // ignore
+      }
       setPassword("");
       onUnlocked();
     } catch (err) {

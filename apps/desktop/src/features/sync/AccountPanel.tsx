@@ -121,7 +121,7 @@ export function AccountPanel({ onClose }: Props) {
       await api.accountLogout();
       setStatus({ configured: false, server_url: null, email: null, device_id: null });
       setDevices([]);
-      setMessage("Signed out on this device.");
+      onClose();
     } catch (err) {
       setError(toMessage(err));
     }

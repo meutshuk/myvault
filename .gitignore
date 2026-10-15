@@ -19,6 +19,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+*.db*
 
 # OS / editor
 .DS_Store

@@ -3,7 +3,14 @@ import { useEffect, useState } from "react";
 import { LockScreen } from "./features/lock/LockScreen";
 import { WelcomeScreen } from "./features/onboarding/WelcomeScreen";
 import { VaultShell } from "./features/vault/VaultShell";
-import { api, onVaultLocked, toMessage, type Settings, type VaultStatus } from "./lib/ipc";
+import {
+  api,
+  onVaultLocked,
+  onVaultLoggedOut,
+  toMessage,
+  type Settings,
+  type VaultStatus,
+} from "./lib/ipc";
 
 export default function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -20,6 +27,22 @@ export default function App() {
   useEffect(() => {
     const unlisten = onVaultLocked(() => {
       setStatus((current) => (current ? { ...current, unlocked: false } : current));
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
+  }, []);
+
+  useEffect(() => {
+    const unlisten = onVaultLoggedOut((email) => {
+      setStatus({ exists: false, unlocked: false });
+      if (email) {
+        try {
+          localStorage.setItem("myvault:last_email", email);
+        } catch {
+          // ignore
+        }
+      }
     });
     return () => {
       unlisten.then((off) => off());

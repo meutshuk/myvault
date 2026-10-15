@@ -135,6 +135,14 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn reset(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "DELETE FROM items;
+         DELETE FROM meta WHERE key NOT IN ('last_email', 'auto_lock_secs', 'auto_sync_secs');",
+    )?;
+    Ok(())
+}
+
 pub fn upsert_item(conn: &Connection, record: &ItemRecord) -> Result<()> {
     conn.execute(
         "INSERT INTO items (id, item_type, ciphertext, nonce, version, deleted, dirty, synced_version, created_at, updated_at)
@@ -469,5 +477,36 @@ mod tests {
 
         assert_eq!(list_items(&conn, false).unwrap().len(), 1);
         assert_eq!(list_items(&conn, true).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn reset_clears_items_and_credentials_but_preserves_last_email_and_settings() {
+        let conn = open_in_memory().unwrap();
+        upsert_item(&conn, &record("id-1", "login", 1)).unwrap();
+        set_meta(&conn, "kdf_params", "{\"version\":1}").unwrap();
+        set_meta(
+            &conn,
+            "wrapped_vault_key",
+            "{\"nonce\":[],\"ciphertext\":[]}",
+        )
+        .unwrap();
+        set_meta(&conn, "sync_email", "user@example.com").unwrap();
+        set_meta(&conn, "last_email", "user@example.com").unwrap();
+        set_meta(&conn, "auto_lock_secs", "120").unwrap();
+
+        reset(&conn).unwrap();
+
+        assert_eq!(list_items(&conn, true).unwrap().len(), 0);
+        assert!(get_meta(&conn, "kdf_params").unwrap().is_none());
+        assert!(get_meta(&conn, "wrapped_vault_key").unwrap().is_none());
+        assert!(get_meta(&conn, "sync_email").unwrap().is_none());
+        assert_eq!(
+            get_meta(&conn, "last_email").unwrap().as_deref(),
+            Some("user@example.com")
+        );
+        assert_eq!(
+            get_meta(&conn, "auto_lock_secs").unwrap().as_deref(),
+            Some("120")
+        );
     }
 }
