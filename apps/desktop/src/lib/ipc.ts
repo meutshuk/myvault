@@ -133,6 +133,14 @@ export type SyncDevice = {
   revoked: boolean;
 };
 
+export type ImportSummary = {
+  total: number;
+  logins: number;
+  notes: number;
+  ssh_keys: number;
+  ssh_hosts: number;
+};
+
 export function toMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -192,6 +200,15 @@ export const api = {
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),
   syncRevokeDevice: (deviceId: string) => invoke<void>("sync_revoke_device", { deviceId }),
+
+  vaultExportEncrypted: (passphrase: string) =>
+    invoke<string>("vault_export_encrypted", { passphrase }),
+  vaultExportCsv: () => invoke<string>("vault_export_csv"),
+  vaultImport: (
+    format: "myvault" | "bitwarden" | "1password",
+    content: string,
+    passphrase?: string,
+  ) => invoke<ImportSummary>("vault_import", { format, content, passphrase }),
 };
 
 export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {

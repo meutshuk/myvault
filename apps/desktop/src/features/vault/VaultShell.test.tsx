@@ -72,6 +72,12 @@ describe("VaultShell menu actions", () => {
     expect(onLocked).toHaveBeenCalled();
   });
 
+  it("opens the import/export view from the File menu", async () => {
+    await renderShell();
+    act(() => menuHandler?.("import-export"));
+    expect(await screen.findByRole("heading", { name: /import & export/i })).toBeInTheDocument();
+  });
+
   it("reloads items when a background sync completes", async () => {
     await renderShell();
     fakeApi.itemList.mockClear();

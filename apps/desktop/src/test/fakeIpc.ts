@@ -27,6 +27,9 @@ export const fakeApi = {
   syncNow: vi.fn(),
   syncDevices: vi.fn(),
   syncRevokeDevice: vi.fn(),
+  vaultExportEncrypted: vi.fn(),
+  vaultExportCsv: vi.fn(),
+  vaultImport: vi.fn(),
 };
 
 export function resetFakeApi() {

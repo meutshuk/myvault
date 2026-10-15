@@ -66,6 +66,8 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&MenuItemBuilder::with_id("new-ssh-key", "New SSH Key").build(app)?)
         .item(&MenuItemBuilder::with_id("new-ssh-host", "New SSH Host").build(app)?)
         .separator()
+        .item(&MenuItemBuilder::with_id("import-export", "Import / Export...").build(app)?)
+        .separator()
         .item(&PredefinedMenuItem::close_window(app, None)?)
         .build()?;
 

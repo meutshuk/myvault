@@ -14,6 +14,7 @@ import {
 import { ItemDetail } from "../items/ItemDetail";
 import { ItemEditor } from "../items/ItemEditor";
 import { ItemList } from "../items/ItemList";
+import { ImpexPanel } from "../impex/ImpexPanel";
 import { SettingsPanel } from "../settings/SettingsPanel";
 import { AccountPanel } from "../sync/AccountPanel";
 import { HostForm } from "../ssh/HostForm";
@@ -30,6 +31,7 @@ type View =
   | { mode: "key"; id: string | null; item: SshKeyItem | null }
   | { mode: "host"; id: string | null; item: SshHostItem | null }
   | { mode: "account" }
+  | { mode: "impex" }
   | { mode: "settings" };
 
 type Props = {
@@ -147,6 +149,9 @@ export function VaultShell({ settings, onLocked }: Props) {
         case "settings":
           setView({ mode: "settings" });
           break;
+        case "import-export":
+          setView({ mode: "impex" });
+          break;
         case "lock-vault":
           void lock();
           break;
@@ -217,6 +222,14 @@ export function VaultShell({ settings, onLocked }: Props) {
     }
     if (view.mode === "account") {
       return <AccountPanel onClose={() => setView({ mode: "detail" })} />;
+    }
+    if (view.mode === "impex") {
+      return (
+        <ImpexPanel
+          onImported={loadItems}
+          onClose={() => setView({ mode: "detail" })}
+        />
+      );
     }
     if (view.mode === "chooser") {
       return (
@@ -337,6 +350,7 @@ export function VaultShell({ settings, onLocked }: Props) {
         onFilter={setFilter}
         onNewItem={() => setView({ mode: "chooser" })}
         onAccount={() => setView({ mode: "account" })}
+        onImpex={() => setView({ mode: "impex" })}
         onSettings={() => setView({ mode: "settings" })}
         onLock={lock}
       />
