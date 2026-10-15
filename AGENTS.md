@@ -76,14 +76,15 @@ stop and flag it; do not silently change architecture.
 
 ## Current status
 
-Phases 0-3 are built: crypto core, SQLite storage, vault lifecycle with
+Phases 0-4 are built: crypto core, SQLite storage, vault lifecycle with
 auto-lock, item CRUD (login/note/ssh_key/ssh_host), clipboard, generator, the
 React workbench, the SSH terminal (russh, TOFU host-key verification, xterm.js),
 and the zero-knowledge sync backend (FastAPI + Postgres, derived auth keys,
 versioned encrypted sync with tombstones and conflict copies). Account-first
 onboarding (email OTP registration, sign-in on any device) and automatic
-background sync are built on top of Phase 3. Phase 4 (import/export, packaging)
-does not exist yet.
+background sync are built on top of Phase 3. Phase 4 provides multi-format
+import/export (Bitwarden JSON, 1Password CSV, encrypted MyVault backup, and
+plaintext CSV with safety warnings).
 
 Frontend design tokens live in `apps/desktop/src/styles/tokens.css`. The only
 place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that

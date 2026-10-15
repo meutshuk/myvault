@@ -174,4 +174,4 @@ Set `MYVAULT_LOG=0` to silence it.
 | 2     | SSH terminal                             | done        |
 | 3     | Zero-knowledge sync backend              | done        |
 | 3.5   | Account-first onboarding, OTP, auto-sync | done        |
-| 4     | Import/export, packaging, release        | next        |
+| 4     | Import/export, packaging, release        | done        |
