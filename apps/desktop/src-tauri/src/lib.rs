@@ -3,6 +3,7 @@ mod commands;
 mod crypto;
 mod error;
 mod generator;
+mod impex;
 mod logging;
 mod ssh;
 mod state;
@@ -140,7 +141,10 @@ pub fn run() {
         commands::sync::account_logout,
         commands::sync::sync_now,
         commands::sync::sync_devices,
-        commands::sync::sync_revoke_device
+        commands::sync::sync_revoke_device,
+        commands::impex::vault_export_encrypted,
+        commands::impex::vault_export_csv,
+        commands::impex::vault_import
     ];
 
     tauri::Builder::default()

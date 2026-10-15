@@ -9,6 +9,7 @@ use crate::generator::{self, PasswordOptions};
 use crate::state::{persist_settings, AppState, Settings};
 use crate::vault::{self, ItemIndexEntry, ItemPayload, VaultStatus};
 
+pub mod impex;
 pub mod ssh;
 pub mod sync;
 
