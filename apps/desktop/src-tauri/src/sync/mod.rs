@@ -217,6 +217,39 @@ impl SyncClient {
         ensure_success(response).await.map(|_| ())
     }
 
+    pub async fn verify_otp(&self, email: &str, token: &str) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/auth/register/verify-otp", self.base))
+            .json(&serde_json::json!({
+                "email": email,
+                "token": token,
+            }))
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        if response.status() == StatusCode::BAD_REQUEST {
+            return Err(AppError::VerificationInvalid);
+        }
+        ensure_success(response).await.map(|_| ())
+    }
+
+    pub async fn request_hint(&self, email: &str) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/auth/hint", self.base))
+            .json(&serde_json::json!({
+                "email": email,
+            }))
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+            return Err(AppError::EmailNotConfigured);
+        }
+        ensure_success(response).await.map(|_| ())
+    }
+
     pub async fn prelogin(&self, email: &str) -> Result<PreloginResponse> {
         let response = self
             .http

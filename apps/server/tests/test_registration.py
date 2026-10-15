@@ -4,6 +4,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import get_settings
 from app.models import RegistrationToken, User, utcnow
 from tests.helpers import AUTH_KEY, KDF_PARAMS, WRAPPED_KEY, WRAPPED_NONCE, FakeMailer
 
@@ -29,10 +30,16 @@ def _body(
 async def test_register_start_is_rejected_when_verification_is_off(
     client: AsyncClient,
 ) -> None:
-    response = await client.post(
-        "/api/v1/auth/register/start", json={"email": "off@example.com"}
-    )
-    assert response.status_code == 403
+    settings = get_settings()
+    previous = settings.require_email_verification
+    settings.require_email_verification = False
+    try:
+        response = await client.post(
+            "/api/v1/auth/register/start", json={"email": "off@example.com"}
+        )
+        assert response.status_code == 403
+    finally:
+        settings.require_email_verification = previous
 
 
 async def test_register_requires_a_token_when_verification_is_on(
@@ -215,3 +222,38 @@ async def test_register_and_verify_pages_are_served(client: AsyncClient) -> None
     verify_page = await client.get("/verify", params={"token": "abc123"})
     assert verify_page.status_code == 200
     assert "abc123" in verify_page.text
+
+
+async def test_register_verify_otp_validates_without_consuming(
+    client: AsyncClient, mailer: FakeMailer, verification_enabled: None
+) -> None:
+    await client.post("/api/v1/auth/register/start", json={"email": "otp@example.com"})
+    token = mailer.token_for("otp@example.com")
+
+    # Step 2: Verify OTP
+    verify_resp = await client.post(
+        "/api/v1/auth/register/verify-otp",
+        json={"email": "otp@example.com", "token": token},
+    )
+    assert verify_resp.status_code == 200
+    data = verify_resp.json()
+    assert data["verified"] is True
+    assert data["email"] == "otp@example.com"
+
+    # Step 3: Complete registration using same token (ensures verify-otp did not consume it)
+    complete = await client.post(
+        "/api/v1/auth/register", json=_body("otp@example.com", token=token)
+    )
+    assert complete.status_code == 201
+
+
+async def test_register_verify_otp_rejects_invalid_token(
+    client: AsyncClient, mailer: FakeMailer, verification_enabled: None
+) -> None:
+    await client.post("/api/v1/auth/register/start", json={"email": "badotp@example.com"})
+    response = await client.post(
+        "/api/v1/auth/register/verify-otp",
+        json={"email": "badotp@example.com", "token": "999999"},
+    )
+    assert response.status_code == 400
+    assert "invalid or expired" in response.json()["detail"]

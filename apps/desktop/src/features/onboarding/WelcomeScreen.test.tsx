@@ -24,63 +24,118 @@ const connected = {
 beforeEach(() => resetFakeApi());
 
 describe("WelcomeScreen", () => {
-  it("defaults to sign in with email and master password", () => {
+  it("defaults to sign-in with email input", () => {
     render(<WelcomeScreen onUnlocked={() => {}} />);
+    expect(screen.getByRole("heading", { name: /sign in/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^master password$/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/confirm master password/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^master password$/i)).not.toBeInTheDocument();
   });
 
-  it("reveals the code, confirmation, and hint when creating an account", () => {
-    render(<WelcomeScreen onUnlocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
-    expect(screen.getByLabelText(/verification code/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/confirm master password/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/password hint/i)).toBeInTheDocument();
-  });
-
-  it("signs in with email and master password", async () => {
+  it("sign-in progresses to password screen on prelogin and unlocks", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
     fakeApi.accountConnect.mockResolvedValue({ ...connected, created: false });
     const onUnlocked = vi.fn();
     render(<WelcomeScreen onUnlocked={onUnlocked} />);
 
+    // Step 1: Email
     fireEvent.change(screen.getByLabelText(/email/i), {
       target: { value: "user@example.com" },
     });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.accountPrelogin).toHaveBeenCalledWith("user@example.com"),
+    );
+
+    // Step 2: "Welcome back" & Master Password
+    expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^master password$/i)).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText(/^master password$/i), {
       target: { value: "correct horse battery staple" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    fireEvent.click(screen.getByRole("button", { name: /unlock vault/i }));
 
     await vi.waitFor(() =>
       expect(fakeApi.accountConnect).toHaveBeenCalledWith(
         "user@example.com",
         "correct horse battery staple",
-        undefined,
-        undefined,
       ),
     );
     await vi.waitFor(() => expect(onUnlocked).toHaveBeenCalled());
   });
 
-  it("creates an account with a code and hint", async () => {
+  it("sign-in alerts when account does not exist and offers account creation", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: false });
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: "unknown@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.accountPrelogin).toHaveBeenCalledWith("unknown@example.com"),
+    );
+    expect(await screen.findByText(/no account found/i)).toBeInTheDocument();
+  });
+
+  it("sign-in allows requesting password hint", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
+    fakeApi.accountRequestHint.mockResolvedValue(undefined);
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: "hintuser@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+    await vi.waitFor(() =>
+      expect(fakeApi.accountRequestHint).toHaveBeenCalledWith("hintuser@example.com"),
+    );
+    expect(await screen.findByText(/if an account hint exists/i)).toBeInTheDocument();
+  });
+
+  it("sign-up progresses through Email -> OTP auto-submit -> Master Password setup", async () => {
     fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+    fakeApi.accountVerifyOtp.mockResolvedValue(undefined);
     fakeApi.accountConnect.mockResolvedValue(connected);
     const onUnlocked = vi.fn();
     render(<WelcomeScreen onUnlocked={onUnlocked} />);
 
+    // Switch to Create account
     fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    expect(screen.getByRole("heading", { name: /enter your email/i })).toBeInTheDocument();
+
+    // Step 1: Submit email
     fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: "new@example.com" },
+      target: { value: "newuser@example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /email me a code/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
     await vi.waitFor(() =>
-      expect(fakeApi.accountRequestVerification).toHaveBeenCalledWith("new@example.com"),
+      expect(fakeApi.accountRequestVerification).toHaveBeenCalledWith("newuser@example.com"),
     );
 
-    fireEvent.change(screen.getByLabelText(/verification code/i), {
-      target: { value: "123456" },
-    });
+    // Step 2: OTP screen with auto-submit
+    expect(await screen.findByRole("heading", { name: /check your email/i })).toBeInTheDocument();
+    const codeInput = screen.getByLabelText(/verification code/i);
+
+    // Entering 6 digits triggers verification
+    fireEvent.change(codeInput, { target: { value: "849201" } });
+
+    await vi.waitFor(() =>
+      expect(fakeApi.accountVerifyOtp).toHaveBeenCalledWith("newuser@example.com", "849201"),
+    );
+
+    // Step 3: Set Master Password
+    expect(await screen.findByRole("heading", { name: /set master password/i })).toBeInTheDocument();
+    expect(screen.getByText(/zero-knowledge security/i)).toBeInTheDocument();
+    expect(screen.getByText(/email verified: newuser@example\.com/i)).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText(/^master password$/i), {
       target: { value: "correct horse battery staple" },
     });
@@ -88,60 +143,94 @@ describe("WelcomeScreen", () => {
       target: { value: "correct horse battery staple" },
     });
     fireEvent.change(screen.getByLabelText(/password hint/i), {
-      target: { value: "first pet" },
+      target: { value: "my favourite pet" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /create encrypted vault/i }));
 
     await vi.waitFor(() =>
       expect(fakeApi.accountConnect).toHaveBeenCalledWith(
-        "new@example.com",
+        "newuser@example.com",
         "correct horse battery staple",
-        "123456",
-        "first pet",
+        "849201",
+        "my favourite pet",
       ),
     );
     await vi.waitFor(() => expect(onUnlocked).toHaveBeenCalled());
   });
 
-  it("guides the user to enter a code when the server requires verification", async () => {
-    fakeApi.accountConnect.mockResolvedValue({
-      status: { configured: false, server_url: null, email: null, device_id: null },
-      created: false,
-      verification_required: true,
-    });
-    const onUnlocked = vi.fn();
-    render(<WelcomeScreen onUnlocked={onUnlocked} />);
+  it("sign-up stays on OTP screen and displays error when OTP is invalid", async () => {
+    fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+    fakeApi.accountVerifyOtp.mockRejectedValue("invalid or expired verification code");
+    render(<WelcomeScreen onUnlocked={() => {}} />);
 
     fireEvent.click(screen.getByRole("button", { name: /create account/i }));
     fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: "new@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^master password$/i), {
-      target: { value: "correct horse battery staple" },
-    });
-    fireEvent.change(screen.getByLabelText(/confirm master password/i), {
-      target: { value: "correct horse battery staple" },
+      target: { value: "test@example.com" },
     });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
 
-    expect(await screen.findByText(/check your email for a verification code/i)).toBeInTheDocument();
-    expect(onUnlocked).not.toHaveBeenCalled();
+    expect(await screen.findByRole("heading", { name: /check your email/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/verification code/i), {
+      target: { value: "000000" },
+    });
+
+    expect(await screen.findByText(/invalid or expired verification code/i)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /set master password/i })).not.toBeInTheDocument();
   });
 
-  it("shows the error and stays locked when credentials are wrong", async () => {
-    fakeApi.accountConnect.mockRejectedValue("invalid email or master password");
-    const onUnlocked = vi.fn();
-    render(<WelcomeScreen onUnlocked={onUnlocked} />);
+  it("sign-up allows resending verification code", async () => {
+    fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+    render(<WelcomeScreen onUnlocked={() => {}} />);
 
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
     fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: "user@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^master password$/i), {
-      target: { value: "wrong" },
+      target: { value: "resend@example.com" },
     });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
 
-    expect(await screen.findByText(/invalid email or master password/i)).toBeInTheDocument();
-    expect(onUnlocked).not.toHaveBeenCalled();
+    expect(await screen.findByRole("heading", { name: /check your email/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /resend code/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.accountRequestVerification).toHaveBeenCalledTimes(2),
+    );
+    expect(await screen.findByText(/a fresh verification code was sent/i)).toBeInTheDocument();
+  });
+
+  it("sign-up validates password length and confirmation match", async () => {
+    fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+    fakeApi.accountVerifyOtp.mockResolvedValue(undefined);
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: "valid@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    const codeInput = await screen.findByLabelText(/verification code/i);
+    fireEvent.change(codeInput, { target: { value: "111111" } });
+
+    expect(await screen.findByRole("heading", { name: /set master password/i })).toBeInTheDocument();
+
+    // Password too short
+    fireEvent.change(screen.getByLabelText(/^master password$/i), {
+      target: { value: "short" },
+    });
+    expect(screen.getByText(/use at least 8 characters/i)).toBeInTheDocument();
+
+    // Passwords mismatch
+    fireEvent.change(screen.getByLabelText(/^master password$/i), {
+      target: { value: "longenoughpassword" },
+    });
+    fireEvent.change(screen.getByLabelText(/confirm master password/i), {
+      target: { value: "differentpassword" },
+    });
+    expect(screen.getByText(/those passwords don't match yet/i)).toBeInTheDocument();
+
+    const submitBtn = screen.getByRole("button", { name: /create encrypted vault/i });
+    expect(submitBtn).toBeDisabled();
   });
 });

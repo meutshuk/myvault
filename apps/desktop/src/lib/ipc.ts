@@ -119,6 +119,10 @@ export type AccountConnectResult = {
   verification_required: boolean;
 };
 
+export type PreloginResult = {
+  exists: boolean;
+};
+
 export type SyncReport = {
   pushed: number;
   pulled: number;
@@ -196,6 +200,12 @@ export const api = {
     }),
   accountRequestVerification: (email: string) =>
     invoke<void>("account_request_verification", { email }),
+  accountPrelogin: (email: string) =>
+    invoke<PreloginResult>("account_prelogin", { email }),
+  accountVerifyOtp: (email: string, token: string) =>
+    invoke<void>("account_verify_otp", { email, token }),
+  accountRequestHint: (email: string) =>
+    invoke<void>("account_request_hint", { email }),
   accountLogout: () => invoke<void>("account_logout"),
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),

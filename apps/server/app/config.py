@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     rate_limit_refresh: int = 120
     rate_limit_default: int = 1200
     trust_proxy: bool = False
-    require_email_verification: bool = False
+    require_email_verification: bool = True
+    dev_console_mailer: bool = True
     public_base_url: str = "http://127.0.0.1:8000"
     registration_token_ttl_seconds: int = 10 * 60
     smtp_host: str = ""

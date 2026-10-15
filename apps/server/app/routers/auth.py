@@ -24,6 +24,8 @@ from app.schemas import (
     RegisterRequest,
     RegisterStartRequest,
     TokenResponse,
+    VerifyOtpRequest,
+    VerifyOtpResponse,
 )
 from app.security import (
     create_access_token,
@@ -78,7 +80,9 @@ async def find_user(session: SessionDep, email: str) -> User | None:
     return result.scalar_one_or_none()
 
 
-async def consume_registration_token(session: SessionDep, email: str, token: str) -> None:
+async def validate_registration_token(
+    session: SessionDep, email: str, token: str
+) -> RegistrationToken:
     result = await session.execute(
         select(RegistrationToken)
         .where(RegistrationToken.email == email.lower())
@@ -100,7 +104,21 @@ async def consume_registration_token(session: SessionDep, email: str, token: str
         record.attempts += 1
         await session.commit()
         raise invalid
-    record.consumed_at = now
+    return record
+
+
+async def consume_registration_token(session: SessionDep, email: str, token: str) -> None:
+    record = await validate_registration_token(session, email, token)
+    record.consumed_at = utcnow()
+
+
+@router.post("/register/verify-otp", response_model=VerifyOtpResponse)
+async def register_verify_otp(
+    payload: VerifyOtpRequest,
+    session: SessionDep,
+) -> VerifyOtpResponse:
+    await validate_registration_token(session, payload.email, payload.token)
+    return VerifyOtpResponse(verified=True, email=payload.email.lower())
 
 
 @router.post("/register/start", status_code=status.HTTP_202_ACCEPTED)

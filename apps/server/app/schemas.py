@@ -19,6 +19,16 @@ class RegisterStartRequest(BaseModel):
     email: EmailStr
 
 
+class VerifyOtpRequest(BaseModel):
+    email: EmailStr
+    token: str = Field(min_length=6, max_length=6)
+
+
+class VerifyOtpResponse(BaseModel):
+    verified: bool
+    email: str
+
+
 class HintRequest(BaseModel):
     email: EmailStr
 

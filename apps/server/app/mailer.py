@@ -21,6 +21,12 @@ class SmtpMailer:
     async def send(self, to: str, subject: str, body: str) -> None:
         settings = self._settings
         if not settings.smtp_host or not settings.smtp_from:
+            if settings.dev_console_mailer:
+                print(
+                    f"\n[MyVault Dev Mailer] To: {to} | Subject: {subject}\n{body}\n",
+                    flush=True,
+                )
+                return
             raise MailerNotConfigured
         message = EmailMessage()
         message["From"] = settings.smtp_from

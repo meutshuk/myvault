@@ -48,6 +48,11 @@ pub struct ConnectOutcome {
     pub verification_required: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PreloginOutcome {
+    pub exists: bool,
+}
+
 fn unconfigured_status() -> SyncStatus {
     SyncStatus {
         configured: false,
@@ -163,6 +168,37 @@ pub async fn account_request_verification(state: State<'_, AppState>, email: Str
     state.touch();
     let client = SyncClient::new(sync::server_url())?;
     client.register_start(&email).await
+}
+
+#[tauri::command]
+pub async fn account_prelogin(
+    state: State<'_, AppState>,
+    email: String,
+) -> Result<PreloginOutcome> {
+    state.touch();
+    let client = SyncClient::new(sync::server_url())?;
+    let prelogin = client.prelogin(&email).await?;
+    Ok(PreloginOutcome {
+        exists: prelogin.kdf_params.is_some(),
+    })
+}
+
+#[tauri::command]
+pub async fn account_verify_otp(
+    state: State<'_, AppState>,
+    email: String,
+    token: String,
+) -> Result<()> {
+    state.touch();
+    let client = SyncClient::new(sync::server_url())?;
+    client.verify_otp(&email, &token).await
+}
+
+#[tauri::command]
+pub async fn account_request_hint(state: State<'_, AppState>, email: String) -> Result<()> {
+    state.touch();
+    let client = SyncClient::new(sync::server_url())?;
+    client.request_hint(&email).await
 }
 
 async fn register_account(

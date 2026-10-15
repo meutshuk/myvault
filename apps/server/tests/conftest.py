@@ -30,6 +30,15 @@ def _rate_limit_off() -> Iterator[None]:
     reset_rate_limit()
 
 
+@pytest.fixture(autouse=True)
+def _verification_off() -> Iterator[None]:
+    settings = get_settings()
+    previous = settings.require_email_verification
+    settings.require_email_verification = False
+    yield
+    settings.require_email_verification = previous
+
+
 @pytest.fixture
 def mailer() -> Iterator[FakeMailer]:
     fake = FakeMailer()
