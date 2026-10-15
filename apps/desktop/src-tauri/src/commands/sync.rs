@@ -16,7 +16,6 @@ use crate::vault::{self, VaultSession};
 
 const B64: base64::engine::general_purpose::GeneralPurpose =
     base64::engine::general_purpose::STANDARD;
-const DEFAULT_DEVICE_NAME: &str = "MyVault";
 
 fn b64decode(value: &str) -> Result<Vec<u8>> {
     B64.decode(value).map_err(|_| AppError::Server)
@@ -233,7 +232,7 @@ async fn register_account(
         kdf_params: serde_json::to_value(&params)?,
         wrapped_vault_key: b64encode(&wrapped.ciphertext),
         wrapped_nonce: b64encode(&wrapped.nonce),
-        device_name: DEFAULT_DEVICE_NAME.to_string(),
+        device_name: sync::detect_device_name(),
         token: token.map(str::to_string),
         hint: hint.map(str::to_string),
     };
@@ -284,7 +283,7 @@ async fn login_account(
         .login(&LoginBody {
             email: email.to_string(),
             auth_key: sync::encode_auth_key(&auth_key),
-            device_name: DEFAULT_DEVICE_NAME.to_string(),
+            device_name: sync::detect_device_name(),
         })
         .await?;
 

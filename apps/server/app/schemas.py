@@ -63,6 +63,7 @@ class TokenResponse(BaseModel):
 class DeviceOut(BaseModel):
     id: str
     name: str
+    ip_address: str | None = None
     created_at: datetime
     last_seen_at: datetime
     revoked: bool

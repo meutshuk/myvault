@@ -73,9 +73,59 @@ pub struct PreloginResponse {
 pub struct DeviceInfo {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub ip_address: Option<String>,
     pub created_at: String,
     pub last_seen_at: String,
     pub revoked: bool,
+}
+
+pub fn detect_device_name() -> String {
+    let raw_name = get_raw_device_name();
+    let os_label = match std::env::consts::OS {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    };
+    if let Some(name) = raw_name {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return format!("{trimmed} ({os_label})");
+        }
+    }
+    format!("MyVault Desktop ({os_label})")
+}
+
+fn get_raw_device_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(output) = std::process::Command::new("scutil")
+            .arg("--get")
+            .arg("ComputerName")
+            .output()
+        {
+            if output.status.success() {
+                let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+    }
+
+    if let Ok(output) = std::process::Command::new("hostname").output() {
+        if output.status.success() {
+            let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+    }
+
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -609,5 +659,12 @@ mod tests {
             Some(AppError::Server)
         ));
         assert!(status_error(StatusCode::OK).is_none());
+    }
+
+    #[test]
+    fn detect_device_name_produces_non_empty_string_with_os() {
+        let name = detect_device_name();
+        assert!(!name.trim().is_empty());
+        assert!(name.contains('(') && name.contains(')'));
     }
 }

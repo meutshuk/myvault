@@ -135,6 +135,7 @@ export type SyncDevice = {
   created_at: string;
   last_seen_at: string;
   revoked: boolean;
+  ip_address?: string | null;
 };
 
 export type ImportSummary = {

@@ -17,6 +17,7 @@ async def list_devices(context: CurrentContext, session: SessionDep) -> list[Dev
         DeviceOut(
             id=device.id,
             name=device.name,
+            ip_address=device.ip_address,
             created_at=device.created_at,
             last_seen_at=device.last_seen_at,
             revoked=device.revoked,

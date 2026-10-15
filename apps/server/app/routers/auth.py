@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.config import Settings
@@ -43,12 +43,13 @@ MAX_VERIFICATION_ATTEMPTS = 5
 
 
 async def issue_device(
-    session: SessionDep, user_id: str, name: str
+    session: SessionDep, user_id: str, name: str, ip_address: str | None = None
 ) -> tuple[Device, str]:
     refresh_token = new_refresh_token()
     device = Device(
         user_id=user_id,
         name=name,
+        ip_address=ip_address,
         refresh_token_hash=hash_refresh_token(refresh_token),
         last_seen_at=utcnow(),
     )
@@ -180,7 +181,7 @@ async def send_hint(payload: HintRequest, session: SessionDep, mailer: MailerDep
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(
-    payload: RegisterRequest, session: SessionDep, settings: SettingsDep
+    payload: RegisterRequest, session: SessionDep, settings: SettingsDep, request: Request
 ) -> TokenResponse:
     if await find_user(session, payload.email) is not None:
         raise HTTPException(
@@ -211,7 +212,10 @@ async def register(
     session.add(user)
     await session.flush()
 
-    device, refresh_token = await issue_device(session, user.id, payload.device_name)
+    client_ip = request.client.host if request.client else None
+    device, refresh_token = await issue_device(
+        session, user.id, payload.device_name, ip_address=client_ip
+    )
     await session.commit()
     return token_response(settings, device, refresh_token, user)
 
@@ -224,7 +228,7 @@ async def prelogin(payload: PreloginRequest, session: SessionDep) -> PreloginRes
 
 @router.post("/login", response_model=TokenResponse)
 async def login(
-    payload: LoginRequest, session: SessionDep, settings: SettingsDep
+    payload: LoginRequest, session: SessionDep, settings: SettingsDep, request: Request
 ) -> TokenResponse:
     user = await find_user(session, payload.email)
     if (
@@ -234,14 +238,17 @@ async def login(
     ):
         raise unauthorized("invalid credentials")
 
-    device, refresh_token = await issue_device(session, user.id, payload.device_name)
+    client_ip = request.client.host if request.client else None
+    device, refresh_token = await issue_device(
+        session, user.id, payload.device_name, ip_address=client_ip
+    )
     await session.commit()
     return token_response(settings, device, refresh_token, user)
 
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(
-    payload: RefreshRequest, session: SessionDep, settings: SettingsDep
+    payload: RefreshRequest, session: SessionDep, settings: SettingsDep, request: Request
 ) -> TokenResponse:
     token_hash = hash_refresh_token(payload.refresh_token)
     result = await session.execute(
@@ -258,6 +265,8 @@ async def refresh(
     rotated = new_refresh_token()
     device.refresh_token_hash = hash_refresh_token(rotated)
     device.last_seen_at = utcnow()
+    if request.client and request.client.host:
+        device.ip_address = request.client.host
     await session.commit()
     return token_response(settings, device, rotated)
 

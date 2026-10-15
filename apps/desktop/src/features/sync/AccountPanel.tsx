@@ -173,25 +173,45 @@ export function AccountPanel({ onClose }: Props) {
             </button>
           </div>
 
-          <h3 className="editor-section-label">Devices</h3>
-          <div className="trusted-keys">
-            {devices.map((device) => (
-              <div key={device.id} className="trusted-key">
-                <span>
-                  {device.name}
-                  {device.revoked ? " (revoked)" : ""}
-                </span>
-                {!device.revoked && (
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={() => revoke(device.id)}
-                  >
-                    Revoke
-                  </button>
-                )}
-              </div>
-            ))}
+          <h3 className="editor-section-label">Devices ({devices.length})</h3>
+          <div className="device-list">
+            {devices.map((device) => {
+              const isCurrent = status?.device_id === device.id;
+              return (
+                <div key={device.id} className="device-card">
+                  <div className="device-card-header">
+                    <div className="device-card-title">
+                      <span className="device-card-icon" aria-hidden="true">💻</span>
+                      <span>{device.name}</span>
+                      {isCurrent && <span className="device-badge device-badge-current">This device</span>}
+                      {device.revoked && <span className="device-badge device-badge-revoked">(revoked)</span>}
+                    </div>
+                    {!device.revoked && (
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        onClick={() => revoke(device.id)}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                  <div className="device-card-meta">
+                    {device.ip_address && (
+                      <span>
+                        <strong>IP:</strong> {device.ip_address}
+                      </span>
+                    )}
+                    <span>
+                      <strong>Last active:</strong> {formatRelativeTime(device.last_seen_at)}
+                    </span>
+                    <span>
+                      <strong>Added:</strong> {formatDate(device.created_at)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </>
       ) : (
@@ -269,3 +289,34 @@ export function AccountPanel({ onClose }: Props) {
     </div>
   );
 }
+
+function formatRelativeTime(dateStr: string): string {
+  try {
+    const date = new Date(dateStr);
+    if (isNaN(date.getTime())) return dateStr;
+    const now = new Date();
+    const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
+    if (diffSec < 0) return "Just now";
+    if (diffSec < 60) return "Just now";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return dateStr;
+  }
+}
+
+function formatDate(dateStr: string): string {
+  try {
+    const date = new Date(dateStr);
+    if (isNaN(date.getTime())) return dateStr;
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return dateStr;
+  }
+}
+
