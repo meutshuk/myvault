@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && cp manifest.json dist/manifest.json && cp src/content/autofill.css dist/content.css",
+    "dev:watch": "vite build --watch",
+    "build": "tsc && vite build && cp manifest.json dist/manifest.json && cp src/content/autofill.css dist/content.css && cp -r icons dist/icons",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

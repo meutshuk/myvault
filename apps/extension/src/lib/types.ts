@@ -4,7 +4,7 @@ export type KdfParams = {
   m_cost: number;
   t_cost: number;
   p_cost: number;
-  salt: string; // base64
+  salt: string | number[];
 };
 
 export type LoginPayload = {

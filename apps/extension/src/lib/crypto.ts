@@ -9,8 +9,21 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function base64ToBytes(b64: string): Uint8Array {
-  const binary = atob(b64);
+export function base64ToBytes(input: string | number[] | Uint8Array): Uint8Array {
+  if (input instanceof Uint8Array) {
+    return input;
+  }
+  if (Array.isArray(input)) {
+    return new Uint8Array(input);
+  }
+  if (typeof input !== "string") {
+    throw new Error(`Expected base64 string or byte array, got ${typeof input}`);
+  }
+  let clean = input.trim().replace(/-/g, "+").replace(/_/g, "/");
+  while (clean.length % 4 !== 0) {
+    clean += "=";
+  }
+  const binary = atob(clean);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);

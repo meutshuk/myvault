@@ -14,6 +14,9 @@
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm --filter @myvault/desktop typecheck",
     "server:dev": "uv run --directory apps/server uvicorn app.main:app --reload --port 8000",
-    "server:test": "uv run --directory apps/server pytest"
+    "server:test": "uv run --directory apps/server pytest",
+    "extension:build": "pnpm --filter @myvault/extension build",
+    "extension:watch": "pnpm --filter @myvault/extension dev:watch",
+    "extension:run:brave": "open -na '/Applications/Brave Browser.app' --args --user-data-dir=/tmp/myvault-brave-dev --load-extension=$(pwd)/apps/extension/dist"
   }
 }

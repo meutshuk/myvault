@@ -43,6 +43,36 @@ describe("Extension Crypto", () => {
     expect(authKey1.length).toBeGreaterThan(0);
   });
 
+  it("handles salt represented as a JSON array of numbers (Serde format)", async () => {
+    const rawSalt = [142, 144, 113, 241, 27, 30, 87, 227, 225, 97, 99, 51, 67, 28, 159, 75];
+    const kdfParamsWithArray: KdfParams = {
+      version: 1,
+      algorithm: "argon2id",
+      m_cost: 512,
+      t_cost: 1,
+      p_cost: 1,
+      salt: rawSalt,
+    };
+
+    const kdfParamsWithB64: KdfParams = {
+      ...kdfParamsWithArray,
+      salt: bytesToBase64(new Uint8Array(rawSalt)),
+    };
+
+    const keyFromArray = await deriveMasterKey("password123", kdfParamsWithArray);
+    const keyFromB64 = await deriveMasterKey("password123", kdfParamsWithB64);
+
+    expect(keyFromArray.length).toBe(32);
+    expect(keyFromArray).toEqual(keyFromB64);
+  });
+
+  it("normalizes URL-safe and unpadded Base64 strings in base64ToBytes", () => {
+    const original = new Uint8Array([251, 239]); // Base64 is "++8="; URL-safe is "--8"
+    const unpaddedUrlSafe = "--8";
+    const decoded = base64ToBytes(unpaddedUrlSafe);
+    expect(decoded).toEqual(original);
+  });
+
   it("encrypts and decrypts item payload with correct AAD", async () => {
     const vaultKey = new Uint8Array(32);
     crypto.getRandomValues(vaultKey);
