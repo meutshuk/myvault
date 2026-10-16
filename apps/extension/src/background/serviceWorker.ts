@@ -1,0 +1,272 @@
+import { listItems, login, prelogin, putItem } from "../lib/api";
+import {
+  decryptItem,
+  deriveAuthKey,
+  deriveMasterKey,
+  encryptItem,
+  unwrapVaultKey,
+} from "../lib/crypto";
+import { matchesDomain } from "../lib/domain";
+import type {
+  DecryptedLogin,
+  ExtensionMessage,
+  ExtensionResponse,
+  LoginPayload,
+  VaultStatus,
+} from "../lib/types";
+
+// In-memory zeroized-on-lock session state
+let vaultKey: Uint8Array | null = null;
+let cachedLogins: DecryptedLogin[] = [];
+let userEmail: string | null = null;
+let accessToken: string | null = null;
+let serverUrl: string = "http://127.0.0.1:8000";
+
+// Load remembered serverUrl and email if chrome.storage is available
+if (typeof chrome !== "undefined" && chrome.storage?.local) {
+  chrome.storage.local.get(["serverUrl", "rememberedEmail"], (result) => {
+    if (result.serverUrl) serverUrl = result.serverUrl as string;
+    if (result.rememberedEmail) userEmail = result.rememberedEmail as string;
+  });
+}
+
+function resetAutoLock() {
+  if (typeof chrome !== "undefined" && chrome.alarms) {
+    chrome.alarms.clear("auto-lock", () => {
+      chrome.alarms.create("auto-lock", { delayInMinutes: 15 });
+    });
+  }
+}
+
+export function lockVault(): void {
+  if (vaultKey) {
+    vaultKey.fill(0);
+    vaultKey = null;
+  }
+  cachedLogins = [];
+  accessToken = null;
+  if (typeof chrome !== "undefined" && chrome.alarms) {
+    chrome.alarms.clear("auto-lock");
+  }
+}
+
+if (typeof chrome !== "undefined" && chrome.alarms) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === "auto-lock") {
+      lockVault();
+    }
+  });
+}
+
+export async function handleMessage(message: ExtensionMessage): Promise<ExtensionResponse> {
+  resetAutoLock();
+
+  switch (message.type) {
+    case "GET_STATUS": {
+      const status: VaultStatus = {
+        unlocked: vaultKey !== null,
+        email: userEmail,
+        serverUrl,
+        itemCount: cachedLogins.length,
+      };
+      return { ok: true, data: status };
+    }
+
+    case "LOCK": {
+      lockVault();
+      return { ok: true };
+    }
+
+    case "UNLOCK": {
+      try {
+        if (message.serverUrl) {
+          serverUrl = message.serverUrl.replace(/\/+$/, "");
+          if (typeof chrome !== "undefined" && chrome.storage?.local) {
+            chrome.storage.local.set({ serverUrl });
+          }
+        }
+        userEmail = message.email.trim().toLowerCase();
+
+        // 1. Prelogin to get KDF params
+        const pre = await prelogin(serverUrl, userEmail);
+        if (!pre.kdf_params) {
+          return { ok: false, error: "User not found or invalid KDF parameters" };
+        }
+
+        // 2. Derive master key and auth key
+        const masterKey = await deriveMasterKey(message.masterPassword, pre.kdf_params);
+        const authKey = await deriveAuthKey(masterKey);
+
+        // 3. Authenticate with server
+        const auth = await login(serverUrl, userEmail, authKey, "MyVault Browser Extension");
+        accessToken = auth.access_token;
+
+        if (!auth.wrapped_vault_key || !auth.wrapped_nonce) {
+          return { ok: false, error: "Server did not provide wrapped vault key" };
+        }
+
+        // 4. Unwrap vault key
+        vaultKey = await unwrapVaultKey(
+          masterKey,
+          auth.wrapped_vault_key,
+          auth.wrapped_nonce,
+          auth.kdf_params?.version ?? 1
+        );
+
+        // Zeroize master key from JS memory
+        masterKey.fill(0);
+
+        // 5. Fetch and decrypt logins
+        const rawItems = await listItems(serverUrl, accessToken);
+        const logins: DecryptedLogin[] = [];
+
+        for (const item of rawItems) {
+          if (item.deleted || item.item_type !== "login") continue;
+          try {
+            const payload = await decryptItem<LoginPayload>(
+              vaultKey,
+              item.ciphertext,
+              item.nonce,
+              item.id,
+              item.item_type
+            );
+            logins.push({
+              id: item.id,
+              name: payload.name,
+              username: payload.username,
+              password: payload.password,
+              urls: payload.urls || [],
+              notes: payload.notes || "",
+              updated_at: item.updated_at,
+            });
+          } catch {
+            // Ignore decryption failure for individual corrupt items
+          }
+        }
+
+        cachedLogins = logins;
+        resetAutoLock();
+
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          chrome.storage.local.set({ rememberedEmail: userEmail });
+        }
+
+        return { ok: true, data: { count: logins.length } };
+      } catch (err: unknown) {
+        lockVault();
+        return { ok: false, error: err instanceof Error ? err.message : "Unlock failed" };
+      }
+    }
+
+    case "GET_MATCHING_LOGINS": {
+      if (!vaultKey) {
+        return { ok: false, error: "Vault locked" };
+      }
+      const targetUrl = message.url;
+      const matches = cachedLogins.filter((item) => {
+        if (!item.urls || item.urls.length === 0) {
+          return matchesDomain(item.name, targetUrl);
+        }
+        return item.urls.some((u) => matchesDomain(u, targetUrl));
+      });
+      return { ok: true, data: matches };
+    }
+
+    case "SEARCH_LOGINS": {
+      if (!vaultKey) {
+        return { ok: false, error: "Vault locked" };
+      }
+      const q = message.query.trim().toLowerCase();
+      if (!q) {
+        return { ok: true, data: cachedLogins };
+      }
+      const results = cachedLogins.filter(
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          item.username.toLowerCase().includes(q) ||
+          item.urls.some((u) => u.toLowerCase().includes(q))
+      );
+      return { ok: true, data: results };
+    }
+
+    case "SAVE_LOGIN": {
+      if (!vaultKey || !accessToken) {
+        return { ok: false, error: "Vault locked or unauthenticated" };
+      }
+      try {
+        const id = crypto.randomUUID();
+        const payload: LoginPayload = {
+          type: "login",
+          name: message.name || new URL(message.url).hostname,
+          username: message.username,
+          password: message.password,
+          urls: [message.url],
+          notes: "",
+        };
+
+        const enc = await encryptItem(vaultKey, payload, id, "login", 1);
+        await putItem(serverUrl, accessToken, id, "login", enc.ciphertext, enc.nonce, 1);
+
+        const newLogin: DecryptedLogin = {
+          id,
+          name: payload.name,
+          username: payload.username,
+          password: payload.password,
+          urls: payload.urls,
+          notes: payload.notes,
+          updated_at: new Date().toISOString(),
+        };
+        cachedLogins.push(newLogin);
+
+        return { ok: true, data: newLogin };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : "Failed to save login" };
+      }
+    }
+
+    case "UPDATE_LOGIN": {
+      if (!vaultKey || !accessToken) {
+        return { ok: false, error: "Vault locked or unauthenticated" };
+      }
+      try {
+        const idx = cachedLogins.findIndex((l) => l.id === message.id);
+        if (idx === -1) {
+          return { ok: false, error: "Login item not found" };
+        }
+        const existing = cachedLogins[idx];
+        const payload: LoginPayload = {
+          type: "login",
+          name: existing.name,
+          username: existing.username,
+          password: message.password,
+          urls: existing.urls,
+          notes: existing.notes,
+        };
+
+        const enc = await encryptItem(vaultKey, payload, existing.id, "login", 1);
+        await putItem(serverUrl, accessToken, existing.id, "login", enc.ciphertext, enc.nonce, 2);
+
+        cachedLogins[idx] = {
+          ...existing,
+          password: message.password,
+          updated_at: new Date().toISOString(),
+        };
+
+        return { ok: true, data: cachedLogins[idx] };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : "Failed to update login" };
+      }
+    }
+
+    default:
+      return { ok: false, error: "Unknown message type" };
+  }
+}
+
+// Register Chrome runtime listener
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
+    void handleMessage(request as ExtensionMessage).then(sendResponse);
+    return true; // async response
+  });
+}
