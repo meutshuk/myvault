@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">"MyVault"</string>
+    <string name="main_activity_title">"MyVault"</string>
+    <string name="autofill_service_label">"MyVault Autofill"</string>
+</resources>
