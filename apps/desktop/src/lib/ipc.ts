@@ -60,6 +60,7 @@ export type ItemIndexEntry = {
   item_type: ItemType;
   name: string;
   username: string | null;
+  subtitle?: string | null;
   updated_at: string;
 };
 

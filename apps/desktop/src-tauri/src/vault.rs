@@ -142,6 +142,32 @@ impl ItemPayload {
         payload
     }
 
+    pub fn subtitle(&self) -> Option<String> {
+        match self {
+            ItemPayload::Login { username, .. } => {
+                if username.trim().is_empty() {
+                    None
+                } else {
+                    Some(username.clone())
+                }
+            }
+            ItemPayload::Note { .. } => None,
+            ItemPayload::SshKey { key_type, .. } => Some(format!("{key_type} key")),
+            ItemPayload::SshHost {
+                username,
+                hostname,
+                port,
+                ..
+            } => {
+                if *port == 22 {
+                    Some(format!("{username}@{hostname}"))
+                } else {
+                    Some(format!("{username}@{hostname}:{port}"))
+                }
+            }
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.name().trim().is_empty() {
             return Err(AppError::InvalidInput);
@@ -190,6 +216,7 @@ pub struct ItemIndexEntry {
     pub item_type: String,
     pub name: String,
     pub username: Option<String>,
+    pub subtitle: Option<String>,
     pub updated_at: String,
 }
 
@@ -379,6 +406,7 @@ fn index_entry(key: &Key, record: &ItemRecord) -> Result<ItemIndexEntry> {
         item_type: record.item_type.clone(),
         name: payload.name().to_string(),
         username: payload.username().map(str::to_string),
+        subtitle: payload.subtitle(),
         updated_at: record.updated_at.clone(),
     })
 }

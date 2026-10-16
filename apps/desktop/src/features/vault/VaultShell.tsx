@@ -13,7 +13,7 @@ import {
 } from "../../lib/ipc";
 import { ItemDetail } from "../items/ItemDetail";
 import { ItemEditor } from "../items/ItemEditor";
-import { ItemList } from "../items/ItemList";
+import { ItemList, type SshSubFilter } from "../items/ItemList";
 import { ImpexPanel } from "../impex/ImpexPanel";
 import { SettingsPanel } from "../settings/SettingsPanel";
 import { AccountPanel } from "../sync/AccountPanel";
@@ -50,6 +50,7 @@ export function VaultShell({ settings, onLocked }: Props) {
   const [requestedId, setRequestedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [sshSubFilter, setSshSubFilter] = useState<SshSubFilter>("all");
   const [view, setView] = useState<View>({ mode: "detail" });
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"vault" | "terminal">("vault");
@@ -107,21 +108,31 @@ export function VaultShell({ settings, onLocked }: Props) {
     [items],
   );
 
+  const sshCounts = useMemo(() => {
+    const hosts = items.filter((item) => item.item_type === "ssh_host").length;
+    const keys = items.filter((item) => item.item_type === "ssh_key").length;
+    return { all: hosts + keys, hosts, keys };
+  }, [items]);
+
   const visibleItems = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return items.filter((item) => {
       if (filter === "ssh") {
-        if (item.item_type !== "ssh_key" && item.item_type !== "ssh_host") return false;
+        if (sshSubFilter === "host" && item.item_type !== "ssh_host") return false;
+        if (sshSubFilter === "key" && item.item_type !== "ssh_key") return false;
+        if (sshSubFilter === "all" && item.item_type !== "ssh_key" && item.item_type !== "ssh_host")
+          return false;
       } else if (filter !== "all" && item.item_type !== filter) {
         return false;
       }
       if (!needle) return true;
       return (
         item.name.toLowerCase().includes(needle) ||
-        (item.username?.toLowerCase().includes(needle) ?? false)
+        (item.username?.toLowerCase().includes(needle) ?? false) ||
+        (item.subtitle?.toLowerCase().includes(needle) ?? false)
       );
     });
-  }, [items, filter, query]);
+  }, [items, filter, sshSubFilter, query]);
 
   const lock = useCallback(async () => {
     try {
@@ -364,6 +375,10 @@ export function VaultShell({ settings, onLocked }: Props) {
           setView({ mode: "detail" });
           setActiveTab("vault");
         }}
+        filter={filter}
+        sshSubFilter={sshSubFilter}
+        onSshSubFilter={setSshSubFilter}
+        sshCounts={sshCounts}
       />
       <main className="content">
         <div className="tabstrip" role="tablist">
