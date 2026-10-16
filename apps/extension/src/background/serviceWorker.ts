@@ -6,12 +6,13 @@ import {
   encryptItem,
   unwrapVaultKey,
 } from "../lib/crypto";
-import { matchesDomain } from "../lib/domain";
+import { matchesDomain, normalizeLoginUrl } from "../lib/domain";
 import type {
   DecryptedLogin,
   ExtensionMessage,
   ExtensionResponse,
   LoginPayload,
+  PendingLogin,
   VaultStatus,
 } from "../lib/types";
 
@@ -21,6 +22,7 @@ let cachedLogins: DecryptedLogin[] = [];
 let userEmail: string | null = null;
 let accessToken: string | null = null;
 let serverUrl: string = "http://127.0.0.1:8000";
+const pendingLogins = new Map<number, PendingLogin>();
 
 // Load remembered serverUrl and email if chrome.storage is available
 if (typeof chrome !== "undefined" && chrome.storage?.local) {
@@ -45,6 +47,7 @@ export function lockVault(): void {
   }
   cachedLogins = [];
   accessToken = null;
+  pendingLogins.clear();
   if (typeof chrome !== "undefined" && chrome.alarms) {
     chrome.alarms.clear("auto-lock");
   }
@@ -58,8 +61,12 @@ if (typeof chrome !== "undefined" && chrome.alarms) {
   });
 }
 
-export async function handleMessage(message: ExtensionMessage): Promise<ExtensionResponse> {
+export async function handleMessage(
+  message: ExtensionMessage,
+  sender?: chrome.runtime.MessageSender
+): Promise<ExtensionResponse> {
   resetAutoLock();
+  const tabId = sender?.tab?.id ?? 0;
 
   switch (message.type) {
     case "GET_STATUS": {
@@ -195,12 +202,23 @@ export async function handleMessage(message: ExtensionMessage): Promise<Extensio
       }
       try {
         const id = crypto.randomUUID();
+        const normalizedUrl = normalizeLoginUrl(message.url);
+        let hostname = message.name;
+        if (!hostname) {
+          try {
+            hostname = new URL(
+              normalizedUrl.startsWith("http") ? normalizedUrl : `https://${normalizedUrl}`
+            ).hostname;
+          } catch {
+            hostname = normalizedUrl;
+          }
+        }
         const payload: LoginPayload = {
           type: "login",
-          name: message.name || new URL(message.url).hostname,
+          name: hostname,
           username: message.username,
           password: message.password,
-          urls: [message.url],
+          urls: [normalizedUrl],
           notes: "",
         };
 
@@ -217,6 +235,7 @@ export async function handleMessage(message: ExtensionMessage): Promise<Extensio
           updated_at: new Date().toISOString(),
         };
         cachedLogins.push(newLogin);
+        pendingLogins.delete(tabId);
 
         return { ok: true, data: newLogin };
       } catch (err) {
@@ -251,11 +270,52 @@ export async function handleMessage(message: ExtensionMessage): Promise<Extensio
           password: message.password,
           updated_at: new Date().toISOString(),
         };
+        pendingLogins.delete(tabId);
 
         return { ok: true, data: cachedLogins[idx] };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "Failed to update login" };
       }
+    }
+
+    case "RECORD_PENDING_LOGIN": {
+      const pending: PendingLogin = {
+        tabId,
+        username: message.username,
+        password: message.password,
+        hostname: message.hostname,
+        origin: message.origin,
+        submittedUrl: message.url,
+        actionType: message.actionType,
+        existingId: message.existingId,
+        timestamp: Date.now(),
+      };
+      pendingLogins.set(tabId, pending);
+      return { ok: true, data: pending };
+    }
+
+    case "GET_PENDING_LOGIN": {
+      const pending = pendingLogins.get(tabId);
+      if (!pending) {
+        return { ok: true, data: null };
+      }
+      if (Date.now() - pending.timestamp > 120_000) {
+        pendingLogins.delete(tabId);
+        return { ok: true, data: null };
+      }
+      if (
+        sender?.tab?.url &&
+        (sender.tab.url.startsWith("http://") || sender.tab.url.startsWith("https://")) &&
+        !matchesDomain(pending.hostname, sender.tab.url)
+      ) {
+        return { ok: true, data: null };
+      }
+      return { ok: true, data: pending };
+    }
+
+    case "CLEAR_PENDING_LOGIN": {
+      pendingLogins.delete(tabId);
+      return { ok: true };
     }
 
     default:
@@ -265,8 +325,8 @@ export async function handleMessage(message: ExtensionMessage): Promise<Extensio
 
 // Register Chrome runtime listener
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
-  chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-    void handleMessage(request as ExtensionMessage).then(sendResponse);
+  chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    void handleMessage(request as ExtensionMessage, sender).then(sendResponse);
     return true; // async response
   });
 }

@@ -44,6 +44,18 @@ export type VaultStatus = {
   itemCount: number;
 };
 
+export type PendingLogin = {
+  tabId?: number;
+  username: string;
+  password: string;
+  hostname: string;
+  origin: string;
+  submittedUrl: string;
+  actionType: "save" | "update";
+  existingId?: string;
+  timestamp: number;
+};
+
 export type ExtensionMessage =
   | { type: "GET_STATUS" }
   | { type: "UNLOCK"; email: string; masterPassword: string; serverUrl?: string }
@@ -51,7 +63,19 @@ export type ExtensionMessage =
   | { type: "GET_MATCHING_LOGINS"; url: string }
   | { type: "SEARCH_LOGINS"; query: string }
   | { type: "SAVE_LOGIN"; name: string; username: string; password: string; url: string }
-  | { type: "UPDATE_LOGIN"; id: string; password: string };
+  | { type: "UPDATE_LOGIN"; id: string; password: string }
+  | {
+      type: "RECORD_PENDING_LOGIN";
+      username: string;
+      password: string;
+      hostname: string;
+      origin: string;
+      url: string;
+      actionType: "save" | "update";
+      existingId?: string;
+    }
+  | { type: "GET_PENDING_LOGIN" }
+  | { type: "CLEAR_PENDING_LOGIN" };
 
 export type ExtensionResponse<T = unknown> = {
   ok: boolean;

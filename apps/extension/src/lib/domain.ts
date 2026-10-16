@@ -13,3 +13,14 @@ export function matchesDomain(itemUrl: string, targetUrl: string): boolean {
   if (!d1 || !d2) return false;
   return d1 === d2 || d1.endsWith(`.${d2}`) || d2.endsWith(`.${d1}`);
 }
+
+export function normalizeLoginUrl(rawUrl: string): string {
+  try {
+    const url = new URL(
+      rawUrl.startsWith("http://") || rawUrl.startsWith("https://") ? rawUrl : `https://${rawUrl}`
+    );
+    return url.origin;
+  } catch {
+    return rawUrl.trim();
+  }
+}

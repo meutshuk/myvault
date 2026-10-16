@@ -1,10 +1,12 @@
-import type { DecryptedLogin, ExtensionResponse } from "../lib/types";
+import { matchesDomain } from "../lib/domain";
+import type { DecryptedLogin, ExtensionResponse, PendingLogin } from "../lib/types";
 
 export function promptSaveOrUpdate(
   type: "save" | "update",
   username: string,
   password: string,
-  existingId?: string
+  existingId?: string,
+  targetOrigin?: string
 ): void {
   // Remove existing prompt if any
   document.querySelectorAll(".myvault-toast").forEach((el) => el.remove());
@@ -17,6 +19,7 @@ export function promptSaveOrUpdate(
   const title = type === "update" ? "Update password in MyVault?" : "Save password to MyVault?";
   const actionLabel = type === "update" ? "Update" : "Save";
   const hostname = window.location.hostname;
+  const siteUrl = targetOrigin || window.location.origin || window.location.href;
 
   toast.innerHTML = `
     <div class="myvault-toast-header">
@@ -34,7 +37,12 @@ export function promptSaveOrUpdate(
   `;
 
   const dismissBtn = toast.querySelector<HTMLButtonElement>(".myvault-dismiss-btn");
-  dismissBtn?.addEventListener("click", () => toast.remove());
+  dismissBtn?.addEventListener("click", () => {
+    toast.remove();
+    if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+      void chrome.runtime.sendMessage({ type: "CLEAR_PENDING_LOGIN" });
+    }
+  });
 
   const saveBtn = toast.querySelector<HTMLButtonElement>(".myvault-save-btn");
   saveBtn?.addEventListener("click", async () => {
@@ -43,31 +51,66 @@ export function promptSaveOrUpdate(
       saveBtn.textContent = "Saving...";
     }
 
-    if (type === "update" && existingId) {
-      await chrome.runtime.sendMessage({
-        type: "UPDATE_LOGIN",
-        id: existingId,
-        password,
-      });
-    } else {
-      await chrome.runtime.sendMessage({
-        type: "SAVE_LOGIN",
-        name: hostname,
-        username,
-        password,
-        url: window.location.href,
-      });
-    }
+    try {
+      if (type === "update" && existingId) {
+        await chrome.runtime.sendMessage({
+          type: "UPDATE_LOGIN",
+          id: existingId,
+          password,
+        });
+      } else {
+        await chrome.runtime.sendMessage({
+          type: "SAVE_LOGIN",
+          name: hostname,
+          username,
+          password,
+          url: siteUrl,
+        });
+      }
 
-    toast.innerHTML = `
-      <div class="myvault-toast-title" style="color: #78c9b7;">
-        <span>✓</span> Password ${type === "update" ? "updated" : "saved"} to MyVault!
-      </div>
-    `;
-    setTimeout(() => toast.remove(), 2000);
+      await chrome.runtime.sendMessage({ type: "CLEAR_PENDING_LOGIN" });
+
+      toast.innerHTML = `
+        <div class="myvault-toast-title" style="color: #78c9b7;">
+          <span>✓</span> Password ${type === "update" ? "updated" : "saved"} to MyVault!
+        </div>
+      `;
+      setTimeout(() => toast.remove(), 2000);
+    } catch {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = actionLabel;
+      }
+    }
   });
 
   document.body.appendChild(toast);
+}
+
+export async function checkAndPromptPendingLogin(): Promise<void> {
+  if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return;
+  if (document.querySelector(".myvault-toast")) return;
+
+  try {
+    const res: ExtensionResponse<PendingLogin | null> = await chrome.runtime.sendMessage({
+      type: "GET_PENDING_LOGIN",
+    });
+
+    if (res?.ok && res.data) {
+      const pending = res.data;
+      if (matchesDomain(pending.hostname, window.location.hostname)) {
+        promptSaveOrUpdate(
+          pending.actionType,
+          pending.username,
+          pending.password,
+          pending.existingId,
+          window.location.origin
+        );
+      }
+    }
+  } catch {
+    // Ignore background communication errors
+  }
 }
 
 export async function handleFormSubmission(
@@ -93,17 +136,32 @@ export async function handleFormSubmission(
       (item) => item.username.toLowerCase() === username.toLowerCase()
     );
 
+    let actionType: "save" | "update" = "save";
+    let existingId: string | undefined;
+
     if (matchSameUser) {
       if (matchSameUser.password === password) {
         // Unchanged password, do nothing
         return;
       }
-      // Password changed, prompt update
-      promptSaveOrUpdate("update", username, password, matchSameUser.id);
-    } else {
-      // New login for this site, prompt save
-      promptSaveOrUpdate("save", username, password);
+      actionType = "update";
+      existingId = matchSameUser.id;
     }
+
+    // 1. Record pending login in background service worker so it survives navigation
+    await chrome.runtime.sendMessage({
+      type: "RECORD_PENDING_LOGIN",
+      username,
+      password,
+      hostname: window.location.hostname,
+      origin: window.location.origin,
+      url: window.location.href,
+      actionType,
+      existingId,
+    });
+
+    // 2. Also prompt on current page immediately
+    promptSaveOrUpdate(actionType, username, password, existingId, window.location.origin);
   } catch {
     // Background unavailable or error, ignore
   }
@@ -137,4 +195,30 @@ export function setupAutosave(): void {
       }
     }
   });
+
+  // Listen for SPA route changes
+  const onSpaNavigation = () => {
+    void checkAndPromptPendingLogin();
+  };
+  window.addEventListener("popstate", onSpaNavigation);
+
+  // Monkey-patch pushState & replaceState for SPA frameworks
+  if (typeof history !== "undefined") {
+    const origPush = history.pushState;
+    if (typeof origPush === "function") {
+      history.pushState = function (...args) {
+        const res = origPush.apply(this, args);
+        onSpaNavigation();
+        return res;
+      };
+    }
+    const origReplace = history.replaceState;
+    if (typeof origReplace === "function") {
+      history.replaceState = function (...args) {
+        const res = origReplace.apply(this, args);
+        onSpaNavigation();
+        return res;
+      };
+    }
+  }
 }

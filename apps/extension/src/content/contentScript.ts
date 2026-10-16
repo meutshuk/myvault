@@ -1,9 +1,10 @@
 import { setupAutofill } from "./autofill";
-import { setupAutosave } from "./autosave";
+import { checkAndPromptPendingLogin, setupAutosave } from "./autosave";
 
 function init() {
   setupAutofill();
   setupAutosave();
+  void checkAndPromptPendingLogin();
 
   // Watch for dynamically loaded SPAs or modals
   const observer = new MutationObserver(() => {
