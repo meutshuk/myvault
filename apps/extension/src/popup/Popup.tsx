@@ -16,6 +16,7 @@ export function Popup() {
   const [searchResults, setSearchResults] = useState<DecryptedLogin[]>([]);
   const [generatedPassword, setGeneratedPassword] = useState(() => generatePassword(20));
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   // Check initial vault status
   useEffect(() => {
@@ -26,6 +27,29 @@ export function Popup() {
         setStatus(res.data);
         if (res.data.email) setEmail(res.data.email);
         if (res.data.serverUrl) setServerUrl(res.data.serverUrl);
+
+        if (res.data.unlocked) {
+          chrome.runtime.sendMessage({ type: "SYNC" }, (syncRes: ExtensionResponse<{ count: number }>) => {
+            if (syncRes?.ok && syncRes.data) {
+              setStatus((prev) => (prev ? { ...prev, itemCount: syncRes.data?.count ?? prev.itemCount } : null));
+              if (chrome.tabs?.query) {
+                chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+                  const url = tabs[0]?.url || "";
+                  if (url) {
+                    chrome.runtime.sendMessage(
+                      { type: "GET_MATCHING_LOGINS", url },
+                      (matchRes: ExtensionResponse<DecryptedLogin[]>) => {
+                        if (matchRes?.ok && matchRes.data) {
+                          setTabLogins(matchRes.data);
+                        }
+                      }
+                    );
+                  }
+                });
+              }
+            }
+          });
+        }
       }
     });
 
@@ -99,6 +123,37 @@ export function Popup() {
     setStatus((prev) => (prev ? { ...prev, unlocked: false } : null));
   };
 
+  const handleSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res: ExtensionResponse<{ count: number }> = await chrome.runtime.sendMessage({ type: "SYNC" });
+      if (res?.ok && res.data) {
+        setStatus((prev) => (prev ? { ...prev, itemCount: res.data?.count ?? prev.itemCount } : null));
+        if (currentUrl) {
+          chrome.runtime.sendMessage(
+            { type: "GET_MATCHING_LOGINS", url: currentUrl },
+            (matchRes: ExtensionResponse<DecryptedLogin[]>) => {
+              if (matchRes?.ok && matchRes.data) {
+                setTabLogins(matchRes.data);
+              }
+            }
+          );
+        }
+        chrome.runtime.sendMessage(
+          { type: "SEARCH_LOGINS", query: searchQuery },
+          (searchRes: ExtensionResponse<DecryptedLogin[]>) => {
+            if (searchRes?.ok && searchRes.data) {
+              setSearchResults(searchRes.data);
+            }
+          }
+        );
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const copyToClipboard = async (text: string, label: string) => {
     await navigator.clipboard.writeText(text);
     setCopiedField(label);
@@ -145,9 +200,20 @@ export function Popup() {
           <span>MyVault</span>
         </div>
         {status?.unlocked && (
-          <button type="button" className="lock-btn" onClick={handleLock}>
-            🔒 Lock
-          </button>
+          <div style={{ display: "flex", gap: "6px" }}>
+            <button
+              type="button"
+              className="sync-btn"
+              onClick={() => void handleSync()}
+              disabled={syncing}
+              title="Sync with server"
+            >
+              {syncing ? "Syncing..." : "🔄 Sync"}
+            </button>
+            <button type="button" className="lock-btn" onClick={handleLock}>
+              🔒 Lock
+            </button>
+          </div>
         )}
       </header>
 

@@ -27,7 +27,7 @@ export const fakeApi = {
   accountVerifyOtp: vi.fn(),
   accountRequestHint: vi.fn(),
   accountLogout: vi.fn(),
-  syncNow: vi.fn(),
+  syncNow: vi.fn().mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, tombstoned: 0 }),
   syncDevices: vi.fn(),
   syncRevokeDevice: vi.fn(),
   vaultExportEncrypted: vi.fn(),
@@ -39,4 +39,5 @@ export function resetFakeApi() {
   for (const method of Object.values(fakeApi)) {
     method.mockReset();
   }
+  fakeApi.syncNow.mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, tombstoned: 0 });
 }

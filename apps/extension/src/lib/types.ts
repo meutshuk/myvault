@@ -34,6 +34,7 @@ export type DecryptedLogin = {
   password: string;
   urls: string[];
   notes: string;
+  version?: number;
   updated_at: string;
 };
 
@@ -75,7 +76,8 @@ export type ExtensionMessage =
       existingId?: string;
     }
   | { type: "GET_PENDING_LOGIN" }
-  | { type: "CLEAR_PENDING_LOGIN" };
+  | { type: "CLEAR_PENDING_LOGIN" }
+  | { type: "SYNC" };
 
 export type ExtensionResponse<T = unknown> = {
   ok: boolean;

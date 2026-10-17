@@ -72,6 +72,21 @@ body {
   color: var(--danger);
 }
 
+.sync-btn {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.sync-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* Unlock form */
 .auth-panel {
   padding: 20px 16px;

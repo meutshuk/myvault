@@ -69,6 +69,20 @@ export async function listItems(serverUrl: string, accessToken: string): Promise
   return data.items || [];
 }
 
+export async function refresh(serverUrl: string, refreshToken: string): Promise<LoginResult> {
+  const url = `${serverUrl.replace(/\/+$/, "")}/api/v1/auth/refresh`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "Refresh failed");
+    throw new ApiError(res.status, text);
+  }
+  return res.json() as Promise<LoginResult>;
+}
+
 export async function putItem(
   serverUrl: string,
   accessToken: string,
@@ -76,7 +90,8 @@ export async function putItem(
   itemType: string,
   ciphertext: string,
   nonce: string,
-  version: number
+  baseVersion?: number | null,
+  deleted: boolean = false
 ): Promise<void> {
   const url = `${serverUrl.replace(/\/+$/, "")}/api/v1/items/${itemId}`;
   const res = await fetch(url, {
@@ -89,7 +104,8 @@ export async function putItem(
       item_type: itemType,
       ciphertext,
       nonce,
-      version,
+      base_version: baseVersion ?? null,
+      deleted,
     }),
   });
   if (!res.ok) {
@@ -97,3 +113,4 @@ export async function putItem(
     throw new ApiError(res.status, text);
   }
 }
+

@@ -1,4 +1,4 @@
-import { listItems, login, prelogin, putItem } from "../lib/api";
+import { ApiError, listItems, login, prelogin, putItem, refresh } from "../lib/api";
 import {
   decryptItem,
   deriveAuthKey,
@@ -13,6 +13,7 @@ import type {
   ExtensionResponse,
   LoginPayload,
   PendingLogin,
+  RawItem,
   VaultStatus,
 } from "../lib/types";
 
@@ -21,6 +22,7 @@ let vaultKey: Uint8Array | null = null;
 let cachedLogins: DecryptedLogin[] = [];
 let userEmail: string | null = null;
 let accessToken: string | null = null;
+let refreshToken: string | null = null;
 let serverUrl: string = "http://127.0.0.1:8000";
 const pendingLogins = new Map<number, PendingLogin>();
 
@@ -47,9 +49,70 @@ export function lockVault(): void {
   }
   cachedLogins = [];
   accessToken = null;
+  refreshToken = null;
   pendingLogins.clear();
   if (typeof chrome !== "undefined" && chrome.alarms) {
     chrome.alarms.clear("auto-lock");
+    chrome.alarms.clear("sync-vault");
+  }
+}
+
+export async function syncVault(): Promise<ExtensionResponse<{ count: number }>> {
+  if (!vaultKey || !serverUrl) {
+    return { ok: false, error: "Vault locked" };
+  }
+
+  try {
+    let rawItems: RawItem[];
+    try {
+      if (!accessToken && refreshToken) {
+        const ref = await refresh(serverUrl, refreshToken);
+        accessToken = ref.access_token;
+      }
+      if (!accessToken) {
+        return { ok: false, error: "Unauthenticated" };
+      }
+      rawItems = await listItems(serverUrl, accessToken);
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 401 && refreshToken) {
+        const ref = await refresh(serverUrl, refreshToken);
+        accessToken = ref.access_token;
+        rawItems = await listItems(serverUrl, accessToken);
+      } else {
+        throw err;
+      }
+    }
+
+    const logins: DecryptedLogin[] = [];
+    for (const item of rawItems) {
+      if (item.deleted || item.item_type !== "login") continue;
+      try {
+        const payload = await decryptItem<LoginPayload>(
+          vaultKey,
+          item.ciphertext,
+          item.nonce,
+          item.id,
+          item.item_type
+        );
+        logins.push({
+          id: item.id,
+          name: payload.name,
+          username: payload.username,
+          password: payload.password,
+          urls: payload.urls || [],
+          notes: payload.notes || "",
+          version: item.version,
+          updated_at: item.updated_at,
+        });
+      } catch {
+        // Ignore decryption failure for individual corrupt items
+      }
+    }
+
+    cachedLogins = logins;
+    return { ok: true, data: { count: cachedLogins.length } };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Sync failed" };
   }
 }
 
@@ -57,6 +120,8 @@ if (typeof chrome !== "undefined" && chrome.alarms) {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === "auto-lock") {
       lockVault();
+    } else if (alarm.name === "sync-vault" && vaultKey) {
+      void syncVault();
     }
   });
 }
@@ -107,6 +172,7 @@ export async function handleMessage(
         // 3. Authenticate with server
         const auth = await login(serverUrl, userEmail, authKey, "MyVault Browser Extension");
         accessToken = auth.access_token;
+        refreshToken = auth.refresh_token;
 
         if (!auth.wrapped_vault_key || !auth.wrapped_nonce) {
           return { ok: false, error: "Server did not provide wrapped vault key" };
@@ -123,42 +189,19 @@ export async function handleMessage(
         // Zeroize master key from JS memory
         masterKey.fill(0);
 
-        // 5. Fetch and decrypt logins
-        const rawItems = await listItems(serverUrl, accessToken);
-        const logins: DecryptedLogin[] = [];
-
-        for (const item of rawItems) {
-          if (item.deleted || item.item_type !== "login") continue;
-          try {
-            const payload = await decryptItem<LoginPayload>(
-              vaultKey,
-              item.ciphertext,
-              item.nonce,
-              item.id,
-              item.item_type
-            );
-            logins.push({
-              id: item.id,
-              name: payload.name,
-              username: payload.username,
-              password: payload.password,
-              urls: payload.urls || [],
-              notes: payload.notes || "",
-              updated_at: item.updated_at,
-            });
-          } catch {
-            // Ignore decryption failure for individual corrupt items
-          }
-        }
-
-        cachedLogins = logins;
+        // 5. Fetch and decrypt initial logins
+        await syncVault();
         resetAutoLock();
+
+        if (typeof chrome !== "undefined" && chrome.alarms) {
+          chrome.alarms.create("sync-vault", { periodInMinutes: 1 });
+        }
 
         if (typeof chrome !== "undefined" && chrome.storage?.local) {
           chrome.storage.local.set({ rememberedEmail: userEmail });
         }
 
-        return { ok: true, data: { count: logins.length } };
+        return { ok: true, data: { count: cachedLogins.length } };
       } catch (err: unknown) {
         lockVault();
         return { ok: false, error: err instanceof Error ? err.message : "Unlock failed" };
@@ -223,7 +266,7 @@ export async function handleMessage(
         };
 
         const enc = await encryptItem(vaultKey, payload, id, "login", 1);
-        await putItem(serverUrl, accessToken, id, "login", enc.ciphertext, enc.nonce, 1);
+        await putItem(serverUrl, accessToken, id, "login", enc.ciphertext, enc.nonce, null, false);
 
         const newLogin: DecryptedLogin = {
           id,
@@ -232,6 +275,7 @@ export async function handleMessage(
           password: payload.password,
           urls: payload.urls,
           notes: payload.notes,
+          version: 1,
           updated_at: new Date().toISOString(),
         };
         cachedLogins.push(newLogin);
@@ -263,11 +307,13 @@ export async function handleMessage(
         };
 
         const enc = await encryptItem(vaultKey, payload, existing.id, "login", 1);
-        await putItem(serverUrl, accessToken, existing.id, "login", enc.ciphertext, enc.nonce, 2);
+        const baseVersion = existing.version ?? 1;
+        await putItem(serverUrl, accessToken, existing.id, "login", enc.ciphertext, enc.nonce, baseVersion, false);
 
         cachedLogins[idx] = {
           ...existing,
           password: message.password,
+          version: baseVersion + 1,
           updated_at: new Date().toISOString(),
         };
         pendingLogins.delete(tabId);
@@ -276,6 +322,10 @@ export async function handleMessage(
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "Failed to update login" };
       }
+    }
+
+    case "SYNC": {
+      return await syncVault();
     }
 
     case "RECORD_PENDING_LOGIN": {

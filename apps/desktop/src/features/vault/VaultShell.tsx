@@ -72,6 +72,17 @@ export function VaultShell({ settings, onLocked }: Props) {
     };
   }, []);
 
+  useEffect(() => {
+    void api.syncNow?.()?.catch?.(() => {});
+    const handleFocus = () => {
+      void api.syncNow?.()?.catch?.(() => {});
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, []);
+
   const loadItems = useCallback(async () => {
     try {
       setItems(await api.itemList());
@@ -190,6 +201,7 @@ export function VaultShell({ settings, onLocked }: Props) {
       await loadItems();
       setRequestedId(savedId);
       setView({ mode: "detail" });
+      void api.syncNow?.()?.catch?.(() => {});
     },
     [loadItems],
   );
@@ -237,7 +249,10 @@ export function VaultShell({ settings, onLocked }: Props) {
     if (view.mode === "impex") {
       return (
         <ImpexPanel
-          onImported={loadItems}
+          onImported={() => {
+            void loadItems();
+            void api.syncNow?.()?.catch?.(() => {});
+          }}
           onClose={() => setView({ mode: "detail" })}
         />
       );
@@ -348,6 +363,7 @@ export function VaultShell({ settings, onLocked }: Props) {
           setRequestedId(null);
           setView({ mode: "detail" });
           void loadItems();
+          void api.syncNow?.()?.catch?.(() => {});
         }}
       />
     );
