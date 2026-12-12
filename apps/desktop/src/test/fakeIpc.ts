@@ -35,9 +35,20 @@ export const fakeApi = {
   vaultImport: vi.fn(),
 };
 
+export const unconfiguredSync = {
+  configured: false,
+  server_url: null,
+  email: null,
+  device_id: null,
+  pending_changes: 0,
+};
+
 export function resetFakeApi() {
   for (const method of Object.values(fakeApi)) {
     method.mockReset();
   }
   fakeApi.syncNow.mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, tombstoned: 0 });
+  fakeApi.syncStatus.mockResolvedValue(unconfiguredSync);
+  fakeApi.syncDevices.mockResolvedValue([]);
+  fakeApi.settingsSet.mockResolvedValue(undefined);
 }

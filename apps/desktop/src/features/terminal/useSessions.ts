@@ -15,9 +15,15 @@ export type SessionStatus = "connecting" | "open" | "closed";
 
 export type TerminalSession = {
   id: string;
+  /** The ssh_host item this session connects to. */
+  hostId: string;
   title: string;
   status: SessionStatus;
   reason?: string;
+  /** When the session was started, in ms since the epoch. */
+  startedAt: number;
+  cols?: number;
+  rows?: number;
 };
 
 export type HostKeyPromptState = {
@@ -67,9 +73,12 @@ export function useSessions() {
     };
   }, []);
 
-  const connect = useCallback(async (host: ItemIndexEntry) => {
+  const connect = useCallback(async (host: Pick<ItemIndexEntry, "id" | "name">) => {
     const id = await api.sshConnect(host.id);
-    setSessions((current) => [...current, { id, title: host.name, status: "connecting" }]);
+    setSessions((current) => [
+      ...current,
+      { id, hostId: host.id, title: host.name, status: "connecting", startedAt: Date.now() },
+    ]);
     setActiveId(id);
     return id;
   }, []);
@@ -90,6 +99,9 @@ export function useSessions() {
 
   const resize = useCallback((id: string, cols: number, rows: number) => {
     void api.terminalResize(id, cols, rows);
+    setSessions((current) =>
+      current.map((session) => (session.id === id ? { ...session, cols, rows } : session)),
+    );
   }, []);
 
   const disconnect = useCallback((id: string) => {
@@ -107,6 +119,17 @@ export function useSessions() {
     setSessions((current) => current.filter((session) => session.id !== id));
     setActiveId((current) => (current === id ? null : current));
   }, []);
+
+  /** Replaces a closed session with a fresh connection to the same host. */
+  const reconnect = useCallback(
+    async (id: string) => {
+      const previous = sessions.find((session) => session.id === id);
+      if (!previous) return null;
+      close(id);
+      return connect({ id: previous.hostId, name: previous.title });
+    },
+    [sessions, close, connect],
+  );
 
   const closeClosed = useCallback(() => {
     const closedIds = new Set(
@@ -156,6 +179,7 @@ export function useSessions() {
     resize,
     disconnect,
     close,
+    reconnect,
     closeClosed,
     respondHostKey,
     clearHostKeyPrompt,

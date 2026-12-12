@@ -64,7 +64,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&MenuItemBuilder::with_id("new-note", "New Note").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("new-ssh-key", "New SSH Key").build(app)?)
-        .item(&MenuItemBuilder::with_id("new-ssh-host", "New SSH Host").build(app)?)
+        .item(&MenuItemBuilder::with_id("new-ssh-host", "New Server").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("import-export", "Import / Export...").build(app)?)
         .separator()
@@ -93,18 +93,23 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("filter-note", "Notes")
+            &MenuItemBuilder::with_id("filter-note", "Secure Notes")
                 .accelerator("CmdOrCtrl+3")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("filter-ssh", "SSH")
+            &MenuItemBuilder::with_id("filter-host", "Servers")
                 .accelerator("CmdOrCtrl+4")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("filter-key", "SSH Keys")
+                .accelerator("CmdOrCtrl+5")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("toggle-terminal", "Toggle Terminal")
+            &MenuItemBuilder::with_id("toggle-terminal", "Show or Hide Session")
                 .accelerator("CmdOrCtrl+Shift+T")
                 .build(app)?,
         )

@@ -15,30 +15,28 @@ import { ImpexPanel } from "./ImpexPanel";
 
 describe("ImpexPanel", () => {
   const onImported = vi.fn();
-  const onClose = vi.fn();
 
   beforeEach(() => {
     resetFakeApi();
     onImported.mockReset();
-    onClose.mockReset();
   });
 
   it("renders the import tab by default", () => {
-    render(<ImpexPanel onImported={onImported} onClose={onClose} />);
-    expect(screen.getByRole("heading", { name: /import & export/i })).toBeInTheDocument();
+    render(<ImpexPanel onImported={onImported} />);
+    expect(screen.getByRole("heading", { name: /import and export/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/source format/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/backup passphrase/i)).toBeInTheDocument();
   });
 
   it("requires passphrase for MyVault format", async () => {
-    render(<ImpexPanel onImported={onImported} onClose={onClose} />);
+    render(<ImpexPanel onImported={onImported} />);
 
     fireEvent.change(screen.getByLabelText(/or paste content/i), {
       target: { value: '{"format":"myvault-backup"}' },
     });
     fireEvent.click(screen.getByRole("button", { name: /import items/i }));
 
-    expect(await screen.findByText(/passphrase is required/i)).toBeInTheDocument();
+    expect(await screen.findByText(/enter the backup passphrase/i)).toBeInTheDocument();
     expect(fakeApi.vaultImport).not.toHaveBeenCalled();
   });
 
@@ -51,7 +49,7 @@ describe("ImpexPanel", () => {
       ssh_hosts: 0,
     });
 
-    render(<ImpexPanel onImported={onImported} onClose={onClose} />);
+    render(<ImpexPanel onImported={onImported} />);
 
     fireEvent.change(screen.getByLabelText(/source format/i), {
       target: { value: "bitwarden" },
@@ -64,13 +62,13 @@ describe("ImpexPanel", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /import items/i }));
 
-    expect(await screen.findByText(/successfully imported 3 items/i)).toBeInTheDocument();
+    expect(await screen.findByText(/imported 3 items/i)).toBeInTheDocument();
     expect(fakeApi.vaultImport).toHaveBeenCalledWith("bitwarden", '{"items":[]}', undefined);
     expect(onImported).toHaveBeenCalled();
   });
 
   it("switches to export tab and validates passphrase match", async () => {
-    render(<ImpexPanel onImported={onImported} onClose={onClose} />);
+    render(<ImpexPanel onImported={onImported} />);
 
     fireEvent.click(screen.getByRole("button", { name: /^export$/i }));
     expect(screen.getByText(/encrypted backup \(\.myvault\)/i)).toBeInTheDocument();
@@ -94,7 +92,7 @@ describe("ImpexPanel", () => {
 
   it("requires confirmation checkbox before plaintext CSV export", async () => {
     fakeApi.vaultExportCsv.mockResolvedValue("type,name\n");
-    render(<ImpexPanel onImported={onImported} onClose={onClose} />);
+    render(<ImpexPanel onImported={onImported} />);
 
     fireEvent.click(screen.getByRole("button", { name: /^export$/i }));
 
