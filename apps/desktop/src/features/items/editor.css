@@ -1,0 +1,119 @@
+/* Forms for creating and editing items, servers and keys */
+
+.editor {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 600px;
+  padding: 28px var(--space-7) var(--space-7);
+}
+
+.editor .page-title {
+  margin-bottom: var(--space-1);
+}
+
+.editor-intro {
+  margin-top: calc(var(--space-3) * -1);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.editor-actions {
+  margin-top: var(--space-2);
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: var(--space-3);
+}
+
+.textarea-prose {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+}
+
+.input-group .btn-quiet {
+  height: 28px;
+  padding: 0 10px;
+}
+
+/* Password generator */
+
+.generator {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.generator-length {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+
+.generator-length input {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.generator-length output {
+  min-width: 2ch;
+  text-align: right;
+  color: var(--text);
+}
+
+.generator-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* Server form: sign-in method and trusted keys */
+
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.trusted-keys {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.trusted-key {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--trust-line);
+  border-radius: var(--radius);
+}
+
+.trusted-key-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.trusted-key-text .mono {
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}

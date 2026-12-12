@@ -44,7 +44,7 @@ describe("HostForm", () => {
 
     fillBasics();
     fireEvent.change(screen.getByLabelText(/^key$/i), { target: { value: "key-1" } });
-    fireEvent.click(screen.getByRole("button", { name: /add host/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save server/i }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -69,9 +69,9 @@ describe("HostForm", () => {
     );
 
     fillBasics();
-    fireEvent.change(screen.getByLabelText(/authentication/i), { target: { value: "password" } });
+    fireEvent.click(screen.getByRole("button", { name: /password from a login/i }));
     fireEvent.change(screen.getByLabelText(/^login$/i), { target: { value: "login-1" } });
-    fireEvent.click(screen.getByRole("button", { name: /add host/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save server/i }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -88,7 +88,7 @@ describe("HostForm", () => {
     );
 
     fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "prod-web" } });
-    fireEvent.click(screen.getByRole("button", { name: /add host/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save server/i }));
 
     expect(screen.getByText(/enter a hostname or ip address/i)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
@@ -103,7 +103,7 @@ describe("HostForm", () => {
     fillBasics();
     fireEvent.change(screen.getByLabelText(/^key$/i), { target: { value: "key-1" } });
     fireEvent.change(screen.getByLabelText(/port/i), { target: { value: "70000" } });
-    fireEvent.click(screen.getByRole("button", { name: /add host/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save server/i }));
 
     expect(screen.getByText(/port between 1 and 65535/i)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
@@ -133,7 +133,7 @@ describe("HostForm", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /forget/i }));
-    fireEvent.click(screen.getByRole("button", { name: /save host/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -141,5 +141,10 @@ describe("HostForm", () => {
         expect.objectContaining({ host_keys: [] }),
       ),
     );
+  });
+
+  it("says when there is no key to sign in with yet", () => {
+    render(<HostForm id={null} item={null} items={[]} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByText(/no ssh keys saved yet/i)).toBeInTheDocument();
   });
 });
