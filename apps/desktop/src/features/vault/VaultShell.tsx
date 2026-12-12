@@ -18,7 +18,9 @@ import { HostForm } from "../ssh/HostForm";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { KeyForm } from "../ssh/KeyForm";
 import { useSyncStatus } from "../sync/useSyncStatus";
+import { SessionHeader, SessionStatusBar } from "../terminal/SessionChrome";
 import { TerminalView } from "../terminal/TerminalView";
+import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
 import { Sidebar, type Filter } from "./Sidebar";
 import "./shell.css";
@@ -64,6 +66,8 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
   const [localSettings, setLocalSettings] = useState<Settings | null>(null);
   const effectiveSettings = localSettings ?? settings ?? DEFAULT_SETTINGS;
   const sessions = useSessions();
+  const activeSession = sessions.sessions.find((session) => session.id === sessions.activeId);
+  const activeHost = useHostSummary(activeSession?.hostId ?? null, activeSession?.status);
 
   const loadItems = useCallback(async () => {
     try {
@@ -380,8 +384,10 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
     );
   }
 
-  const activeSession = sessions.sessions.find((session) => session.id === sessions.activeId);
   const showingSession = screen.kind === "session" && activeSession !== undefined;
+  const promptSession = sessions.hostKeyPrompt
+    ? sessions.sessions.find((session) => session.id === sessions.hostKeyPrompt?.prompt.session_id)
+    : undefined;
   const showingSettings = screen.kind === "settings";
 
   return (
@@ -453,34 +459,58 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           {renderVaultContent()}
         </div>
 
-        {sessions.sessions.map((session) => (
-          <div
-            key={session.id}
-            className="terminal-panel"
-            hidden={!(showingSession && sessions.activeId === session.id)}
-          >
-            <TerminalView
-              sessionId={session.id}
-              onData={sessions.write}
-              onResize={sessions.resize}
-              onReady={sessions.markOpen}
-              registerWriter={sessions.registerWriter}
-              unregisterWriter={sessions.unregisterWriter}
-            />
-            {session.status === "closed" && (
-              <p className="terminal-status">
-                Session closed{session.reason ? `: ${session.reason}` : ""}
-              </p>
-            )}
-          </div>
-        ))}
+        {showingSession && activeSession && (
+          <SessionHeader
+            session={activeSession}
+            host={activeHost}
+            onShowHost={() => selectItem(activeSession.hostId)}
+            onDisconnect={() => sessions.disconnect(activeSession.id)}
+            onReconnect={() => void reconnect(activeSession.id)}
+          />
+        )}
+
+        <div className="terminal-stack" hidden={!showingSession}>
+          {sessions.sessions.map((session) => (
+            <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
+              <TerminalView
+                sessionId={session.id}
+                onData={sessions.write}
+                onResize={sessions.resize}
+                registerWriter={sessions.registerWriter}
+                unregisterWriter={sessions.unregisterWriter}
+              />
+            </div>
+          ))}
+        </div>
+
+        {showingSession && activeSession && (
+          <SessionStatusBar session={activeSession} host={activeHost} items={items} />
+        )}
       </main>
 
       {sessions.hostKeyPrompt && (
         <HostKeyDialog
+          key={sessions.hostKeyPrompt.prompt.session_id}
           state={sessions.hostKeyPrompt}
-          onRespond={(accept, remember) => void sessions.respondHostKey(accept, remember)}
+          hostId={promptSession?.hostId}
+          hostName={promptSession?.title}
+          onRespond={(accept, remember) => {
+            void sessions.respondHostKey(accept, remember).then(() => {
+              if (accept && remember) {
+                void loadItems();
+                requestSync();
+              }
+            });
+          }}
           onDismiss={sessions.clearHostKeyPrompt}
+          onShowHost={
+            promptSession
+              ? () => {
+                  sessions.clearHostKeyPrompt();
+                  selectItem(promptSession.hostId);
+                }
+              : undefined
+          }
         />
       )}
     </div>

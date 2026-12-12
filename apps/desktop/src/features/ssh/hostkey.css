@@ -1,0 +1,88 @@
+.hostkey-dialog.is-wide {
+  max-width: 640px;
+}
+
+.hostkey-fp {
+  font-size: 0.78rem;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.hostkey-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+
+.hostkey-panel {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--ground);
+}
+
+.hostkey-panel.is-trust {
+  border-color: var(--trust-line);
+}
+
+.hostkey-panel.is-danger {
+  border-color: var(--danger-line);
+}
+
+.hostkey-panel-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.hostkey-panel.is-trust .hostkey-panel-title {
+  color: var(--trust-soft);
+}
+
+.hostkey-panel.is-danger .hostkey-panel-title {
+  color: var(--danger-soft);
+}
+
+.hostkey-causes {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+
+.hostkey-causes ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.hostkey-single {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--ground);
+}
+
+.hostkey-single-text {
+  display: grid;
+  flex: 1 1 200px;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hostkey-dialog code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}

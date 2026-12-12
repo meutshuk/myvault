@@ -15,6 +15,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
     api: fakeApi,
     onSshOutput: capture("output"),
     onSshClosed: capture("closed"),
+    onSshConnected: capture("connected"),
     onSshHostKeyUnknown: capture("unknown"),
     onSshHostKeyMismatch: capture("mismatch"),
     onVaultLocked: vi.fn().mockResolvedValue(() => {}),
@@ -94,6 +95,27 @@ describe("useSessions", () => {
       expect.objectContaining({ id: "session-2", hostId: "host-1", status: "connecting" }),
     ]);
     expect(result.current.activeId).toBe("session-2");
+  });
+
+  it("marks a session open only once Rust reports the shell is ready", async () => {
+    fakeApi.sshConnect.mockResolvedValue("session-1");
+    const { result } = renderHook(() => useSessions());
+    await act(async () => {
+      await result.current.connect(host);
+    });
+    const requestedAt = result.current.sessions[0].startedAt;
+    expect(result.current.sessions[0].status).toBe("connecting");
+
+    vi.spyOn(Date, "now").mockReturnValue(requestedAt + 5_000);
+    try {
+      act(() => {
+        handlers.connected({ session_id: "session-1" } as never);
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+
+    expect(result.current.sessions[0]).toMatchObject({ status: "open", startedAt: requestedAt + 5_000 });
   });
 
   it("records the close reason and clears closed tabs on demand", async () => {

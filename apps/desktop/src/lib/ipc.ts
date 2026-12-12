@@ -251,6 +251,11 @@ export function onSshOutput(handler: (payload: SshOutputEvent) => void): Promise
   return listen<SshOutputEvent>("ssh-output", (event) => handler(event.payload));
 }
 
+/** The shell is open: the host key checked out and sign-in succeeded. */
+export function onSshConnected(handler: (payload: { session_id: string }) => void): Promise<UnlistenFn> {
+  return listen<{ session_id: string }>("ssh-connected", (event) => handler(event.payload));
+}
+
 export function onSshClosed(handler: (payload: SshClosedEvent) => void): Promise<UnlistenFn> {
   return listen<SshClosedEvent>("ssh-closed", (event) => handler(event.payload));
 }

@@ -4,6 +4,7 @@ import { encodeBase64, decodeBase64 } from "../../lib/base64";
 import {
   api,
   onSshClosed,
+  onSshConnected,
   onSshHostKeyMismatch,
   onSshHostKeyUnknown,
   onSshOutput,
@@ -20,7 +21,7 @@ export type TerminalSession = {
   title: string;
   status: SessionStatus;
   reason?: string;
-  /** When the session was started, in ms since the epoch. */
+  /** When the session was started, then when it connected, in ms since the epoch. */
   startedAt: number;
   cols?: number;
   rows?: number;
@@ -54,6 +55,15 @@ export function useSessions() {
         pending.push(bytes);
         buffers.current.set(session_id, pending);
       }),
+      onSshConnected(({ session_id }) => {
+        setSessions((current) =>
+          current.map((session) =>
+            session.id === session_id && session.status === "connecting"
+              ? { ...session, status: "open", startedAt: Date.now() }
+              : session,
+          ),
+        );
+      }),
       onSshClosed(({ session_id, reason }) => {
         setSessions((current) =>
           current.map((session) =>
@@ -81,16 +91,6 @@ export function useSessions() {
     ]);
     setActiveId(id);
     return id;
-  }, []);
-
-  const markOpen = useCallback((id: string) => {
-    setSessions((current) =>
-      current.map((session) =>
-        session.id === id && session.status === "connecting"
-          ? { ...session, status: "open" }
-          : session,
-      ),
-    );
   }, []);
 
   const write = useCallback((id: string, bytes: Uint8Array) => {
@@ -174,7 +174,6 @@ export function useSessions() {
     setActiveId,
     hostKeyPrompt,
     connect,
-    markOpen,
     write,
     resize,
     disconnect,

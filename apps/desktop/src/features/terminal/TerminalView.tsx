@@ -3,11 +3,37 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 
+const FONT_FAMILY = '"Atkinson Hyperlegible Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+
+/** Graphite ground, brass cursor; ANSI colours tuned to sit with the app palette. */
+const THEME = {
+  background: "#121518",
+  foreground: "#e6e3dc",
+  cursor: "#d4a95b",
+  cursorAccent: "#121518",
+  selectionBackground: "rgba(212, 169, 91, 0.28)",
+  black: "#1b1f24",
+  red: "#ef6f67",
+  green: "#8cc28a",
+  yellow: "#e8c27e",
+  blue: "#7aa7d9",
+  magenta: "#c79bd6",
+  cyan: "#6db3a0",
+  white: "#d5d1c8",
+  brightBlack: "#5d6670",
+  brightRed: "#f5958f",
+  brightGreen: "#a9d6a6",
+  brightYellow: "#f0d49f",
+  brightBlue: "#9fc1e6",
+  brightMagenta: "#dab8e4",
+  brightCyan: "#93cbbb",
+  brightWhite: "#f4f1ea",
+};
+
 type Props = {
   sessionId: string;
   onData: (id: string, bytes: Uint8Array) => void;
   onResize: (id: string, cols: number, rows: number) => void;
-  onReady: (id: string) => void;
   registerWriter: (id: string, writer: (data: Uint8Array) => void) => void;
   unregisterWriter: (id: string) => void;
 };
@@ -16,7 +42,6 @@ export function TerminalView({
   sessionId,
   onData,
   onResize,
-  onReady,
   registerWriter,
   unregisterWriter,
 }: Props) {
@@ -27,21 +52,28 @@ export function TerminalView({
     if (!container) return;
 
     const terminal = new Terminal({
-      fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+      fontFamily: FONT_FAMILY,
       fontSize: 13,
       lineHeight: 1.3,
       cursorBlink: true,
-      theme: {
-        background: "#141a1c",
-        foreground: "#e4e8e6",
-        cursor: "#5fb3a1",
-        selectionBackground: "rgba(95, 179, 161, 0.3)",
-      },
+      theme: THEME,
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container);
     fit.fit();
+
+    // xterm measures the font when it opens; measure again once the self-hosted
+    // mono face has loaded so the cell grid matches the glyphs.
+    let disposed = false;
+    document.fonts
+      ?.load(`13px ${FONT_FAMILY}`)
+      .then(() => {
+        if (disposed) return;
+        terminal.options.fontFamily = FONT_FAMILY;
+        fit.fit();
+      })
+      .catch(() => {});
 
     registerWriter(sessionId, (data) => terminal.write(data));
     const dataSubscription = terminal.onData((input) =>
@@ -54,16 +86,16 @@ export function TerminalView({
     observer.observe(container);
 
     onResize(sessionId, terminal.cols, terminal.rows);
-    onReady(sessionId);
 
     return () => {
+      disposed = true;
       observer.disconnect();
       dataSubscription.dispose();
       resizeSubscription.dispose();
       unregisterWriter(sessionId);
       terminal.dispose();
     };
-  }, [sessionId, onData, onResize, onReady, registerWriter, unregisterWriter]);
+  }, [sessionId, onData, onResize, registerWriter, unregisterWriter]);
 
-  return <div className="terminal" ref={containerRef} />;
+  return <div className="terminal-host" ref={containerRef} />;
 }

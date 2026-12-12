@@ -25,6 +25,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
     },
     onSshOutput: vi.fn().mockResolvedValue(() => {}),
     onSshClosed: vi.fn().mockResolvedValue(() => {}),
+    onSshConnected: vi.fn().mockResolvedValue(() => {}),
     onSshHostKeyUnknown: vi.fn().mockResolvedValue(() => {}),
     onSshHostKeyMismatch: vi.fn().mockResolvedValue(() => {}),
   };
