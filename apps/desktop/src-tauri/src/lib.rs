@@ -211,8 +211,9 @@ pub fn run() {
                         let state = sync_handle.state::<AppState>();
                         commands::sync::run(&state).await
                     };
-                    if let Ok(report) = report {
-                        commands::sync::emit_sync(&sync_handle, &report);
+                    match report {
+                        Ok(report) => commands::sync::emit_sync(&sync_handle, &report),
+                        Err(error) => commands::sync::emit_sync_failed(&sync_handle, &error),
                     }
                     last = Some(std::time::Instant::now());
                 }

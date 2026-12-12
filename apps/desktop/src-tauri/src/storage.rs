@@ -214,6 +214,13 @@ pub fn list_dirty_items(conn: &Connection) -> Result<Vec<ItemRecord>> {
     Ok(records)
 }
 
+pub fn count_dirty_items(conn: &Connection) -> Result<usize> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM items WHERE dirty = 1", [], |row| {
+        row.get(0)
+    })?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
 pub fn mark_synced(conn: &Connection, id: &str, version: i64, updated_at: &str) -> Result<()> {
     conn.execute(
         "UPDATE items SET dirty = 0, version = ?2, synced_version = ?2, updated_at = ?3 WHERE id = ?1",
@@ -305,9 +312,11 @@ mod tests {
         let dirty = list_dirty_items(&conn).unwrap();
         assert_eq!(dirty.len(), 1);
         assert_eq!(dirty[0].id, "id-1");
+        assert_eq!(count_dirty_items(&conn).unwrap(), 1);
 
         mark_synced(&conn, "id-1", 4, "2026-02-02T00:00:00.000Z").unwrap();
         assert!(list_dirty_items(&conn).unwrap().is_empty());
+        assert_eq!(count_dirty_items(&conn).unwrap(), 0);
 
         let synced = get_item(&conn, "id-1").unwrap().unwrap();
         assert_eq!(synced.version, 4);

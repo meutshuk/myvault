@@ -112,6 +112,8 @@ export type SyncStatus = {
   server_url: string | null;
   email: string | null;
   device_id: string | null;
+  /** Local changes not pushed yet. Signing out discards them. */
+  pending_changes: number;
 };
 
 export type AccountConnectResult = {
@@ -235,6 +237,10 @@ export function onVaultLoggedOut(
 
 export function onSyncCompleted(handler: (report: SyncReport) => void): Promise<UnlistenFn> {
   return listen<SyncReport>("sync-completed", (event) => handler(event.payload));
+}
+
+export function onSyncFailed(handler: (message: string) => void): Promise<UnlistenFn> {
+  return listen<string>("sync-failed", (event) => handler(event.payload));
 }
 
 export function onMenu(handler: (action: string) => void): Promise<UnlistenFn> {

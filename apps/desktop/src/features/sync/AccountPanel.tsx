@@ -119,7 +119,13 @@ export function AccountPanel({ onClose }: Props) {
     setMessage(null);
     try {
       await api.accountLogout();
-      setStatus({ configured: false, server_url: null, email: null, device_id: null });
+      setStatus({
+        configured: false,
+        server_url: null,
+        email: null,
+        device_id: null,
+        pending_changes: 0,
+      });
       setDevices([]);
       onClose();
     } catch (err) {
