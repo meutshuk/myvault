@@ -369,6 +369,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
         items={items}
         onEdit={editPayload}
         onConnect={(id) => void connectToHost(id)}
+        onSelect={selectItem}
         onDeleted={() => {
           setRequestedId(null);
           setView({ mode: "detail" });
