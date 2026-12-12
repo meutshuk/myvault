@@ -12,11 +12,11 @@ body,
 
 body {
   margin: 0;
-  background: var(--ink);
+  background: var(--ground);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--text-base);
-  line-height: 1.5;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -24,8 +24,9 @@ h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 600;
-  line-height: 1.25;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 
 p {
@@ -40,14 +41,28 @@ textarea {
   color: inherit;
 }
 
+button {
+  cursor: pointer;
+}
+
+a {
+  color: var(--text);
+  text-underline-offset: 3px;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
+kbd {
+  font-family: inherit;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
 .mono {
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
 }
 
 .muted {
@@ -61,29 +76,39 @@ textarea {
 
 .error-text {
   font-size: var(--text-sm);
-  color: var(--danger);
+  color: var(--danger-soft);
 }
 
-/* Buttons */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Buttons: primary = brass, default = outlined, quiet = filled tint, link = underlined */
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  padding: 7px 14px;
-  border: 1px solid var(--line);
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: transparent;
   color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
+  font-size: var(--text-base);
+  font-weight: 600;
+  white-space: nowrap;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .btn:hover {
-  border-color: var(--accent);
+  border-color: var(--muted);
 }
 
 .btn:disabled {
@@ -94,57 +119,201 @@ textarea {
 .btn-primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #10201d;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover {
-  background: var(--accent-strong);
   border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+.btn-quiet {
+  height: 30px;
+  padding: 0 10px;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background: #242a31;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.btn-quiet:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
 }
 
 .btn-danger {
-  border-color: transparent;
-  color: var(--danger);
+  border-color: var(--danger-line);
+  color: var(--danger-soft);
 }
 
 .btn-danger:hover {
   border-color: var(--danger);
 }
 
-.btn-quiet {
-  border-color: transparent;
-  color: var(--muted);
-  padding-inline: 8px;
+.btn-danger-solid {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-accent);
 }
 
-.btn-quiet:hover {
+.btn-danger-solid:hover {
+  border-color: var(--danger-soft);
+  background: var(--danger-soft);
+}
+
+.btn-large {
+  height: 44px;
+  border-radius: 10px;
+  font-size: 0.9375rem;
+}
+
+.btn-icon {
+  width: 36px;
+  padding: 0;
+}
+
+.btn-link {
+  padding: 0;
+  border: none;
+  background: none;
   color: var(--text);
-  border-color: var(--line);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-/* Inputs */
+.btn-link:hover {
+  color: #ffffff;
+}
+
+.btn-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-link-danger {
+  color: var(--danger-soft);
+}
+
+/* Fields */
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field > label,
+.field-label {
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
 
 .input,
 .textarea {
   width: 100%;
-  padding: 8px 10px;
+  min-height: 38px;
+  padding: 8px 11px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--ink);
+  background: var(--rail);
   color: var(--text);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: #8a939d;
 }
 
 .input:focus,
 .textarea:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-quiet);
+}
+
+select.input {
+  padding-right: 28px;
 }
 
 .textarea {
   resize: vertical;
-  min-height: 72px;
+  min-height: 80px;
   font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* An input with buttons inside its border (password + Show) */
+.input-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 0 4px 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--rail);
+}
+
+.input-group:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-quiet);
+}
+
+.input-group input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 0;
+  outline: none;
+  background: transparent;
+}
+
+.input-group-large {
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.notice {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+
+.notice svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.notice-trust {
+  border: 1px solid var(--trust-line);
+  background: var(--trust-quiet);
+  color: var(--trust-soft);
+}
+
+.notice-danger {
+  border: 1px solid var(--danger-line);
+  background: var(--danger-quiet);
+  color: var(--text);
+}
+
+.notice-warn {
+  border: 1px solid rgba(232, 194, 126, 0.3);
+  background: rgba(232, 194, 126, 0.07);
+  color: var(--text);
+}
+
+.success-text {
+  font-size: var(--text-sm);
+  color: var(--trust-soft);
 }
 
 /* Locked screen */
@@ -392,7 +561,7 @@ textarea {
 /* Segmented control for SSH filtering */
 .segmented-control {
   display: flex;
-  background: var(--ink);
+  background: var(--ground);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 2px;
@@ -728,14 +897,14 @@ textarea {
   flex: 1;
   min-height: 0;
   padding: var(--space-2) 0 0 var(--space-2);
-  background: var(--ink);
+  background: var(--ground);
 }
 
 .terminal-status {
   margin: 0;
   padding: 6px var(--space-3);
   border-top: 1px solid var(--line);
-  background: var(--panel-raised);
+  background: var(--raised);
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -915,7 +1084,7 @@ textarea {
   padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background-color: var(--panel-raised);
+  background-color: var(--raised);
 }
 
 .device-card-header {
