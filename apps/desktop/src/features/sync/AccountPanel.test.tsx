@@ -176,7 +176,10 @@ describe("AccountPanel", () => {
     fakeApi.accountLogout.mockResolvedValue(undefined);
     render(<AccountPanel />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /sign out/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^sign out$/i }));
+    expect(await screen.findByText(/sign out of user@example.com on this device/i)).toBeInTheDocument();
+    expect(fakeApi.accountLogout).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^sign out and remove$/i }));
     await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
     expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
   });

@@ -16,6 +16,7 @@ const connected = {
     server_url: "https://vault.example.com",
     email: "user@example.com",
     device_id: "device-1",
+    pending_changes: 0,
   },
   created: true,
   verification_required: false,
@@ -29,6 +30,20 @@ describe("WelcomeScreen", () => {
     expect(screen.getByRole("heading", { name: /sign in/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/^master password$/i)).not.toBeInTheDocument();
+  });
+
+  it("switches modes with a toggle and shows setup progress", () => {
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+    const signIn = screen.getByRole("button", { name: /^sign in$/i });
+    const create = screen.getByRole("button", { name: /^create account$/i });
+    expect(signIn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("list", { name: /account setup/i })).not.toBeInTheDocument();
+
+    fireEvent.click(create);
+    expect(create).toHaveAttribute("aria-pressed", "true");
+    const steps = screen.getByRole("list", { name: /account setup/i });
+    expect(steps).toHaveTextContent(/email.*code.*master password/i);
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent(/^1Email$/);
   });
 
   it("sign-in progresses to password screen on prelogin and unlocks", async () => {
@@ -139,7 +154,7 @@ describe("WelcomeScreen", () => {
     fireEvent.change(screen.getByLabelText(/^master password$/i), {
       target: { value: "correct horse battery staple" },
     });
-    fireEvent.change(screen.getByLabelText(/confirm master password/i), {
+    fireEvent.change(screen.getByLabelText(/^confirm master password$/i), {
       target: { value: "correct horse battery staple" },
     });
     fireEvent.change(screen.getByLabelText(/password hint/i), {
@@ -225,7 +240,7 @@ describe("WelcomeScreen", () => {
     fireEvent.change(screen.getByLabelText(/^master password$/i), {
       target: { value: "longenoughpassword" },
     });
-    fireEvent.change(screen.getByLabelText(/confirm master password/i), {
+    fireEvent.change(screen.getByLabelText(/^confirm master password$/i), {
       target: { value: "differentpassword" },
     });
     expect(screen.getByText(/those passwords don't match yet/i)).toBeInTheDocument();

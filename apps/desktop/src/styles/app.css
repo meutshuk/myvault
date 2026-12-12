@@ -380,111 +380,6 @@ select.input {
   border: 1px solid var(--danger-line);
 }
 
-/* Locked screen */
-
-.lock-screen {
-  display: grid;
-  place-items: center;
-  min-height: 100%;
-  padding: var(--space-6);
-}
-
-.lock-panel {
-  width: 100%;
-  max-width: 380px;
-}
-
-.wordmark {
-  font-size: var(--text-xl);
-  letter-spacing: -0.01em;
-}
-
-.lock-subtitle {
-  margin-top: var(--space-2);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  max-width: 42ch;
-}
-
-.lock-form {
-  margin-top: var(--space-6);
-  display: grid;
-  gap: var(--space-3);
-}
-
-.lock-form label {
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-
-.form-header {
-  margin-bottom: var(--space-1);
-}
-
-.form-header h2 {
-  font-size: var(--text-lg);
-  font-weight: 600;
-  margin: 0;
-}
-
-.callout-zk {
-  padding: var(--space-3);
-  background: rgba(224, 164, 88, 0.08);
-  border: 1px solid rgba(224, 164, 88, 0.25);
-  border-radius: var(--radius);
-  font-size: var(--text-xs);
-  color: var(--text);
-  line-height: 1.4;
-}
-
-.callout-zk strong {
-  color: var(--warn);
-}
-
-.strength-meter {
-  display: grid;
-  gap: var(--space-1);
-  margin-top: 2px;
-}
-
-.strength-track {
-  height: 4px;
-  background: var(--line);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.strength-bar {
-  height: 100%;
-  transition: width 0.2s ease, background-color 0.2s ease;
-}
-
-.strength-label {
-  font-size: var(--text-xs);
-  color: var(--muted);
-  display: flex;
-  justify-content: space-between;
-}
-
-.form-links {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: var(--space-1);
-}
-
-.copy-note {
-  margin-top: var(--space-4);
-  font-size: var(--text-sm);
-  color: var(--accent);
-}
-
-.editor-actions {
-  display: flex;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -523,8 +418,7 @@ select.input {
   color: var(--text);
 }
 
-.segmented-option[aria-pressed="true"],
-.segmented-option[aria-selected="true"] {
+.segmented-option[aria-pressed="true"] {
   background: var(--raised);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--line-strong);

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "../../components/Icon";
 import { formatDate, formatRelative } from "../../lib/format";
 import { api, toMessage, type SyncDevice, type SyncStatus } from "../../lib/ipc";
+import { SignOutConfirm } from "./SignOutConfirm";
 
 type Props = {
   /** Called after anything that changes what the sidebar shows about sync. */
@@ -19,6 +20,8 @@ export function AccountPanel({ onChanged }: Props) {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [busy, setBusy] = useState<"connect" | "code" | "sync" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -119,9 +122,20 @@ export function AccountPanel({ onChanged }: Props) {
     }
   }
 
+  async function openSignOut() {
+    // Re-read the status so the warning counts changes made since this page opened.
+    try {
+      setStatus(await api.syncStatus());
+    } catch {
+      // Keep the status already shown.
+    }
+    setConfirmingSignOut(true);
+  }
+
   async function logout() {
     setError(null);
     setMessage(null);
+    setSigningOut(true);
     try {
       await api.accountLogout();
       setStatus({
@@ -135,6 +149,9 @@ export function AccountPanel({ onChanged }: Props) {
       onChanged?.();
     } catch (err) {
       setError(toMessage(err));
+    } finally {
+      setSigningOut(false);
+      setConfirmingSignOut(false);
     }
   }
 
@@ -177,7 +194,7 @@ export function AccountPanel({ onChanged }: Props) {
                 <Icon name="sync" />
                 {busy === "sync" ? "Syncing…" : "Sync now"}
               </button>
-              <button type="button" className="btn btn-danger" onClick={logout}>
+              <button type="button" className="btn btn-danger" onClick={() => void openSignOut()}>
                 Sign out
               </button>
             </span>
@@ -301,6 +318,15 @@ export function AccountPanel({ onChanged }: Props) {
         </p>
       )}
       {error && <p className="error-text">{error}</p>}
+
+      {confirmingSignOut && (
+        <SignOutConfirm
+          status={status}
+          busy={signingOut}
+          onConfirm={() => void logout()}
+          onCancel={() => setConfirmingSignOut(false)}
+        />
+      )}
     </section>
   );
 }
