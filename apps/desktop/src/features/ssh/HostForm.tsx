@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from "react";
 
-import type { ItemIndexEntry, ItemPayload, SshAuth, SshHostItem, SshHostKey } from "../../lib/ipc";
+import { FingerprintArt } from "../../components/FingerprintArt";
+import { formatDate } from "../../lib/format";
+import { toMessage, type ItemIndexEntry, type ItemPayload, type SshAuth, type SshHostItem, type SshHostKey } from "../../lib/ipc";
+import "../items/editor.css";
 
 type Props = {
   id: string | null;
@@ -31,7 +34,7 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
   );
 
   function validate(): string | null {
-    if (name.trim().length === 0) return "Give this host a name.";
+    if (name.trim().length === 0) return "Give this server a name.";
     if (hostname.trim().length === 0) return "Enter a hostname or IP address.";
     if (username.trim().length === 0) return "Enter the SSH username.";
     const parsedPort = Number(port);
@@ -71,121 +74,172 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
         notes,
       });
     } catch (err) {
-      setError(typeof err === "string" ? err : "Could not save the host.");
+      setError(toMessage(err));
     } finally {
       setBusy(false);
     }
   }
 
+  function forget(key: SshHostKey) {
+    setHostKeys((current) =>
+      current.filter(
+        (candidate) => !(candidate.key_type === key.key_type && candidate.fingerprint === key.fingerprint),
+      ),
+    );
+  }
+
   return (
     <form className="editor" onSubmit={submit}>
-      <h2 className="detail-title">{editing ? "Edit SSH host" : "New SSH host"}</h2>
+      <h1 className="page-title">{editing ? "Edit server" : "New server"}</h1>
+      <p className="editor-intro">
+        MyVault connects straight from this computer. The server’s host key is checked the first time you
+        connect.
+      </p>
 
-      <label htmlFor="host-name">Name</label>
-      <input
-        id="host-name"
-        className="input"
-        value={name}
-        autoFocus
-        onChange={(event) => setName(event.target.value)}
-      />
+      <div className="field">
+        <label htmlFor="host-name">Name</label>
+        <input id="host-name" className="input" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
+      </div>
 
-      <label htmlFor="host-hostname">Hostname or IP</label>
-      <input
-        id="host-hostname"
-        className="input"
-        value={hostname}
-        onChange={(event) => setHostname(event.target.value)}
-      />
+      <div className="field-pair">
+        <div className="field">
+          <label htmlFor="host-hostname">Hostname or IP address</label>
+          <input
+            id="host-hostname"
+            className="input mono"
+            spellCheck={false}
+            value={hostname}
+            onChange={(event) => setHostname(event.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="host-port">Port</label>
+          <input
+            id="host-port"
+            className="input mono"
+            inputMode="numeric"
+            value={port}
+            onChange={(event) => setPort(event.target.value)}
+          />
+        </div>
+      </div>
 
-      <label htmlFor="host-port">Port</label>
-      <input
-        id="host-port"
-        className="input"
-        inputMode="numeric"
-        value={port}
-        onChange={(event) => setPort(event.target.value)}
-      />
+      <div className="field">
+        <label htmlFor="host-username">Username</label>
+        <input
+          id="host-username"
+          className="input mono"
+          spellCheck={false}
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+        />
+      </div>
 
-      <label htmlFor="host-username">Username</label>
-      <input
-        id="host-username"
-        className="input"
-        value={username}
-        onChange={(event) => setUsername(event.target.value)}
-      />
+      <div className="field">
+        <span className="field-label" id="host-auth-label">
+          Sign in with
+        </span>
+        <div className="choice-row">
+          <div className="segmented" role="group" aria-labelledby="host-auth-label">
+            <button
+              type="button"
+              className="segmented-option"
+              aria-pressed={method === "key"}
+              onClick={() => {
+                if (method !== "key") setReferenceId("");
+                setMethod("key");
+              }}
+            >
+              SSH key
+            </button>
+            <button
+              type="button"
+              className="segmented-option"
+              aria-pressed={method === "password"}
+              onClick={() => {
+                if (method !== "password") setReferenceId("");
+                setMethod("password");
+              }}
+            >
+              Password from a login
+            </button>
+          </div>
+        </div>
+      </div>
 
-      <label htmlFor="host-auth">Authentication</label>
-      <select
-        id="host-auth"
-        className="input"
-        value={method}
-        onChange={(event) => {
-          setMethod(event.target.value as "key" | "password");
-          setReferenceId("");
-        }}
-      >
-        <option value="key">SSH key</option>
-        <option value="password">Password from a login</option>
-      </select>
+      <div className="field">
+        <label htmlFor="host-reference">{method === "key" ? "Key" : "Login"}</label>
+        <select
+          id="host-reference"
+          className="input"
+          value={referenceId}
+          onChange={(event) => setReferenceId(event.target.value)}
+        >
+          <option value="">Choose…</option>
+          {referenceOptions.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.name}
+            </option>
+          ))}
+        </select>
+        {referenceOptions.length === 0 && (
+          <p className="hint">
+            {method === "key"
+              ? "No SSH keys saved yet. Add one from New item, then come back."
+              : "No logins saved yet. Add one from New item, then come back."}
+          </p>
+        )}
+      </div>
 
-      <label htmlFor="host-reference">{method === "key" ? "Key" : "Login"}</label>
-      <select
-        id="host-reference"
-        className="input"
-        value={referenceId}
-        onChange={(event) => setReferenceId(event.target.value)}
-      >
-        <option value="">Choose…</option>
-        {referenceOptions.map((entry) => (
-          <option key={entry.id} value={entry.id}>
-            {entry.name}
-          </option>
-        ))}
-      </select>
-
-      <label htmlFor="host-notes">Notes</label>
-      <textarea
-        id="host-notes"
-        className="textarea"
-        value={notes}
-        onChange={(event) => setNotes(event.target.value)}
-      />
+      <div className="field">
+        <label htmlFor="host-notes">Notes</label>
+        <textarea
+          id="host-notes"
+          className="textarea textarea-prose"
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+        />
+      </div>
 
       {editing && hostKeys.length > 0 && (
-        <div className="trusted-keys">
-          <span className="editor-section-label">Trusted host keys</span>
-          {hostKeys.map((key) => (
-            <div key={`${key.key_type}:${key.fingerprint}`} className="trusted-key">
-              <span className="mono">{`${key.key_type} ${key.fingerprint}`}</span>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() =>
-                  setHostKeys((current) =>
-                    current.filter(
-                      (candidate) =>
-                        !(
-                          candidate.key_type === key.key_type &&
-                          candidate.fingerprint === key.fingerprint
-                        ),
-                    ),
-                  )
-                }
-              >
-                Forget
-              </button>
-            </div>
-          ))}
+        <div className="field">
+          <span className="field-label">Trusted host keys</span>
+          <div className="trusted-keys">
+            {hostKeys.map((key) => (
+              <div key={`${key.key_type}:${key.fingerprint}`} className="trusted-key">
+                <FingerprintArt
+                  fingerprint={key.fingerprint}
+                  tone="trust"
+                  cell={4}
+                  label={`Picture of the trusted host key ${key.fingerprint}`}
+                />
+                <span className="trusted-key-text">
+                  <span className="mono">
+                    {key.key_type} {key.fingerprint}
+                  </span>
+                  <span className="hint">Trusted since {formatDate(key.added_at)}</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => forget(key)}
+                  aria-label={`Forget ${key.key_type} key`}
+                >
+                  Forget
+                </button>
+              </div>
+            ))}
+          </div>
+          <p className="hint">After you forget a key, you’re asked to check the server’s key again on the next connect.</p>
         </div>
       )}
 
       {error && <p className="error-text">{error}</p>}
-      <div className="editor-actions">
+      <div className="form-actions editor-actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          {editing ? "Save host" : "Add host"}
+          {editing ? "Save changes" : "Save server"}
         </button>
-        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+        <button type="button" className="btn" onClick={onCancel}>
           Cancel
         </button>
       </div>

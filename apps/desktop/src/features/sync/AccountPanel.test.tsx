@@ -15,6 +15,7 @@ const configured = {
   server_url: "https://vault.example.com",
   email: "user@example.com",
   device_id: "device-1",
+  pending_changes: 0,
 };
 
 beforeEach(() => {
@@ -24,13 +25,14 @@ beforeEach(() => {
     server_url: null,
     email: null,
     device_id: null,
+    pending_changes: 0,
   });
   fakeApi.syncDevices.mockResolvedValue([]);
 });
 
 describe("AccountPanel", () => {
   it("shows the sign-in form when no account is configured", async () => {
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
     expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/master password/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
@@ -43,7 +45,7 @@ describe("AccountPanel", () => {
       created: true,
       verification_required: false,
     });
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
 
     fireEvent.change(await screen.findByLabelText(/email/i), {
       target: { value: "user@example.com" },
@@ -70,7 +72,7 @@ describe("AccountPanel", () => {
       created: false,
       verification_required: false,
     });
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
 
     fireEvent.change(await screen.findByLabelText(/email/i), {
       target: { value: "user@example.com" },
@@ -95,7 +97,7 @@ describe("AccountPanel", () => {
         created: true,
         verification_required: false,
       });
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
 
     fireEvent.change(await screen.findByLabelText(/email/i), {
       target: { value: "new@example.com" },
@@ -126,7 +128,7 @@ describe("AccountPanel", () => {
 
   it("requests a verification code by email", async () => {
     fakeApi.accountRequestVerification.mockResolvedValue(undefined);
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
 
     fireEvent.change(await screen.findByLabelText(/email/i), {
       target: { value: "new@example.com" },
@@ -142,7 +144,7 @@ describe("AccountPanel", () => {
   it("syncs and reports the outcome", async () => {
     fakeApi.syncStatus.mockResolvedValue(configured);
     fakeApi.syncNow.mockResolvedValue({ pushed: 2, pulled: 1, conflicts: 1 });
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
 
     fireEvent.click(await screen.findByRole("button", { name: /sync now/i }));
     await vi.waitFor(() => expect(fakeApi.syncNow).toHaveBeenCalled());
@@ -161,7 +163,7 @@ describe("AccountPanel", () => {
       },
     ]);
     fakeApi.syncRevokeDevice.mockResolvedValue(undefined);
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
 
     expect(await screen.findByText("laptop")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /revoke/i }));
@@ -172,9 +174,12 @@ describe("AccountPanel", () => {
   it("signs out and returns to the form", async () => {
     fakeApi.syncStatus.mockResolvedValue(configured);
     fakeApi.accountLogout.mockResolvedValue(undefined);
-    render(<AccountPanel onClose={() => {}} />);
+    render(<AccountPanel />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /sign out/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^sign out$/i }));
+    expect(await screen.findByText(/sign out of user@example.com on this device/i)).toBeInTheDocument();
+    expect(fakeApi.accountLogout).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^sign out and remove$/i }));
     await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
     expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
   });

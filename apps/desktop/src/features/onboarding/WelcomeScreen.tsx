@@ -1,5 +1,9 @@
 import { useState, type FormEvent } from "react";
+
+import { Icon } from "../../components/Icon";
+import { PasswordField } from "../../components/PasswordField";
 import { api, toMessage } from "../../lib/ipc";
+import "../lock/auth.css";
 
 type Props = {
   onUnlocked: () => void;
@@ -12,39 +16,43 @@ type SigninStep = "email" | "password";
 type PasswordStrength = {
   score: 0 | 1 | 2 | 3 | 4;
   label: "Too short" | "Weak" | "Fair" | "Good" | "Strong";
-  percent: number;
-  color: string;
 };
 
 function evaluatePasswordStrength(pwd: string): PasswordStrength {
-  if (pwd.length === 0) {
-    return { score: 0, label: "Too short", percent: 0, color: "transparent" };
-  }
-  if (pwd.length < 8) {
-    return { score: 0, label: "Too short", percent: 20, color: "var(--danger)" };
-  }
+  if (pwd.length < 8) return { score: 0, label: "Too short" };
   let score = 1;
-  const hasLower = /[a-z]/.test(pwd);
-  const hasUpper = /[A-Z]/.test(pwd);
-  const hasDigit = /[0-9]/.test(pwd);
-  const hasSymbol = /[^a-zA-Z0-9]/.test(pwd);
-  const variety = [hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length;
-
+  const variety = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((pattern) => pattern.test(pwd)).length;
   if (variety >= 2 && pwd.length >= 10) score++;
   if (variety >= 3 && pwd.length >= 12) score++;
   if (pwd.length >= 16 || (variety >= 3 && pwd.length >= 14)) score++;
+  const labels = ["Too short", "Weak", "Fair", "Good", "Strong"] as const;
+  return { score: score as PasswordStrength["score"], label: labels[score] };
+}
 
-  switch (score) {
-    case 1:
-      return { score: 1, label: "Weak", percent: 35, color: "var(--danger)" };
-    case 2:
-      return { score: 2, label: "Fair", percent: 60, color: "var(--warn)" };
-    case 3:
-      return { score: 3, label: "Good", percent: 80, color: "var(--accent)" };
-    case 4:
-    default:
-      return { score: 4, label: "Strong", percent: 100, color: "var(--accent-strong)" };
-  }
+const CREATE_STEPS: { key: CreateStep; label: string }[] = [
+  { key: "email", label: "Email" },
+  { key: "otp", label: "Code" },
+  { key: "password", label: "Master password" },
+];
+
+function StepProgress({ current }: { current: CreateStep }) {
+  const index = CREATE_STEPS.findIndex((step) => step.key === current);
+  return (
+    <ol className="steps" aria-label="Account setup">
+      {CREATE_STEPS.map((step, position) => (
+        <li
+          key={step.key}
+          className={position < index ? "is-done" : position === index ? "is-current" : undefined}
+          aria-current={position === index ? "step" : undefined}
+        >
+          <span className="step-marker" aria-hidden="true">
+            {position < index ? <Icon name="check" size={12} strokeWidth={2.4} /> : position + 1}
+          </span>
+          {step.label}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 export function WelcomeScreen({ onUnlocked }: Props) {
@@ -243,21 +251,35 @@ export function WelcomeScreen({ onUnlocked }: Props) {
     }
   }
 
-  return (
-    <div className="lock-screen">
-      <div className="lock-panel">
-        <h1 className="wordmark">MyVault</h1>
-        <p className="lock-subtitle">
-          {creating
-            ? "Create a zero-knowledge encrypted vault. Your master password never leaves this device."
-            : "Sign in with your email and master password to access your encrypted vault."}
+  const feedback = (
+    <>
+      {message && (
+        <p className="success-text" role="status">
+          {message}
         </p>
+      )}
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
 
-        {/* Top Mode Switcher */}
-        <div className="editor-actions">
+  return (
+    <div className="auth-screen">
+      <main className="auth-panel">
+        <div className="auth-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <Icon name="lock" strokeWidth={2} />
+          </span>
+          <span className="brand-name">MyVault</span>
+        </div>
+
+        <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
           <button
             type="button"
-            className={`btn ${creating ? "" : "btn-primary"}`}
+            className="segmented-option"
             aria-pressed={!creating}
             onClick={() => switchMode("signin")}
           >
@@ -265,7 +287,7 @@ export function WelcomeScreen({ onUnlocked }: Props) {
           </button>
           <button
             type="button"
-            className={`btn ${creating ? "btn-primary" : ""}`}
+            className="segmented-option"
             aria-pressed={creating}
             onClick={() => switchMode("create")}
           >
@@ -273,292 +295,256 @@ export function WelcomeScreen({ onUnlocked }: Props) {
           </button>
         </div>
 
-        {/* ==================== CREATE ACCOUNT WIZARD ==================== */}
-        {creating && (
-          <>
-            {createStep === "email" && (
-              <form className="lock-form" onSubmit={handleCreateEmailSubmit}>
-                <div className="form-header">
-                  <h2>Enter your email</h2>
-                  <p className="hint">We'll send a 6-digit verification code to get started.</p>
-                </div>
+        {creating && <StepProgress current={createStep} />}
 
-                <label htmlFor="welcome-email">Email</label>
-                <input
-                  id="welcome-email"
-                  className="input"
-                  type="email"
-                  autoComplete="email"
-                  autoFocus
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
+        {creating && createStep === "email" && (
+          <form className="auth-form" onSubmit={handleCreateEmailSubmit}>
+            <div>
+              <h1 className="auth-title">Enter your email</h1>
+              <p className="auth-sub">We’ll send a 6-digit code to confirm it’s yours.</p>
+            </div>
+            <div className="field">
+              <label htmlFor="welcome-email">Email</label>
+              <input
+                id="welcome-email"
+                className="input"
+                type="email"
+                autoComplete="email"
+                autoFocus
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            {feedback}
+            <button
+              className="btn btn-primary btn-large"
+              type="submit"
+              disabled={email.trim().length === 0 || busy !== null}
+            >
+              {busy === "code" ? "Sending code…" : "Continue"}
+            </button>
+          </form>
+        )}
 
-                {message && <p className="copy-note">{message}</p>}
-                {error && <p className="error-text">{error}</p>}
-
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={email.trim().length === 0 || busy !== null}
-                >
-                  {busy === "code" ? "Sending code…" : "Continue"}
-                </button>
-              </form>
-            )}
-
-            {createStep === "otp" && (
-              <form
-                className="lock-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleVerifyOtp(code);
+        {creating && createStep === "otp" && (
+          <form
+            className="auth-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleVerifyOtp(code);
+            }}
+          >
+            <div>
+              <h1 className="auth-title">Check your email</h1>
+              <p className="auth-sub">
+                We sent a 6-digit code to <strong>{email.trim()}</strong>.
+              </p>
+            </div>
+            <div className="field">
+              <label htmlFor="welcome-code">Verification code</label>
+              <input
+                id="welcome-code"
+                className="input input-code mono"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="123456"
+                maxLength={6}
+                autoFocus
+                value={code}
+                onChange={(e) => handleCodeChange(e.target.value)}
+              />
+            </div>
+            <div className="auth-links">
+              <button type="button" className="btn-link" onClick={handleResendCode} disabled={busy !== null}>
+                Resend code
+              </button>
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => {
+                  setCreateStep("email");
+                  setError(null);
+                  setMessage(null);
                 }}
               >
-                <div className="form-header">
-                  <h2>Check your email</h2>
-                  <p className="hint">
-                    We sent a 6-digit verification code to <strong>{email.trim()}</strong>.
-                  </p>
-                </div>
-
-                <label htmlFor="welcome-code">Verification code</label>
-                <input
-                  id="welcome-code"
-                  className="input"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="123456"
-                  maxLength={6}
-                  autoFocus
-                  value={code}
-                  onChange={(e) => handleCodeChange(e.target.value)}
-                />
-
-                <div className="form-links">
-                  <button
-                    type="button"
-                    className="btn-link"
-                    onClick={handleResendCode}
-                    disabled={busy !== null}
-                  >
-                    Resend code
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-link"
-                    onClick={() => {
-                      setCreateStep("email");
-                      setError(null);
-                      setMessage(null);
-                    }}
-                  >
-                    Change email
-                  </button>
-                </div>
-
-                {message && <p className="copy-note">{message}</p>}
-                {error && <p className="error-text">{error}</p>}
-
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={code.trim().length !== 6 || busy !== null}
-                >
-                  {busy === "verify" ? "Verifying…" : "Verify code"}
-                </button>
-              </form>
-            )}
-
-            {createStep === "password" && (
-              <form className="lock-form" onSubmit={handleFinishSignup}>
-                <div className="form-header">
-                  <h2>Set master password</h2>
-                </div>
-
-                <div className="verified-pill">✓ Email verified: {email.trim()}</div>
-
-                <div className="callout-zk">
-                  <strong>Zero-Knowledge Security:</strong> Your master password encrypts your
-                  entire vault. We never store or transmit your master password, so if you lose it,
-                  your data cannot be recovered.
-                </div>
-
-                <label htmlFor="welcome-password">Master password</label>
-                <input
-                  id="welcome-password"
-                  className="input"
-                  type="password"
-                  autoComplete="new-password"
-                  autoFocus
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-
-                {/* Password Strength Meter */}
-                {password.length > 0 && (
-                  <div className="strength-meter">
-                    <div className="strength-track">
-                      <div
-                        className="strength-bar"
-                        style={{
-                          width: `${strength.percent}%`,
-                          backgroundColor: strength.color,
-                        }}
-                      />
-                    </div>
-                    <div className="strength-label">
-                      <span>Strength</span>
-                      <span style={{ color: strength.color }}>{strength.label}</span>
-                    </div>
-                  </div>
-                )}
-
-                <label htmlFor="welcome-confirm">Confirm master password</label>
-                <input
-                  id="welcome-confirm"
-                  className="input"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                />
-
-                <label htmlFor="welcome-hint">Password hint (optional)</label>
-                <input
-                  id="welcome-hint"
-                  className="input"
-                  placeholder="A memory trigger, not your password"
-                  value={hint}
-                  onChange={(e) => setHint(e.target.value)}
-                />
-
-                {tooShort && <p className="hint">Use at least 8 characters.</p>}
-                {mismatch && <p className="hint">Those passwords don't match yet.</p>}
-                {message && <p className="copy-note">{message}</p>}
-                {error && <p className="error-text">{error}</p>}
-
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={password.length < 8 || password !== confirm || busy !== null}
-                >
-                  {busy === "connect" ? "Creating vault…" : "Create encrypted vault"}
-                </button>
-              </form>
-            )}
-          </>
+                Change email
+              </button>
+            </div>
+            {feedback}
+            <button
+              className="btn btn-primary btn-large"
+              type="submit"
+              disabled={code.trim().length !== 6 || busy !== null}
+            >
+              {busy === "verify" ? "Verifying…" : "Verify code"}
+            </button>
+          </form>
         )}
 
-        {/* ==================== SIGN IN WIZARD ==================== */}
-        {!creating && (
-          <>
-            {signinStep === "email" && (
-              <form className="lock-form" onSubmit={handleSigninEmailSubmit}>
-                <div className="form-header">
-                  <h2>Sign in</h2>
-                  <p className="hint">Enter the email for your MyVault account.</p>
+        {creating && createStep === "password" && (
+          <form className="auth-form" onSubmit={handleFinishSignup}>
+            <div>
+              <h1 className="auth-title">Set master password</h1>
+              <p className="verified">
+                <Icon name="check" size={14} strokeWidth={2.4} />
+                Email verified: {email.trim()}
+              </p>
+            </div>
+
+            <div className="notice">
+              <Icon name="shieldCheck" />
+              <p>
+                <strong>Zero-knowledge security.</strong> Your master password encrypts the vault on this device. It
+                is never sent to the server, so if you lose it, nobody can recover your data.
+              </p>
+            </div>
+
+            <div>
+              <PasswordField
+                id="welcome-password"
+                label="Master password"
+                value={password}
+                onChange={setPassword}
+                autoComplete="new-password"
+                autoFocus
+              />
+              {password.length > 0 && (
+                <div className={`strength is-${strength.score}`}>
+                  <span className="strength-segments" aria-hidden="true">
+                    {[1, 2, 3, 4].map((segment) => (
+                      <span key={segment} className={segment <= strength.score ? "is-on" : undefined} />
+                    ))}
+                  </span>
+                  <span className="strength-label">Strength: {strength.label}</span>
                 </div>
+              )}
+            </div>
 
-                <label htmlFor="welcome-email">Email</label>
-                <input
-                  id="welcome-email"
-                  className="input"
-                  type="email"
-                  autoComplete="email"
-                  autoFocus
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
+            <PasswordField
+              id="welcome-confirm"
+              label="Confirm master password"
+              value={confirm}
+              onChange={setConfirm}
+              autoComplete="new-password"
+            />
 
-                {unknownAccount && (
-                  <div className="callout-zk">
+            <div className="field">
+              <label htmlFor="welcome-hint">Password hint (optional)</label>
+              <input
+                id="welcome-hint"
+                className="input"
+                placeholder="A memory trigger, not your password"
+                value={hint}
+                onChange={(e) => setHint(e.target.value)}
+              />
+            </div>
+
+            {tooShort && <p className="hint">Use at least 8 characters.</p>}
+            {mismatch && <p className="hint">Those passwords don't match yet.</p>}
+            {feedback}
+
+            <button
+              className="btn btn-primary btn-large"
+              type="submit"
+              disabled={password.length < 8 || password !== confirm || busy !== null}
+            >
+              {busy === "connect" ? "Creating vault…" : "Create encrypted vault"}
+            </button>
+          </form>
+        )}
+
+        {!creating && signinStep === "email" && (
+          <form className="auth-form" onSubmit={handleSigninEmailSubmit}>
+            <div>
+              <h1 className="auth-title">Sign in</h1>
+              <p className="auth-sub">Enter the email for your MyVault account.</p>
+            </div>
+            <div className="field">
+              <label htmlFor="welcome-email">Email</label>
+              <input
+                id="welcome-email"
+                className="input"
+                type="email"
+                autoComplete="email"
+                autoFocus
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            {unknownAccount && (
+              <div className="notice notice-warn">
+                <Icon name="alert" />
+                <div className="notice-body">
+                  <p>
                     No account found for <strong>{email.trim()}</strong>.
-                    <div style={{ marginTop: "8px" }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          switchMode("create");
-                        }}
-                      >
-                        Create account
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {message && <p className="copy-note">{message}</p>}
-                {error && <p className="error-text">{error}</p>}
-
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={email.trim().length === 0 || busy !== null}
-                >
-                  {busy === "prelogin" ? "Checking…" : "Continue"}
-                </button>
-              </form>
-            )}
-
-            {signinStep === "password" && (
-              <form className="lock-form" onSubmit={handleSigninPasswordSubmit}>
-                <div className="form-header">
-                  <h2>Welcome back</h2>
-                  <p className="hint">
-                    Enter master password for <strong>{email.trim()}</strong>
                   </p>
-                </div>
-
-                <label htmlFor="welcome-password">Master password</label>
-                <input
-                  id="welcome-password"
-                  className="input"
-                  type="password"
-                  autoComplete="current-password"
-                  autoFocus
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-
-                <div className="form-links">
-                  <button
-                    type="button"
-                    className="btn-link"
-                    onClick={handleSendHint}
-                    disabled={busy !== null}
-                  >
-                    Forgot master password? Send hint
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-link"
-                    onClick={() => {
-                      setSigninStep("email");
-                      setPassword("");
-                      setError(null);
-                      setMessage(null);
-                    }}
-                  >
-                    Switch account
+                  <button type="button" className="btn" onClick={() => switchMode("create")}>
+                    Create an account with this email
                   </button>
                 </div>
-
-                {message && <p className="copy-note">{message}</p>}
-                {error && <p className="error-text">{error}</p>}
-
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={password.length === 0 || busy !== null}
-                >
-                  {busy === "connect" ? "Unlocking…" : "Unlock vault"}
-                </button>
-              </form>
+              </div>
             )}
-          </>
+
+            {feedback}
+            <button
+              className="btn btn-primary btn-large"
+              type="submit"
+              disabled={email.trim().length === 0 || busy !== null}
+            >
+              {busy === "prelogin" ? "Checking…" : "Continue"}
+            </button>
+          </form>
         )}
-      </div>
+
+        {!creating && signinStep === "password" && (
+          <form className="auth-form" onSubmit={handleSigninPasswordSubmit}>
+            <div>
+              <h1 className="auth-title">Welcome back</h1>
+              <p className="auth-sub">
+                Enter the master password for <strong>{email.trim()}</strong>.
+              </p>
+            </div>
+
+            <PasswordField
+              id="welcome-password"
+              label="Master password"
+              value={password}
+              onChange={setPassword}
+              autoComplete="current-password"
+              autoFocus
+              large
+            />
+
+            <div className="auth-links">
+              <button type="button" className="btn-link" onClick={handleSendHint} disabled={busy !== null}>
+                Forgot master password? Send hint
+              </button>
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => {
+                  setSigninStep("email");
+                  setPassword("");
+                  setError(null);
+                  setMessage(null);
+                }}
+              >
+                Switch account
+              </button>
+            </div>
+
+            {feedback}
+            <button
+              className="btn btn-primary btn-large"
+              type="submit"
+              disabled={password.length === 0 || busy !== null}
+            >
+              {busy === "connect" ? "Unlocking…" : "Unlock vault"}
+            </button>
+          </form>
+        )}
+      </main>
     </div>
   );
 }

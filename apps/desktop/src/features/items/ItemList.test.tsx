@@ -45,7 +45,7 @@ describe("ItemList", () => {
   it("reports search input changes", () => {
     const onQuery = vi.fn();
     renderList({ onQuery });
-    fireEvent.change(screen.getByLabelText(/search items/i), { target: { value: "git" } });
+    fireEvent.change(screen.getByLabelText(/search the vault/i), { target: { value: "git" } });
     expect(onQuery).toHaveBeenCalledWith("git");
   });
 
@@ -61,12 +61,41 @@ describe("ItemList", () => {
     expect(onSelect).toHaveBeenCalledWith("1");
   });
 
-  it("shows nothing when the filtered list is empty", () => {
-    renderList({ items: [] });
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  it("tells the user when a search matches nothing and clears it", () => {
+    const onQuery = vi.fn();
+    renderList({ items: [], query: "zzz", onQuery, totalCount: 2 });
+
+    expect(screen.getByText("Nothing matches “zzz”")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /clear search/i }));
+    expect(onQuery).toHaveBeenCalledWith("");
   });
 
-  it("renders ssh badges, icons, and subtitles for ssh items", () => {
+  it("clears the search with Escape", () => {
+    const onQuery = vi.fn();
+    renderList({ query: "git", onQuery });
+    fireEvent.keyDown(screen.getByLabelText(/search the vault/i), { key: "Escape" });
+    expect(onQuery).toHaveBeenCalledWith("");
+  });
+
+  it("focuses search with the command shortcut", () => {
+    renderList();
+    fireEvent.keyDown(window, { key: "k", metaKey: true, ctrlKey: true });
+    expect(screen.getByLabelText(/search the vault/i)).toHaveFocus();
+  });
+
+  it("says when a section is empty", () => {
+    renderList({ items: [], totalCount: 0 });
+    expect(screen.getByText(/nothing in this section yet/i)).toBeInTheDocument();
+  });
+
+  it("offers a new item button", () => {
+    const onNewItem = vi.fn();
+    renderList({ onNewItem });
+    fireEvent.click(screen.getByRole("button", { name: /new item/i }));
+    expect(onNewItem).toHaveBeenCalled();
+  });
+
+  it("shows subtitles for servers and keys without badges", () => {
     const sshItems: ItemIndexEntry[] = [
       {
         id: "s1",
@@ -86,31 +115,9 @@ describe("ItemList", () => {
       },
     ];
     renderList({ items: sshItems });
-    expect(screen.getByText("Production Server")).toBeInTheDocument();
-    expect(screen.getByText("HOST")).toBeInTheDocument();
-    expect(screen.getByText("ubuntu@10.0.0.1:2222")).toBeInTheDocument();
-
-    expect(screen.getByText("Deploy Key")).toBeInTheDocument();
-    expect(screen.getByText("KEY")).toBeInTheDocument();
+    expect(screen.getByText("ubuntu@10.0.0.1:2222")).toHaveClass("mono");
     expect(screen.getByText("ed25519 key")).toBeInTheDocument();
-  });
-
-  it("renders segmented control when filter is ssh and reports subfilter changes", () => {
-    const onSshSubFilter = vi.fn();
-    renderList({
-      filter: "ssh",
-      sshSubFilter: "all",
-      onSshSubFilter,
-      sshCounts: { all: 5, hosts: 3, keys: 2 },
-    });
-
-    expect(screen.getByRole("group", { name: /ssh filter/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /all ssh \(5\)/i })).toHaveClass("is-active");
-
-    fireEvent.click(screen.getByRole("button", { name: /servers \(3\)/i }));
-    expect(onSshSubFilter).toHaveBeenCalledWith("host");
-
-    fireEvent.click(screen.getByRole("button", { name: /keys \(2\)/i }));
-    expect(onSshSubFilter).toHaveBeenCalledWith("key");
+    expect(screen.queryByText("HOST")).not.toBeInTheDocument();
+    expect(screen.queryByText("KEY")).not.toBeInTheDocument();
   });
 });

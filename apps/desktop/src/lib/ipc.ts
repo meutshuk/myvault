@@ -112,6 +112,8 @@ export type SyncStatus = {
   server_url: string | null;
   email: string | null;
   device_id: string | null;
+  /** Local changes not pushed yet. Signing out discards them. */
+  pending_changes: number;
 };
 
 export type AccountConnectResult = {
@@ -237,12 +239,21 @@ export function onSyncCompleted(handler: (report: SyncReport) => void): Promise<
   return listen<SyncReport>("sync-completed", (event) => handler(event.payload));
 }
 
+export function onSyncFailed(handler: (message: string) => void): Promise<UnlistenFn> {
+  return listen<string>("sync-failed", (event) => handler(event.payload));
+}
+
 export function onMenu(handler: (action: string) => void): Promise<UnlistenFn> {
   return listen<string>("menu", (event) => handler(event.payload));
 }
 
 export function onSshOutput(handler: (payload: SshOutputEvent) => void): Promise<UnlistenFn> {
   return listen<SshOutputEvent>("ssh-output", (event) => handler(event.payload));
+}
+
+/** The shell is open: the host key checked out and sign-in succeeded. */
+export function onSshConnected(handler: (payload: { session_id: string }) => void): Promise<UnlistenFn> {
+  return listen<{ session_id: string }>("ssh-connected", (event) => handler(event.payload));
 }
 
 export function onSshClosed(handler: (payload: SshClosedEvent) => void): Promise<UnlistenFn> {

@@ -31,6 +31,8 @@ pub struct SyncStatus {
     pub server_url: Option<String>,
     pub email: Option<String>,
     pub device_id: Option<String>,
+    /// Local changes not yet pushed to the server. Signing out discards them.
+    pub pending_changes: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,30 +54,33 @@ pub struct PreloginOutcome {
     pub exists: bool,
 }
 
-fn unconfigured_status() -> SyncStatus {
+fn unconfigured_status(pending_changes: usize) -> SyncStatus {
     SyncStatus {
         configured: false,
         server_url: None,
         email: None,
         device_id: None,
+        pending_changes,
     }
 }
 
-fn status_from(account: &sync::AccountMeta) -> SyncStatus {
+fn status_from(account: &sync::AccountMeta, pending_changes: usize) -> SyncStatus {
     SyncStatus {
         configured: true,
         server_url: Some(account.server_url.clone()),
         email: Some(account.email.clone()),
         device_id: Some(account.device_id.clone()),
+        pending_changes,
     }
 }
 
 #[tauri::command]
 pub fn sync_status(state: State<AppState>) -> Result<SyncStatus> {
     let conn = state.db();
+    let pending = storage::count_dirty_items(&conn)?;
     match sync::load_account(&conn)? {
-        Some(account) => Ok(status_from(&account)),
-        None => Ok(unconfigured_status()),
+        Some(account) => Ok(status_from(&account, pending)),
+        None => Ok(unconfigured_status(pending)),
     }
 }
 
@@ -145,7 +150,7 @@ pub async fn account_connect(
                     }
                 }
                 Err(AppError::VerificationRequired) => ConnectOutcome {
-                    status: unconfigured_status(),
+                    status: unconfigured_status(0),
                     created: false,
                     verification_required: true,
                 },
@@ -255,6 +260,7 @@ async fn register_account(
         server_url: Some(server_url.to_string()),
         email: Some(email.to_string()),
         device_id: Some(auth.device_id),
+        pending_changes: 0,
     })
 }
 
@@ -317,6 +323,7 @@ async fn login_account(
         server_url: Some(server_url.to_string()),
         email: Some(email.to_string()),
         device_id: Some(auth.device_id),
+        pending_changes: 0,
     })
 }
 
@@ -469,6 +476,12 @@ pub(crate) async fn run(state: &AppState) -> Result<SyncReport> {
 
 pub(crate) fn emit_sync(app: &AppHandle, report: &SyncReport) {
     let _ = app.emit("sync-completed", report.clone());
+}
+
+/// Tells the UI that a background sync failed. The message is the error's
+/// display text, which never contains secrets.
+pub(crate) fn emit_sync_failed(app: &AppHandle, error: &AppError) {
+    let _ = app.emit("sync-failed", error.to_string());
 }
 
 #[tauri::command]

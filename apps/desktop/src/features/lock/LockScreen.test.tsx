@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/ipc", async (importOriginal) => {
@@ -47,14 +47,71 @@ describe("LockScreen", () => {
     expect(onUnlocked).not.toHaveBeenCalled();
   });
 
-  it("allows logging out from the lock screen", async () => {
+  it("shows which account the vault belongs to", async () => {
+    fakeApi.syncStatus.mockResolvedValue({
+      configured: true,
+      server_url: "https://vault.example.com",
+      email: "user@example.com",
+      device_id: "d1",
+      pending_changes: 0,
+    });
+    render(<LockScreen onUnlocked={() => {}} />);
+    expect(await screen.findByText("user@example.com on vault.example.com")).toBeInTheDocument();
+  });
+
+  it("says when the vault locked itself", () => {
+    render(<LockScreen onUnlocked={() => {}} lockReason="idle" autoLockSecs={300} />);
+    expect(screen.getByText(/locked after 5 minutes idle/i)).toBeInTheDocument();
+  });
+
+  it("can show the password and warns about Caps Lock", () => {
+    render(<LockScreen onUnlocked={() => {}} />);
+    const input = screen.getByLabelText(/^master password$/i);
+    expect(input).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: /show master password/i }));
+    expect(input).toHaveAttribute("type", "text");
+
+    const capsOn = new KeyboardEvent("keydown", { key: "A", bubbles: true });
+    Object.defineProperty(capsOn, "getModifierState", { value: (key: string) => key === "CapsLock" });
+    act(() => {
+      input.dispatchEvent(capsOn);
+    });
+    expect(screen.getByText(/caps lock is on/i)).toBeInTheDocument();
+  });
+
+  it("asks before removing a local-only vault", async () => {
     fakeApi.accountLogout.mockResolvedValue(undefined);
     render(<LockScreen onUnlocked={() => {}} />);
 
-    const logoutBtn = screen.getByRole("button", { name: /log out on this device/i });
-    expect(logoutBtn).toBeInTheDocument();
-    fireEvent.click(logoutBtn);
+    fireEvent.click(screen.getByRole("button", { name: /remove this vault from this device/i }));
+    expect(screen.getByText(/every item in it is deleted for good/i)).toBeInTheDocument();
+    expect(fakeApi.accountLogout).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /remove this vault from this device/i }));
+    fireEvent.click(screen.getByRole("button", { name: /delete this vault/i }));
+    await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
+  });
+
+  it("warns about unsynced changes before signing out", async () => {
+    fakeApi.syncStatus.mockResolvedValue({
+      configured: true,
+      server_url: "https://vault.example.com",
+      email: "user@example.com",
+      device_id: "d1",
+      pending_changes: 3,
+    });
+    fakeApi.accountLogout.mockResolvedValue(undefined);
+    render(<LockScreen onUnlocked={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /sign out and remove this device’s copy/i }));
+    expect(screen.getByText(/sign out of user@example.com on this device/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 changes made on this device haven’t synced yet/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^cancel$/i })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: /^sign out and remove$/i }));
     await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
   });
 });

@@ -1,0 +1,208 @@
+/* Lock and welcome screens */
+
+.auth-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: var(--space-7) var(--space-5);
+  overflow-y: auto;
+  background: var(--ground);
+}
+
+.auth-panel {
+  display: grid;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: 400px;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.auth-brand .brand-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.auth-brand .brand-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.auth-title {
+  font-size: var(--text-lg);
+  line-height: 1.2;
+}
+
+.auth-sub {
+  margin-top: 4px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.auth-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.auth-form .btn-large {
+  width: 100%;
+  justify-content: center;
+}
+
+.auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.auth-foot {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.auth-mode {
+  justify-self: start;
+}
+
+.auth-reason {
+  align-items: center;
+}
+
+.input-code {
+  font-size: 1.25rem;
+  letter-spacing: 0.3em;
+}
+
+.caps-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--warn);
+}
+
+.verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: var(--text-sm);
+  color: var(--trust-soft);
+  overflow-wrap: anywhere;
+}
+
+.notice-body {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+/* Setup progress: a real sequence, so the steps are numbered */
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.step-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: var(--text-xs);
+}
+
+.steps .is-current {
+  color: var(--text);
+}
+
+.steps .is-current .step-marker {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.steps .is-done .step-marker {
+  border-color: var(--line-strong);
+  background: var(--raised);
+  color: var(--text-soft);
+}
+
+/* Master password strength */
+
+.strength {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.strength-segments {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.strength-segments span {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.strength-label {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.strength.is-0 .strength-label,
+.strength.is-1 .strength-label {
+  color: var(--danger-soft);
+}
+
+.strength.is-1 .is-on {
+  background: var(--danger);
+}
+
+.strength.is-2 .is-on {
+  background: var(--warn);
+}
+
+.strength.is-3 .is-on,
+.strength.is-4 .is-on {
+  background: var(--text-soft);
+}
+
+.strength.is-4 .strength-label {
+  color: var(--text);
+}

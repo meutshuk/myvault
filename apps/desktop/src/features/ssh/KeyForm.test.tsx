@@ -46,7 +46,7 @@ describe("KeyForm", () => {
     );
 
     fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "imported" } });
-    fireEvent.click(screen.getByRole("tab", { name: /import/i }));
+    fireEvent.click(screen.getByRole("button", { name: /import a key/i }));
     fireEvent.change(screen.getByLabelText("Private key"), {
       target: { value: "-----BEGIN OPENSSH PRIVATE KEY-----" },
     });
@@ -68,7 +68,7 @@ describe("KeyForm", () => {
       <KeyForm id={null} item={null} onCreated={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} />,
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: /import/i }));
+    fireEvent.click(screen.getByRole("button", { name: /import a key/i }));
     const file = new File(["-----BEGIN OPENSSH PRIVATE KEY-----\nabc"], "id_ed25519", {
       type: "text/plain",
     });
@@ -109,7 +109,7 @@ describe("KeyForm", () => {
     );
 
     expect(screen.getByLabelText(/public key/i)).toHaveValue("ssh-ed25519 AAAA");
-    fireEvent.click(screen.getByRole("button", { name: /save key/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(

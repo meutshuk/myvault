@@ -65,6 +65,11 @@ struct SshOutputPayload {
 }
 
 #[derive(Clone, Serialize)]
+struct SshConnectedPayload {
+    session_id: String,
+}
+
+#[derive(Clone, Serialize)]
 struct SshClosedPayload {
     session_id: String,
     reason: String,
@@ -309,6 +314,12 @@ async fn run_session(
         .request_pty(true, TERMINAL_TYPE, cols, rows, 0, 0, &[])
         .await?;
     channel.request_shell(true).await?;
+    let _ = app.emit(
+        "ssh-connected",
+        SshConnectedPayload {
+            session_id: session_id.to_string(),
+        },
+    );
 
     loop {
         tokio::select! {

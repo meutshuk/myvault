@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+
+import { formatDate, formatDuration, formatElapsed, formatRelative } from "./format";
+
+const now = new Date("2026-12-12T12:00:00Z");
+
+describe("formatRelative", () => {
+  it("describes recent moments in words", () => {
+    expect(formatRelative(new Date("2026-12-12T11:59:30Z"), now)).toBe("just now");
+    expect(formatRelative(new Date("2026-12-12T11:59:00Z"), now)).toBe("1 minute ago");
+    expect(formatRelative(new Date("2026-12-12T11:48:00Z"), now)).toBe("12 minutes ago");
+    expect(formatRelative(new Date("2026-12-12T09:00:00Z"), now)).toBe("3 hours ago");
+    expect(formatRelative(new Date("2026-12-11T10:00:00Z"), now)).toBe("yesterday");
+  });
+
+  it("falls back to a date after a week", () => {
+    expect(formatRelative("2026-11-02T10:00:00Z", now)).toBe("2 Nov 2026");
+  });
+
+  it("returns unparseable strings unchanged", () => {
+    expect(formatRelative("someday", now)).toBe("someday");
+  });
+});
+
+describe("formatDate", () => {
+  it("uses day, short month and year", () => {
+    expect(formatDate("2026-12-03T08:00:00Z")).toBe("3 Dec 2026");
+  });
+});
+
+describe("formatDuration", () => {
+  it("names seconds, minutes and hours", () => {
+    expect(formatDuration(45)).toBe("45 seconds");
+    expect(formatDuration(60)).toBe("1 minute");
+    expect(formatDuration(300)).toBe("5 minutes");
+    expect(formatDuration(3600)).toBe("1 hour");
+  });
+});
+
+describe("formatElapsed", () => {
+  it("abbreviates for status lines", () => {
+    expect(formatElapsed(0, 12_000)).toBe("<1 min");
+    expect(formatElapsed(0, 14 * 60_000)).toBe("14 min");
+    expect(formatElapsed(0, 125 * 60_000)).toBe("2 h 5 min");
+  });
+});

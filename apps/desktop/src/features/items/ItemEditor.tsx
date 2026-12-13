@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { api, toMessage, type ItemPayload } from "../../lib/ipc";
+
+import { Icon } from "../../components/Icon";
+import { api, toMessage, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
+import "./editor.css";
 
 type Props = {
   id: string | null;
@@ -9,19 +12,79 @@ type Props = {
   onCancel: () => void;
 };
 
+const DEFAULT_OPTIONS: PasswordOptions = {
+  length: 20,
+  uppercase: true,
+  lowercase: true,
+  digits: true,
+  symbols: true,
+};
+
+const CHARACTER_SETS: { key: keyof Omit<PasswordOptions, "length">; label: string }[] = [
+  { key: "uppercase", label: "A–Z" },
+  { key: "lowercase", label: "a–z" },
+  { key: "digits", label: "0–9" },
+  { key: "symbols", label: "Symbols" },
+];
+
+type GeneratorProps = {
+  options: PasswordOptions;
+  onChange: (options: PasswordOptions) => void;
+};
+
+function GeneratorOptions({ options, onChange }: GeneratorProps) {
+  const enabledSets = CHARACTER_SETS.filter((set) => options[set.key]).length;
+  return (
+    <fieldset className="generator">
+      <legend className="visually-hidden">Password generator options</legend>
+      <div className="generator-length">
+        <label htmlFor="generator-length">Length</label>
+        <input
+          id="generator-length"
+          type="range"
+          min={8}
+          max={64}
+          value={options.length}
+          onChange={(event) => onChange({ ...options, length: Number(event.target.value) })}
+        />
+        <output htmlFor="generator-length" className="mono">
+          {options.length}
+        </output>
+      </div>
+      <div className="generator-sets">
+        {CHARACTER_SETS.map((set) => (
+          <label key={set.key} className="checkbox">
+            <input
+              type="checkbox"
+              checked={options[set.key]}
+              // Keep at least one character set switched on.
+              disabled={options[set.key] && enabledSets === 1}
+              onChange={(event) => onChange({ ...options, [set.key]: event.target.checked })}
+            />
+            <span>{set.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }: Props) {
   const editing = item !== null;
-  const startingType: "login" | "note" =
-    item && (item.type === "login" || item.type === "note") ? item.type : initialType;
-  const [type, setType] = useState<"login" | "note">(startingType);
+  const type: "login" | "note" = item && (item.type === "login" || item.type === "note") ? item.type : initialType;
   const [name, setName] = useState(item?.name ?? "");
   const [username, setUsername] = useState(item?.type === "login" ? item.username : "");
   const [password, setPassword] = useState(item?.type === "login" ? item.password : "");
+  const [showPassword, setShowPassword] = useState(false);
+  const [generatorOpen, setGeneratorOpen] = useState(false);
+  const [options, setOptions] = useState<PasswordOptions>(DEFAULT_OPTIONS);
   const [urls, setUrls] = useState(item?.type === "login" ? item.urls.join("\n") : "");
   const [notes, setNotes] = useState(item?.type === "login" ? item.notes : "");
   const [content, setContent] = useState(item?.type === "note" ? item.content : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const noun = type === "login" ? "login" : "secure note";
 
   function buildPayload(): ItemPayload {
     if (type === "note") {
@@ -40,20 +103,19 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
     };
   }
 
-  async function generatePassword() {
+  async function generate(next: PasswordOptions) {
     setError(null);
     try {
-      const generated = await api.generatePassword({
-        length: 20,
-        uppercase: true,
-        lowercase: true,
-        digits: true,
-        symbols: true,
-      });
-      setPassword(generated);
+      setPassword(await api.generatePassword(next));
+      setShowPassword(true);
     } catch (err) {
       setError(toMessage(err));
     }
+  }
+
+  function changeOptions(next: PasswordOptions) {
+    setOptions(next);
+    void generate(next);
   }
 
   async function submit(event: FormEvent) {
@@ -75,92 +137,105 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
 
   return (
     <form className="editor" onSubmit={submit}>
-      <h2 className="detail-title">{editing ? "Edit item" : "New item"}</h2>
+      <h1 className="page-title">{editing ? `Edit ${noun}` : `New ${noun}`}</h1>
 
-      {!editing && (
-        <>
-          <label htmlFor="item-type">Kind</label>
-          <select
-            id="item-type"
-            className="input"
-            value={type}
-            onChange={(event) => setType(event.target.value as "login" | "note")}
-          >
-            <option value="login">Login</option>
-            <option value="note">Secure note</option>
-          </select>
-        </>
-      )}
-
-      <label htmlFor="item-name">Name</label>
-      <input
-        id="item-name"
-        className="input"
-        value={name}
-        autoFocus
-        onChange={(event) => setName(event.target.value)}
-      />
+      <div className="field">
+        <label htmlFor="item-name">Name</label>
+        <input id="item-name" className="input" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
+      </div>
 
       {type === "login" ? (
         <>
-          <label htmlFor="item-username">Username</label>
-          <input
-            id="item-username"
-            className="input"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-          />
-
-          <label htmlFor="item-password">Password</label>
-          <div className="inline-field">
+          <div className="field">
+            <label htmlFor="item-username">Username</label>
             <input
-              id="item-password"
+              id="item-username"
               className="input mono"
-              type="text"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="off"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
             />
-            <button type="button" className="btn" onClick={generatePassword}>
-              Generate
-            </button>
           </div>
 
-          <label htmlFor="item-urls">URLs</label>
-          <textarea
-            id="item-urls"
-            className="textarea"
-            value={urls}
-            placeholder="One per line"
-            onChange={(event) => setUrls(event.target.value)}
-          />
+          <div className="field">
+            <label htmlFor="item-password">Password</label>
+            <div className="input-group">
+              <input
+                id="item-password"
+                className="mono"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                spellCheck={false}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-quiet"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((value) => !value)}
+              >
+                <Icon name={showPassword ? "eyeOff" : "eye"} size={14} />
+                {showPassword ? "Hide" : "Show"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-quiet"
+                aria-expanded={generatorOpen}
+                onClick={() => {
+                  setGeneratorOpen(true);
+                  void generate(options);
+                }}
+              >
+                <Icon name="dice" size={14} />
+                Generate
+              </button>
+            </div>
+            {generatorOpen && <GeneratorOptions options={options} onChange={changeOptions} />}
+          </div>
 
-          <label htmlFor="item-notes">Notes</label>
-          <textarea
-            id="item-notes"
-            className="textarea"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
+          <div className="field">
+            <label htmlFor="item-urls">Websites</label>
+            <textarea
+              id="item-urls"
+              className="textarea"
+              rows={2}
+              value={urls}
+              placeholder="One address per line"
+              onChange={(event) => setUrls(event.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="item-notes">Notes</label>
+            <textarea
+              id="item-notes"
+              className="textarea textarea-prose"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </div>
         </>
       ) : (
-        <>
-          <label htmlFor="item-content">Content</label>
+        <div className="field">
+          <label htmlFor="item-content">Note</label>
           <textarea
             id="item-content"
-            className="textarea"
+            className="textarea textarea-prose"
+            rows={10}
             value={content}
             onChange={(event) => setContent(event.target.value)}
           />
-        </>
+        </div>
       )}
 
       {error && <p className="error-text">{error}</p>}
 
-      <div className="editor-actions">
+      <div className="form-actions editor-actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          {editing ? "Save item" : "Add item"}
+          {editing ? "Save changes" : `Save ${noun}`}
         </button>
-        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+        <button type="button" className="btn" onClick={onCancel}>
           Cancel
         </button>
       </div>

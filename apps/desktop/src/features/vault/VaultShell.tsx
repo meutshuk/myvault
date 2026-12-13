@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   api,
   onMenu,
-  onSyncCompleted,
   toMessage,
   type ItemIndexEntry,
   type ItemPayload,
@@ -13,30 +12,33 @@ import {
 } from "../../lib/ipc";
 import { ItemDetail } from "../items/ItemDetail";
 import { ItemEditor } from "../items/ItemEditor";
-import { ItemList, type SshSubFilter } from "../items/ItemList";
-import { ImpexPanel } from "../impex/ImpexPanel";
-import { SettingsPanel } from "../settings/SettingsPanel";
-import { AccountPanel } from "../sync/AccountPanel";
+import { ItemList } from "../items/ItemList";
+import { SettingsView, type SettingsSection } from "../settings/SettingsView";
 import { HostForm } from "../ssh/HostForm";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { KeyForm } from "../ssh/KeyForm";
+import { useSyncStatus } from "../sync/useSyncStatus";
+import { SessionHeader, SessionStatusBar } from "../terminal/SessionChrome";
 import { TerminalView } from "../terminal/TerminalView";
+import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
-import { Rail, type Filter } from "./Rail";
+import { Sidebar, type Filter } from "./Sidebar";
+import "./shell.css";
 
 type View =
   | { mode: "detail" }
   | { mode: "chooser" }
   | { mode: "editor"; id: string | null; item: ItemPayload | null; initialType: "login" | "note" }
   | { mode: "key"; id: string | null; item: SshKeyItem | null }
-  | { mode: "host"; id: string | null; item: SshHostItem | null }
-  | { mode: "account" }
-  | { mode: "impex" }
-  | { mode: "settings" };
+  | { mode: "host"; id: string | null; item: SshHostItem | null };
+
+/** What fills the space right of the sidebar. */
+type Screen = { kind: "vault" } | { kind: "session" } | { kind: "settings"; section: SettingsSection };
 
 type Props = {
   settings: Settings | null;
   onLocked: () => void;
+  onSettingsChanged?: (settings: Settings) => void;
 };
 
 const DEFAULT_SETTINGS: Settings = {
@@ -45,17 +47,47 @@ const DEFAULT_SETTINGS: Settings = {
   auto_sync_secs: 60,
 };
 
-export function VaultShell({ settings, onLocked }: Props) {
+const MENU_FILTERS: Record<string, Filter> = {
+  "filter-all": "all",
+  "filter-login": "login",
+  "filter-note": "note",
+  "filter-host": "ssh_host",
+  "filter-key": "ssh_key",
+};
+
+export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
   const [items, setItems] = useState<ItemIndexEntry[]>([]);
   const [requestedId, setRequestedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [sshSubFilter, setSshSubFilter] = useState<SshSubFilter>("all");
   const [view, setView] = useState<View>({ mode: "detail" });
+  const [screen, setScreen] = useState<Screen>({ kind: "vault" });
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"vault" | "terminal">("vault");
-  const effectiveSettings = settings ?? DEFAULT_SETTINGS;
+  const [localSettings, setLocalSettings] = useState<Settings | null>(null);
+  const effectiveSettings = localSettings ?? settings ?? DEFAULT_SETTINGS;
   const sessions = useSessions();
+  const activeSession = sessions.sessions.find((session) => session.id === sessions.activeId);
+  const activeHost = useHostSummary(activeSession?.hostId ?? null, activeSession?.status);
+
+  const loadItems = useCallback(async () => {
+    try {
+      setItems(await api.itemList());
+    } catch (err) {
+      setError(toMessage(err));
+    }
+  }, []);
+
+  const sync = useSyncStatus(loadItems);
+  const syncConfigured = sync.status?.configured ?? false;
+  const syncNowRef = useRef(sync.syncNow);
+  useEffect(() => {
+    syncNowRef.current = sync.syncNow;
+  }, [sync.syncNow]);
+
+  /** Push local changes when an account is connected; a no-op otherwise. */
+  const requestSync = useCallback(() => {
+    if (syncConfigured) void syncNowRef.current();
+  }, [syncConfigured]);
 
   useEffect(() => {
     let active = true;
@@ -73,77 +105,48 @@ export function VaultShell({ settings, onLocked }: Props) {
   }, []);
 
   useEffect(() => {
-    void api.syncNow?.()?.catch?.(() => {});
-    const handleFocus = () => {
-      void api.syncNow?.()?.catch?.(() => {});
-    };
+    if (!syncConfigured) return;
+    void syncNowRef.current();
+    const handleFocus = () => void syncNowRef.current();
     window.addEventListener("focus", handleFocus);
-    return () => {
-      window.removeEventListener("focus", handleFocus);
-    };
-  }, []);
-
-  const loadItems = useCallback(async () => {
-    try {
-      setItems(await api.itemList());
-    } catch (err) {
-      setError(toMessage(err));
-    }
-  }, []);
-
-  useEffect(() => {
-    const unlisten = onSyncCompleted(() => {
-      void loadItems();
-    });
-    return () => {
-      unlisten.then((off) => off());
-    };
-  }, [loadItems]);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [syncConfigured]);
 
   const selectedId = useMemo(() => {
     if (requestedId && items.some((item) => item.id === requestedId)) {
       return requestedId;
     }
-    return items[0]?.id ?? null;
+    return null;
   }, [items, requestedId]);
 
-  const counts = useMemo(
-    () => ({
+  const counts = useMemo(() => {
+    const byType = (type: string) => items.filter((item) => item.item_type === type).length;
+    return {
       all: items.length,
-      login: items.filter((item) => item.item_type === "login").length,
-      note: items.filter((item) => item.item_type === "note").length,
-      ssh: items.filter(
-        (item) => item.item_type === "ssh_key" || item.item_type === "ssh_host",
-      ).length,
-    }),
-    [items],
-  );
-
-  const sshCounts = useMemo(() => {
-    const hosts = items.filter((item) => item.item_type === "ssh_host").length;
-    const keys = items.filter((item) => item.item_type === "ssh_key").length;
-    return { all: hosts + keys, hosts, keys };
+      login: byType("login"),
+      note: byType("note"),
+      ssh_host: byType("ssh_host"),
+      ssh_key: byType("ssh_key"),
+    };
   }, [items]);
 
   const visibleItems = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filter === "ssh") {
-        if (sshSubFilter === "host" && item.item_type !== "ssh_host") return false;
-        if (sshSubFilter === "key" && item.item_type !== "ssh_key") return false;
-        if (sshSubFilter === "all" && item.item_type !== "ssh_key" && item.item_type !== "ssh_host")
-          return false;
-      } else if (filter !== "all" && item.item_type !== filter) {
-        return false;
-      }
-      if (!needle) return true;
-      return (
-        item.name.toLowerCase().includes(needle) ||
-        (item.username?.toLowerCase().includes(needle) ?? false) ||
-        (item.subtitle?.toLowerCase().includes(needle) ?? false)
-      );
-    });
-  }, [items, filter, sshSubFilter, query]);
+    return items
+      .filter((item) => filter === "all" || item.item_type === filter)
+      .filter((item) => {
+        if (!needle) return true;
+        return (
+          item.name.toLowerCase().includes(needle) ||
+          (item.username?.toLowerCase().includes(needle) ?? false) ||
+          (item.subtitle?.toLowerCase().includes(needle) ?? false)
+        );
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  }, [items, filter, query]);
+
+  // Show the first visible item when nothing is selected yet.
+  const shownId = selectedId ?? visibleItems[0]?.id ?? null;
 
   const lock = useCallback(async () => {
     try {
@@ -153,39 +156,46 @@ export function VaultShell({ settings, onLocked }: Props) {
     }
   }, [onLocked]);
 
+  const showVault = useCallback((next?: View) => {
+    setScreen({ kind: "vault" });
+    if (next) setView(next);
+  }, []);
+
   useEffect(() => {
     const unlisten = onMenu((action) => {
+      if (action in MENU_FILTERS) {
+        setFilter(MENU_FILTERS[action]);
+        showVault({ mode: "detail" });
+        return;
+      }
       switch (action) {
         case "new-login":
-          setView({ mode: "editor", id: null, item: null, initialType: "login" });
+          showVault({ mode: "editor", id: null, item: null, initialType: "login" });
           break;
         case "new-note":
-          setView({ mode: "editor", id: null, item: null, initialType: "note" });
+          showVault({ mode: "editor", id: null, item: null, initialType: "note" });
           break;
         case "new-ssh-key":
-          setView({ mode: "key", id: null, item: null });
+          showVault({ mode: "key", id: null, item: null });
           break;
         case "new-ssh-host":
-          setView({ mode: "host", id: null, item: null });
+          showVault({ mode: "host", id: null, item: null });
           break;
         case "settings":
-          setView({ mode: "settings" });
+          setScreen({ kind: "settings", section: "security" });
           break;
         case "import-export":
-          setView({ mode: "impex" });
+          setScreen({ kind: "settings", section: "transfer" });
           break;
         case "lock-vault":
           void lock();
           break;
-        case "filter-all":
-        case "filter-login":
-        case "filter-note":
-        case "filter-ssh":
-          setActiveTab("vault");
-          setFilter(action.replace("filter-", "") as Filter);
-          break;
         case "toggle-terminal":
-          setActiveTab((current) => (current === "terminal" ? "vault" : "terminal"));
+          setScreen((current) =>
+            current.kind === "session" || sessions.sessions.length === 0
+              ? { kind: "vault" }
+              : { kind: "session" },
+          );
           break;
         default:
           break;
@@ -194,16 +204,16 @@ export function VaultShell({ settings, onLocked }: Props) {
     return () => {
       unlisten.then((off) => off());
     };
-  }, [lock]);
+  }, [lock, showVault, sessions.sessions.length]);
 
   const afterSave = useCallback(
     async (savedId: string) => {
       await loadItems();
       setRequestedId(savedId);
       setView({ mode: "detail" });
-      void api.syncNow?.()?.catch?.(() => {});
+      requestSync();
     },
-    [loadItems],
+    [loadItems, requestSync],
   );
 
   async function saveItem(id: string | null, payload: ItemPayload) {
@@ -214,74 +224,83 @@ export function VaultShell({ settings, onLocked }: Props) {
     const host = items.find((item) => item.id === hostId);
     if (!host) return;
     setError(null);
-    setActiveTab("terminal");
+    setScreen({ kind: "session" });
     try {
       await sessions.connect(host);
+    } catch (err) {
+      setError(toMessage(err));
+      setScreen({ kind: "vault" });
+    }
+  }
+
+  async function reconnect(sessionId: string) {
+    setError(null);
+    setScreen({ kind: "session" });
+    try {
+      await sessions.reconnect(sessionId);
     } catch (err) {
       setError(toMessage(err));
     }
   }
 
+  function dismissSession(sessionId: string) {
+    const wasActive = sessions.activeId === sessionId;
+    sessions.close(sessionId);
+    if (wasActive && screen.kind === "session") setScreen({ kind: "vault" });
+  }
+
   function editPayload(payload: ItemPayload) {
     setError(null);
     if (payload.type === "ssh_key") {
-      setView({ mode: "key", id: selectedId, item: payload });
+      setView({ mode: "key", id: shownId, item: payload });
     } else if (payload.type === "ssh_host") {
-      setView({ mode: "host", id: selectedId, item: payload });
+      setView({ mode: "host", id: shownId, item: payload });
     } else {
-      setView({ mode: "editor", id: selectedId, item: payload, initialType: "login" });
+      setView({ mode: "editor", id: shownId, item: payload, initialType: "login" });
     }
   }
 
+  function selectItem(id: string) {
+    setRequestedId(id);
+    showVault({ mode: "detail" });
+  }
+
+  async function saveSettings(next: Settings) {
+    await api.settingsSet(next);
+    setLocalSettings(next);
+    onSettingsChanged?.(next);
+  }
+
   function renderVaultContent() {
-    if (view.mode === "settings") {
-      return (
-        <SettingsPanel
-          settings={effectiveSettings}
-          onSave={(next) => api.settingsSet(next)}
-          onClose={() => setView({ mode: "detail" })}
-        />
-      );
-    }
-    if (view.mode === "account") {
-      return <AccountPanel onClose={() => setView({ mode: "detail" })} />;
-    }
-    if (view.mode === "impex") {
-      return (
-        <ImpexPanel
-          onImported={() => {
-            void loadItems();
-            void api.syncNow?.()?.catch?.(() => {});
-          }}
-          onClose={() => setView({ mode: "detail" })}
-        />
-      );
-    }
     if (view.mode === "chooser") {
       return (
         <div className="chooser">
-          <h2 className="detail-title">New item</h2>
+          <h1 className="page-title">New item</h1>
           <p className="muted">What do you want to save?</p>
           <div className="chooser-grid">
             <button
               type="button"
               className="chooser-option"
-              onClick={() =>
-                setView({ mode: "editor", id: null, item: null, initialType: "login" })
-              }
+              onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "login" })}
             >
               Login
-              <span>Username and password</span>
+              <span>Username and password for a website or app</span>
             </button>
             <button
               type="button"
               className="chooser-option"
-              onClick={() =>
-                setView({ mode: "editor", id: null, item: null, initialType: "note" })
-              }
+              onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "note" })}
             >
               Secure note
-              <span>Free-form text</span>
+              <span>Free-form text, like recovery codes</span>
+            </button>
+            <button
+              type="button"
+              className="chooser-option"
+              onClick={() => setView({ mode: "host", id: null, item: null })}
+            >
+              Server
+              <span>A machine you connect to over SSH</span>
             </button>
             <button
               type="button"
@@ -289,15 +308,7 @@ export function VaultShell({ settings, onLocked }: Props) {
               onClick={() => setView({ mode: "key", id: null, item: null })}
             >
               SSH key
-              <span>Generate or import</span>
-            </button>
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() => setView({ mode: "host", id: null, item: null })}
-            >
-              SSH host
-              <span>Server to connect to</span>
+              <span>Generate a new key or import one</span>
             </button>
           </div>
         </div>
@@ -336,151 +347,170 @@ export function VaultShell({ settings, onLocked }: Props) {
         />
       );
     }
-    if (!selectedId) {
+    if (items.length === 0) {
       return (
         <div className="empty">
-          <p className="empty-title">Nothing saved yet</p>
-          <p className="muted">Add a login, a note, or an SSH host to get started.</p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setView({ mode: "chooser" })}
-          >
+          <h1 className="empty-title">Nothing saved yet</h1>
+          <p className="muted">Add a login, a secure note, a server or an SSH key to get started.</p>
+          <button type="button" className="btn btn-primary" onClick={() => setView({ mode: "chooser" })}>
             Add your first item
           </button>
         </div>
       );
     }
+    if (!shownId) {
+      return (
+        <div className="empty">
+          <p className="muted">Choose an item from the list to see it here.</p>
+        </div>
+      );
+    }
     return (
       <ItemDetail
-        key={selectedId}
-        id={selectedId}
+        key={shownId}
+        id={shownId}
         copyClearSecs={effectiveSettings.clipboard_clear_secs}
         items={items}
         onEdit={editPayload}
         onConnect={(id) => void connectToHost(id)}
+        onSelect={selectItem}
         onDeleted={() => {
           setRequestedId(null);
           setView({ mode: "detail" });
           void loadItems();
-          void api.syncNow?.()?.catch?.(() => {});
+          requestSync();
         }}
       />
     );
   }
 
+  const showingSession = screen.kind === "session" && activeSession !== undefined;
+  const promptSession = sessions.hostKeyPrompt
+    ? sessions.sessions.find((session) => session.id === sessions.hostKeyPrompt?.prompt.session_id)
+    : undefined;
+  const showingSettings = screen.kind === "settings";
+
   return (
-    <div className="workbench">
-      <Rail
+    <div
+      className={`workbench${showingSession || showingSettings ? " is-wide" : ""}`}
+      data-screen={showingSession ? "session" : screen.kind === "settings" ? "settings" : "vault"}
+    >
+      <Sidebar
+        email={sync.status?.email ?? null}
         counts={counts}
-        filter={filter}
-        onFilter={setFilter}
-        onNewItem={() => setView({ mode: "chooser" })}
-        onAccount={() => setView({ mode: "account" })}
-        onImpex={() => setView({ mode: "impex" })}
-        onSettings={() => setView({ mode: "settings" })}
-        onLock={lock}
-      />
-      <ItemList
-        items={visibleItems}
-        selectedId={selectedId}
-        query={query}
-        onQuery={setQuery}
-        onSelect={(id) => {
-          setRequestedId(id);
-          setView({ mode: "detail" });
-          setActiveTab("vault");
+        filter={screen.kind === "vault" ? filter : null}
+        onFilter={(next) => {
+          setFilter(next);
+          showVault({ mode: "detail" });
         }}
-        filter={filter}
-        sshSubFilter={sshSubFilter}
-        onSshSubFilter={setSshSubFilter}
-        sshCounts={sshCounts}
+        sessions={sessions.sessions}
+        activeSessionId={showingSession ? sessions.activeId : null}
+        onOpenSession={(id) => {
+          sessions.setActiveId(id);
+          setScreen({ kind: "session" });
+        }}
+        onReconnect={(id) => void reconnect(id)}
+        onDismissSession={dismissSession}
+        sync={sync}
+        autoLockSecs={effectiveSettings.auto_lock_secs}
+        settingsActive={showingSettings}
+        onSettings={() => setScreen({ kind: "settings", section: "security" })}
+        onLock={() => void lock()}
       />
+
+      {!showingSession && !showingSettings && (
+        <ItemList
+          items={visibleItems}
+          selectedId={shownId}
+          query={query}
+          onQuery={setQuery}
+          onSelect={selectItem}
+          onNewItem={() => showVault({ mode: "chooser" })}
+          totalCount={filter === "all" ? items.length : counts[filter]}
+        />
+      )}
+
       <main className="content">
-        <div className="tabstrip" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "vault"}
-            className="tab"
-            onClick={() => setActiveTab("vault")}
-          >
-            Vault
-          </button>
-          {sessions.sessions.map((session) => (
-            <span
-              key={session.id}
-              className={`tab-group${
-                activeTab === "terminal" && sessions.activeId === session.id ? " is-active" : ""
-              }`}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "terminal" && sessions.activeId === session.id}
-                className="tab-label"
-                onClick={() => {
-                  sessions.setActiveId(session.id);
-                  setActiveTab("terminal");
-                }}
-              >
-                {session.title}
-                {session.status === "closed" ? " · closed" : ""}
-              </button>
-              <button
-                type="button"
-                className="tab-close"
-                aria-label={`Close ${session.title}`}
-                onClick={() => {
-                  sessions.close(session.id);
-                  if (sessions.activeId === session.id) setActiveTab("vault");
-                }}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {sessions.sessions.some((session) => session.status === "closed") && (
-            <button type="button" className="tab-close-all" onClick={sessions.closeClosed}>
-              Close closed
+        {error && (
+          <div className="banner" role="alert">
+            <p>{error}</p>
+            <button type="button" className="btn-link" onClick={() => setError(null)}>
+              Dismiss
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
-        {error && <p className="banner">{error}</p>}
+        {showingSettings && (
+          <SettingsView
+            section={screen.section}
+            onSection={(section) => setScreen({ kind: "settings", section })}
+            settings={effectiveSettings}
+            onSaveSettings={saveSettings}
+            onImported={() => {
+              void loadItems();
+              requestSync();
+            }}
+            onAccountChanged={() => void sync.refreshStatus()}
+            onClose={() => setScreen({ kind: "vault" })}
+          />
+        )}
 
-        <div className="content-body" hidden={activeTab !== "vault"}>
+        <div className="content-body" hidden={showingSession || showingSettings}>
           {renderVaultContent()}
         </div>
 
-        {sessions.sessions.map((session) => (
-          <div
-            key={session.id}
-            className="terminal-panel"
-            hidden={!(activeTab === "terminal" && sessions.activeId === session.id)}
-          >
-            <TerminalView
-              sessionId={session.id}
-              onData={sessions.write}
-              onResize={sessions.resize}
-              onReady={sessions.markOpen}
-              registerWriter={sessions.registerWriter}
-              unregisterWriter={sessions.unregisterWriter}
-            />
-            {session.status === "closed" && (
-              <p className="terminal-status">
-                Session closed{session.reason ? ` · ${session.reason}` : ""}
-              </p>
-            )}
-          </div>
-        ))}
+        {showingSession && activeSession && (
+          <SessionHeader
+            session={activeSession}
+            host={activeHost}
+            onShowHost={() => selectItem(activeSession.hostId)}
+            onDisconnect={() => sessions.disconnect(activeSession.id)}
+            onReconnect={() => void reconnect(activeSession.id)}
+          />
+        )}
+
+        <div className="terminal-stack" hidden={!showingSession}>
+          {sessions.sessions.map((session) => (
+            <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
+              <TerminalView
+                sessionId={session.id}
+                onData={sessions.write}
+                onResize={sessions.resize}
+                registerWriter={sessions.registerWriter}
+                unregisterWriter={sessions.unregisterWriter}
+              />
+            </div>
+          ))}
+        </div>
+
+        {showingSession && activeSession && (
+          <SessionStatusBar session={activeSession} host={activeHost} items={items} />
+        )}
       </main>
 
       {sessions.hostKeyPrompt && (
         <HostKeyDialog
+          key={sessions.hostKeyPrompt.prompt.session_id}
           state={sessions.hostKeyPrompt}
-          onRespond={(accept, remember) => void sessions.respondHostKey(accept, remember)}
+          hostId={promptSession?.hostId}
+          hostName={promptSession?.title}
+          onRespond={(accept, remember) => {
+            void sessions.respondHostKey(accept, remember).then(() => {
+              if (accept && remember) {
+                void loadItems();
+                requestSync();
+              }
+            });
+          }}
           onDismiss={sessions.clearHostKeyPrompt}
+          onShowHost={
+            promptSession
+              ? () => {
+                  sessions.clearHostKeyPrompt();
+                  selectItem(promptSession.hostId);
+                }
+              : undefined
+          }
         />
       )}
     </div>

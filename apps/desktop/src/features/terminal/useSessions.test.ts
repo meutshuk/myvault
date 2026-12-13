@@ -15,6 +15,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
     api: fakeApi,
     onSshOutput: capture("output"),
     onSshClosed: capture("closed"),
+    onSshConnected: capture("connected"),
     onSshHostKeyUnknown: capture("unknown"),
     onSshHostKeyMismatch: capture("mismatch"),
     onVaultLocked: vi.fn().mockResolvedValue(() => {}),
@@ -49,9 +50,72 @@ describe("useSessions", () => {
     });
 
     expect(result.current.sessions).toEqual([
-      { id: "session-1", title: "prod-web", status: "connecting" },
+      expect.objectContaining({
+        id: "session-1",
+        hostId: "host-1",
+        title: "prod-web",
+        status: "connecting",
+      }),
     ]);
+    expect(result.current.sessions[0].startedAt).toEqual(expect.any(Number));
     expect(result.current.activeId).toBe("session-1");
+  });
+
+  it("remembers the terminal size reported by a resize", async () => {
+    fakeApi.sshConnect.mockResolvedValue("session-1");
+    const { result } = renderHook(() => useSessions());
+    await act(async () => {
+      await result.current.connect(host);
+    });
+
+    act(() => {
+      result.current.resize("session-1", 120, 32);
+    });
+
+    expect(fakeApi.terminalResize).toHaveBeenCalledWith("session-1", 120, 32);
+    expect(result.current.sessions[0]).toMatchObject({ cols: 120, rows: 32 });
+  });
+
+  it("reconnects a closed session to the same host", async () => {
+    fakeApi.sshConnect.mockResolvedValueOnce("session-1").mockResolvedValueOnce("session-2");
+    const { result } = renderHook(() => useSessions());
+    await act(async () => {
+      await result.current.connect(host);
+    });
+    act(() => {
+      handlers.closed({ session_id: "session-1", reason: "connection reset" } as never);
+    });
+
+    await act(async () => {
+      await result.current.reconnect("session-1");
+    });
+
+    expect(fakeApi.sshConnect).toHaveBeenLastCalledWith("host-1");
+    expect(result.current.sessions).toEqual([
+      expect.objectContaining({ id: "session-2", hostId: "host-1", status: "connecting" }),
+    ]);
+    expect(result.current.activeId).toBe("session-2");
+  });
+
+  it("marks a session open only once Rust reports the shell is ready", async () => {
+    fakeApi.sshConnect.mockResolvedValue("session-1");
+    const { result } = renderHook(() => useSessions());
+    await act(async () => {
+      await result.current.connect(host);
+    });
+    const requestedAt = result.current.sessions[0].startedAt;
+    expect(result.current.sessions[0].status).toBe("connecting");
+
+    vi.spyOn(Date, "now").mockReturnValue(requestedAt + 5_000);
+    try {
+      act(() => {
+        handlers.connected({ session_id: "session-1" } as never);
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+
+    expect(result.current.sessions[0]).toMatchObject({ status: "open", startedAt: requestedAt + 5_000 });
   });
 
   it("records the close reason and clears closed tabs on demand", async () => {

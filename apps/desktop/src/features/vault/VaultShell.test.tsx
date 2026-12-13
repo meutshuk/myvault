@@ -1,8 +1,9 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let menuHandler: ((action: string) => void) | null = null;
 let syncHandler: (() => void) | null = null;
+let syncFailedHandler: ((message: string) => void) | null = null;
 
 vi.mock("../../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/ipc")>();
@@ -18,8 +19,13 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
       syncHandler = handler;
       return Promise.resolve(() => {});
     },
+    onSyncFailed: (handler: (message: string) => void) => {
+      syncFailedHandler = handler;
+      return Promise.resolve(() => {});
+    },
     onSshOutput: vi.fn().mockResolvedValue(() => {}),
     onSshClosed: vi.fn().mockResolvedValue(() => {}),
+    onSshConnected: vi.fn().mockResolvedValue(() => {}),
     onSshHostKeyUnknown: vi.fn().mockResolvedValue(() => {}),
     onSshHostKeyMismatch: vi.fn().mockResolvedValue(() => {}),
   };
@@ -34,6 +40,7 @@ beforeEach(() => {
   resetFakeApi();
   menuHandler = null;
   syncHandler = null;
+  syncFailedHandler = null;
   fakeApi.itemList.mockResolvedValue([]);
 });
 
@@ -45,19 +52,18 @@ async function renderShell() {
 }
 
 describe("VaultShell menu actions", () => {
-  it("opens the SSH host form from the File menu", async () => {
+  it("opens the server form from the File menu", async () => {
     await renderShell();
     act(() => menuHandler?.("new-ssh-host"));
-    expect(await screen.findByText(/new ssh host/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /new server/i })).toBeInTheDocument();
   });
 
   it("switches the filter from the View menu", async () => {
     await renderShell();
-    act(() => menuHandler?.("filter-ssh"));
-    expect(screen.getByRole("button", { name: /^ssh/i })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    act(() => menuHandler?.("filter-host"));
+    expect(screen.getByRole("button", { name: /^servers/i })).toHaveAttribute("aria-pressed", "true");
+    act(() => menuHandler?.("filter-key"));
+    expect(screen.getByRole("button", { name: /^ssh keys/i })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("locks the vault from the MyVault menu", async () => {
@@ -72,10 +78,14 @@ describe("VaultShell menu actions", () => {
     expect(onLocked).toHaveBeenCalled();
   });
 
-  it("opens the import/export view from the File menu", async () => {
+  it("opens import and export in settings from the File menu", async () => {
     await renderShell();
     act(() => menuHandler?.("import-export"));
-    expect(await screen.findByRole("heading", { name: /import & export/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /import and export/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /import and export/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("reloads items when a background sync completes", async () => {
@@ -85,5 +95,80 @@ describe("VaultShell menu actions", () => {
     act(() => syncHandler?.());
 
     await vi.waitFor(() => expect(fakeApi.itemList).toHaveBeenCalled());
+  });
+});
+
+describe("VaultShell layout", () => {
+  const items = [
+    {
+      id: "h1",
+      item_type: "ssh_host",
+      name: "prod-web-01",
+      username: "deploy",
+      subtitle: "deploy@10.0.0.4:22",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+    {
+      id: "l1",
+      item_type: "login",
+      name: "GitHub",
+      username: "me",
+      subtitle: null,
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  ];
+
+  it("counts items per section and filters the list", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue({
+      type: "login",
+      name: "GitHub",
+      username: "me",
+      password: "x",
+      urls: [],
+      notes: "",
+    });
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const servers = await screen.findByRole("button", { name: /^servers, 1$/i });
+    expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(servers);
+    expect(servers).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("deploy@10.0.0.4:22")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^github/i })).not.toBeInTheDocument();
+  });
+
+  it("opens settings in place of the list and goes back", async () => {
+    await renderShell();
+    fireEvent.click(screen.getByRole("button", { name: /^settings$/i }));
+
+    expect(await screen.findByRole("heading", { name: /^security$/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/search the vault/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /back to vault/i }));
+    expect(screen.getByLabelText(/search the vault/i)).toBeInTheDocument();
+  });
+
+  it("shows that sync is off when no account is connected", async () => {
+    await renderShell();
+    expect(await screen.findByText(/sync is off/i)).toBeInTheDocument();
+    expect(fakeApi.syncNow).not.toHaveBeenCalled();
+  });
+
+  it("syncs on start and reports a failed background sync", async () => {
+    fakeApi.syncStatus.mockResolvedValue({
+      configured: true,
+      server_url: "https://vault.example.com",
+      email: "user@example.com",
+      device_id: "d1",
+      pending_changes: 2,
+    });
+    await renderShell();
+    await vi.waitFor(() => expect(fakeApi.syncNow).toHaveBeenCalled());
+    expect(await screen.findByText("user@example.com")).toBeInTheDocument();
+
+    act(() => syncFailedHandler?.("connection refused"));
+    expect(await screen.findByText(/can’t sync right now/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 changes waiting to sync/i)).toBeInTheDocument();
   });
 });

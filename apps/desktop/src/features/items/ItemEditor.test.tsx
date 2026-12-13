@@ -20,10 +20,10 @@ describe("ItemEditor", () => {
     fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "GitHub" } });
     fireEvent.change(screen.getByLabelText(/^username$/i), { target: { value: "octocat" } });
     fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: "s3cret" } });
-    fireEvent.change(screen.getByLabelText(/^urls$/i), {
+    fireEvent.change(screen.getByLabelText(/^websites$/i), {
       target: { value: "github.com\ngist.github.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save login/i }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -41,12 +41,12 @@ describe("ItemEditor", () => {
 
   it("saves a note with its content", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
+    render(<ItemEditor id={null} item={null} initialType="note" onSave={onSave} onCancel={() => {}} />);
 
-    fireEvent.change(screen.getByLabelText(/^kind$/i), { target: { value: "note" } });
+    expect(screen.getByRole("heading", { name: /new secure note/i })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "Recovery" } });
-    fireEvent.change(screen.getByLabelText(/^content$/i), { target: { value: "abc-123" } });
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
+    fireEvent.change(screen.getByLabelText(/^note$/i), { target: { value: "abc-123" } });
+    fireEvent.click(screen.getByRole("button", { name: /save secure note/i }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -60,12 +60,12 @@ describe("ItemEditor", () => {
     const onSave = vi.fn();
     render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save login/i }));
     expect(await screen.findByText(/give this item a name/i)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("keeps the id when editing and hides the kind selector", async () => {
+  it("keeps the id when editing", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(
       <ItemEditor
@@ -83,12 +83,20 @@ describe("ItemEditor", () => {
       />,
     );
 
-    expect(screen.queryByLabelText(/^kind$/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /save item/i }));
+    expect(screen.getByRole("heading", { name: /edit login/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
     await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith("item-7", expect.anything()));
   });
 
-  it("fills the password from the generator", async () => {
+  it("masks the password until shown", () => {
+    render(<ItemEditor id={null} item={null} onSave={vi.fn()} onCancel={() => {}} />);
+    const input = screen.getByLabelText(/^password$/i);
+    expect(input).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: /show/i }));
+    expect(input).toHaveAttribute("type", "text");
+  });
+
+  it("fills the password from the generator and regenerates when options change", async () => {
     fakeApi.generatePassword.mockResolvedValue("generated-password");
     render(<ItemEditor id={null} item={null} onSave={vi.fn()} onCancel={() => {}} />);
 
@@ -96,5 +104,27 @@ describe("ItemEditor", () => {
     await vi.waitFor(() =>
       expect(screen.getByLabelText(/^password$/i)).toHaveValue("generated-password"),
     );
+    expect(fakeApi.generatePassword).toHaveBeenLastCalledWith(
+      expect.objectContaining({ length: 20, symbols: true }),
+    );
+
+    fireEvent.change(screen.getByLabelText(/^length$/i), { target: { value: "32" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /symbols/i }));
+    await vi.waitFor(() =>
+      expect(fakeApi.generatePassword).toHaveBeenLastCalledWith(
+        expect.objectContaining({ length: 32, symbols: false }),
+      ),
+    );
+  });
+
+  it("keeps at least one character set switched on", async () => {
+    fakeApi.generatePassword.mockResolvedValue("x");
+    render(<ItemEditor id={null} item={null} onSave={vi.fn()} onCancel={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /generate/i }));
+
+    for (const name of [/a–z/, /0–9/, /symbols/i]) {
+      fireEvent.click(await screen.findByRole("checkbox", { name }));
+    }
+    expect(screen.getByRole("checkbox", { name: /A–Z/ })).toBeDisabled();
   });
 });

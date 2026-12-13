@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { Icon } from "./components/Icon";
+import "./features/lock/auth.css";
 import { LockScreen } from "./features/lock/LockScreen";
 import { WelcomeScreen } from "./features/onboarding/WelcomeScreen";
 import { VaultShell } from "./features/vault/VaultShell";
@@ -16,6 +18,12 @@ export default function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lockReason, setLockReason] = useState<"idle" | "manual" | null>(null);
+  const unlockedRef = useRef(false);
+
+  useEffect(() => {
+    unlockedRef.current = status?.unlocked ?? false;
+  }, [status?.unlocked]);
 
   useEffect(() => {
     api
@@ -25,7 +33,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // The Rust core reports locks it starts itself, which means the idle timer.
     const unlisten = onVaultLocked(() => {
+      if (unlockedRef.current) setLockReason("idle");
       setStatus((current) => (current ? { ...current, unlocked: false } : current));
     });
     return () => {
@@ -60,18 +70,26 @@ export default function App() {
 
   if (error) {
     return (
-      <div className="lock-screen">
-        <div className="lock-panel">
-          <h1 className="wordmark">MyVault</h1>
-          <p className="error-text">{error}</p>
-        </div>
+      <div className="auth-screen">
+        <main className="auth-panel">
+          <div className="auth-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <Icon name="lock" strokeWidth={2} />
+            </span>
+            <span className="brand-name">MyVault</span>
+          </div>
+          <h1 className="auth-title">The vault couldn’t be opened</h1>
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        </main>
       </div>
     );
   }
 
   if (!status) {
     return (
-      <div className="lock-screen">
+      <div className="auth-screen">
         <p className="muted">Opening vault…</p>
       </div>
     );
@@ -84,14 +102,25 @@ export default function App() {
       );
     }
     return (
-      <LockScreen onUnlocked={() => setStatus({ exists: true, unlocked: true })} />
+      <LockScreen
+        lockReason={lockReason}
+        autoLockSecs={settings?.auto_lock_secs}
+        onUnlocked={() => {
+          setLockReason(null);
+          setStatus({ exists: true, unlocked: true });
+        }}
+      />
     );
   }
 
   return (
     <VaultShell
       settings={settings}
-      onLocked={() => setStatus({ exists: true, unlocked: false })}
+      onLocked={() => {
+        setLockReason("manual");
+        setStatus({ exists: true, unlocked: false });
+      }}
+      onSettingsChanged={setSettings}
     />
   );
 }
