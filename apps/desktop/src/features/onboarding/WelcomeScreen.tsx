@@ -46,7 +46,7 @@ function StepProgress({ current }: { current: CreateStep }) {
           aria-current={position === index ? "step" : undefined}
         >
           <span className="step-marker" aria-hidden="true">
-            {position < index ? <Icon name="check" size={12} strokeWidth={2.4} /> : position + 1}
+            {position < index ? <Icon name="check" size={12} /> : position + 1}
           </span>
           {step.label}
         </li>
@@ -271,7 +271,7 @@ export function WelcomeScreen({ onUnlocked }: Props) {
       <main className="auth-panel">
         <div className="auth-brand">
           <span className="brand-mark" aria-hidden="true">
-            <Icon name="lock" strokeWidth={2} />
+            <Icon name="lock" />
           </span>
           <span className="brand-name">MyVault</span>
         </div>
@@ -386,7 +386,7 @@ export function WelcomeScreen({ onUnlocked }: Props) {
             <div>
               <h1 className="auth-title">Set master password</h1>
               <p className="verified">
-                <Icon name="check" size={14} strokeWidth={2.4} />
+                <Icon name="check" size={14} />
                 Email verified: {email.trim()}
               </p>
             </div>

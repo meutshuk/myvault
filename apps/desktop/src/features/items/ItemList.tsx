@@ -70,7 +70,7 @@ export function ItemList({
         </div>
         {onNewItem && (
           <button type="button" className="btn btn-primary btn-icon" aria-label="New item" onClick={onNewItem}>
-            <Icon name="plus" strokeWidth={2.2} />
+            <Icon name="plus" />
           </button>
         )}
       </div>

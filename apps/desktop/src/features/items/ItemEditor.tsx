@@ -187,7 +187,7 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
                   void generate(options);
                 }}
               >
-                <Icon name="dice" size={14} />
+                <Icon name="generate" size={14} />
                 Generate
               </button>
             </div>

@@ -81,7 +81,7 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
       <main className="auth-panel">
         <div className="auth-brand">
           <span className="brand-mark" aria-hidden="true">
-            <Icon name="lock" strokeWidth={2} />
+            <Icon name="lock" />
           </span>
           <span className="brand-name">MyVault</span>
         </div>

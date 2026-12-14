@@ -11,7 +11,7 @@ const FILTERS: { key: Filter; label: string; icon: IconName }[] = [
   { key: "all", label: "All items", icon: "all" },
   { key: "login", label: "Logins", icon: "login" },
   { key: "note", label: "Secure notes", icon: "note" },
-  { key: "ssh_host", label: "Servers", icon: "server" },
+  { key: "ssh_host", label: "Servers", icon: "terminal" },
   { key: "ssh_key", label: "SSH keys", icon: "key" },
 ];
 
@@ -121,7 +121,7 @@ export function Sidebar({
     <nav className="sidebar" aria-label="Vault">
       <div className="sidebar-brand">
         <span className="brand-mark" aria-hidden="true">
-          <Icon name="lock" strokeWidth={2} />
+          <Icon name="lock" />
         </span>
         <span className="brand-text">
           <span className="brand-name">MyVault</span>

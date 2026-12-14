@@ -3,7 +3,7 @@ import { Icon, type IconName } from "./Icon";
 
 const ICONS: Record<Exclude<ItemType, "login">, IconName> = {
   note: "note",
-  ssh_host: "server",
+  ssh_host: "terminal",
   ssh_key: "key",
 };
 
@@ -20,7 +20,7 @@ export function ItemGlyph({ type, name, size = "small" }: Props) {
       {type === "login" ? (
         (name.trim().charAt(0) || "?").toUpperCase()
       ) : (
-        <Icon name={ICONS[type]} size={size === "large" ? 22 : 16} strokeWidth={size === "large" ? 1.6 : 1.8} />
+        <Icon name={ICONS[type]} size={size === "large" ? 22 : 16} />
       )}
     </span>
   );
