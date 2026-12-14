@@ -61,7 +61,7 @@ describe("VaultShell menu actions", () => {
   it("switches the filter from the View menu", async () => {
     await renderShell();
     act(() => menuHandler?.("filter-host"));
-    expect(screen.getByRole("button", { name: /^servers/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^ssh hosts/i })).toHaveAttribute("aria-pressed", "true");
     act(() => menuHandler?.("filter-key"));
     expect(screen.getByRole("button", { name: /^ssh keys/i })).toHaveAttribute("aria-pressed", "true");
   });
@@ -130,12 +130,43 @@ describe("VaultShell layout", () => {
     });
     render(<VaultShell settings={settings} onLocked={vi.fn()} />);
 
-    const servers = await screen.findByRole("button", { name: /^servers, 1$/i });
+    const servers = await screen.findByRole("button", { name: /^ssh hosts, 1$/i });
     expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(servers);
     expect(servers).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("deploy@10.0.0.4:22")).toBeInTheDocument();
+    expect(screen.getByText("SSH hosts (1)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^github/i })).not.toBeInTheDocument();
+  });
+
+  it("lists the most recently updated items first", async () => {
+    fakeApi.itemList.mockResolvedValue([
+      { ...items[1], updated_at: "2026-01-01T00:00:00Z" },
+      { ...items[0], updated_at: "2026-03-01T00:00:00Z" },
+    ]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    await screen.findByText("prod-web-01");
+    const names = screen.getAllByRole("button").map((button) => button.textContent ?? "");
+    const host = names.findIndex((name) => name.startsWith("prod-web-01"));
+    const login = names.findIndex((name) => name.startsWith("GitHub"));
+    expect(host).toBeGreaterThanOrEqual(0);
+    expect(host).toBeLessThan(login);
+  });
+
+  it("searches from the top bar and opens the type picker from New item", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fireEvent.change(screen.getByLabelText(/search the vault/i), { target: { value: "git" } });
+    expect(screen.queryByText("prod-web-01")).not.toBeInTheDocument();
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /new item/i }));
+    expect(await screen.findByRole("heading", { name: /create a vault item/i })).toBeInTheDocument();
   });
 
   it("opens settings in place of the list and goes back", async () => {

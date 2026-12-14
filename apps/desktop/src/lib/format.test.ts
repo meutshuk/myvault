@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatDuration, formatElapsed, formatRelative } from "./format";
+import { formatAgo, formatDate, formatDuration, formatElapsed, formatRelative } from "./format";
 
 const now = new Date("2026-12-12T12:00:00Z");
 
@@ -19,6 +19,21 @@ describe("formatRelative", () => {
 
   it("returns unparseable strings unchanged", () => {
     expect(formatRelative("someday", now)).toBe("someday");
+  });
+});
+
+describe("formatAgo", () => {
+  it("uses short units for list rows", () => {
+    expect(formatAgo(new Date("2026-12-12T11:59:30Z"), now)).toBe("just now");
+    expect(formatAgo(new Date("2026-12-12T11:48:00Z"), now)).toBe("12m ago");
+    expect(formatAgo(new Date("2026-12-12T10:00:00Z"), now)).toBe("2h ago");
+    expect(formatAgo(new Date("2026-12-11T10:00:00Z"), now)).toBe("1d ago");
+    expect(formatAgo(new Date("2026-12-02T12:00:00Z"), now)).toBe("1w ago");
+  });
+
+  it("falls back to a date after a month, with the year only when it differs", () => {
+    expect(formatAgo("2026-10-02T10:00:00Z", now)).toBe("2 Oct");
+    expect(formatAgo("2025-10-02T10:00:00Z", now)).toBe("2 Oct 2025");
   });
 });
 

@@ -1,4 +1,4 @@
-/* Item tile shared by the list and the detail header */
+/* Item tile shared by the list and the detail header, coloured by type */
 
 .glyph {
   display: flex;
@@ -6,120 +6,120 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius);
-  background: var(--tile);
-  color: var(--text-soft);
-  font-weight: 700;
+  background: var(--surface-variant);
+  color: var(--on-surface-variant);
 }
 
 .glyph-small {
-  width: 32px;
-  height: 32px;
-  font-size: var(--text-base);
+  width: 36px;
+  height: 36px;
 }
 
 .glyph-large {
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-lg);
-  font-size: 1.25rem;
 }
 
-/* Item list */
+.glyph-ssh_key {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.glyph-ssh_host {
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+
+.glyph-note {
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+}
+
+/* Item list: white cards on the page surface */
 
 .list {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--line);
+  padding: var(--space-4) var(--space-4) 0;
+  border-right: 1px solid var(--outline-variant);
+  background: var(--surface);
 }
 
 .list-head {
   display: flex;
-  gap: var(--space-2);
-  padding: 14px 12px 10px;
-}
-
-.search {
-  display: flex;
-  flex: 1;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  min-width: 0;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  color: var(--muted);
+  padding: 0 4px 4px;
 }
 
-.search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-quiet);
-}
-
-.search svg {
-  flex: none;
-}
-
-.search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-}
-
-.search input::placeholder {
-  color: #8a939d;
-}
-
-.search input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.list-caption {
-  padding: 2px 22px 8px;
+.list-heading {
   font-size: var(--text-xs);
-  color: var(--muted);
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+  color: var(--on-surface-variant);
+}
+
+.list-sort {
+  font-size: var(--text-xs);
+  line-height: 18px;
+  color: var(--on-surface-variant);
 }
 
 .list-rows {
-  display: grid;
-  align-content: start;
-  gap: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   min-height: 0;
-  padding: 0 8px 12px;
+  margin: 0 calc(var(--space-4) * -1);
+  padding: 0 var(--space-4) var(--space-4);
   overflow-y: auto;
 }
 
 .row {
   display: flex;
-  align-items: center;
+  flex: none;
+  align-items: flex-start;
   gap: var(--space-3);
   width: 100%;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
+  padding: 14px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
   text-align: left;
+  transition:
+    background-color var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state);
 }
 
 .row:hover {
-  background: var(--panel);
+  background: var(--surface-container-low);
 }
 
 .row[aria-current="true"] {
-  background: var(--raised);
+  border-color: var(--primary);
+  background: var(--surface-container-lowest);
 }
 
 .row-text {
-  display: grid;
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+}
+
+.row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .row-name,
@@ -130,19 +130,29 @@
 }
 
 .row-name {
+  font-size: var(--text-md);
   font-weight: 600;
+  line-height: 22px;
+}
+
+.row-time {
+  flex: none;
+  font-size: var(--text-xs);
+  line-height: 18px;
+  color: var(--on-surface-variant);
 }
 
 .row-sub {
-  font-size: 0.78rem;
-  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  color: var(--on-surface-variant);
 }
 
 .list-empty {
   display: grid;
   justify-items: center;
   gap: var(--space-2);
-  padding: 28px 14px;
+  padding: var(--space-5) var(--space-3);
   text-align: center;
 }
 
@@ -153,7 +163,6 @@
 
 .list-empty .btn {
   margin-top: 4px;
-  height: 32px;
 }
 
 /* Item detail */

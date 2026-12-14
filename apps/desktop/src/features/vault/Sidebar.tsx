@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { Icon, type IconName } from "../../components/Icon";
 import { formatDuration, formatElapsed, formatRelative } from "../../lib/format";
 import { shortcutLabel } from "../../lib/platform";
@@ -7,16 +9,21 @@ import type { TerminalSession } from "../terminal/useSessions";
 
 export type Filter = "all" | "login" | "note" | "ssh_host" | "ssh_key";
 
-const FILTERS: { key: Filter; label: string; icon: IconName }[] = [
-  { key: "all", label: "All items", icon: "all" },
+type Section =
+  | { key: Exclude<Filter, "all">; label: string; icon: IconName }
+  | { key: "favorites" | "card"; label: string; icon: IconName; soon: true };
+
+/** In the order of the design; favourites and cards are not in the vault yet. */
+const SECTIONS: Section[] = [
+  { key: "favorites", label: "Favorites", icon: "star", soon: true },
   { key: "login", label: "Logins", icon: "login" },
-  { key: "note", label: "Secure notes", icon: "note" },
-  { key: "ssh_host", label: "Servers", icon: "terminal" },
+  { key: "card", label: "Credit cards", icon: "card", soon: true },
   { key: "ssh_key", label: "SSH keys", icon: "key" },
+  { key: "ssh_host", label: "SSH hosts", icon: "terminal" },
+  { key: "note", label: "Secure notes", icon: "note" },
 ];
 
 type Props = {
-  email: string | null;
   counts: Record<Filter, number>;
   /** The highlighted filter, or null while a session or settings is in front. */
   filter: Filter | null;
@@ -52,12 +59,12 @@ function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: numb
 
   if (!status.configured) {
     return (
-      <button type="button" className="sync-card" onClick={onSettings}>
-        <Icon name="sync" className="sync-icon is-off" />
-        <span className="sync-text">
-          <span className="sync-title">Sync is off</span>
-          <span className="sync-sub">Items stay on this device</span>
+      <button type="button" className="sync-card is-off" onClick={onSettings}>
+        <span className="sync-title">
+          <Icon name="cloudOff" size={16} />
+          Sync is off
         </span>
+        <span className="sync-sub">Items stay on this device</span>
       </button>
     );
   }
@@ -65,18 +72,18 @@ function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: numb
   if (error) {
     return (
       <div className="sync-card is-error" role="status">
-        <Icon name="alert" className="sync-icon is-error" />
-        <span className="sync-text">
-          <span className="sync-title">Can’t sync right now</span>
-          <span className="sync-sub">
-            {status.pending_changes > 0
-              ? `${pendingLabel(status.pending_changes)}. They’re safe on this device.`
-              : "Changes are kept on this device until it reconnects."}
-          </span>
-          <button type="button" className="btn-link sync-retry" onClick={sync.syncNow} disabled={syncing}>
-            {syncing ? "Retrying…" : "Try again"}
-          </button>
+        <span className="sync-title">
+          <Icon name="syncProblem" size={16} />
+          Can’t sync right now
         </span>
+        <span className="sync-sub">
+          {status.pending_changes > 0
+            ? `${pendingLabel(status.pending_changes)}. They’re safe on this device.`
+            : "Changes are kept on this device until it reconnects."}
+        </span>
+        <button type="button" className="btn-link sync-retry" onClick={sync.syncNow} disabled={syncing}>
+          {syncing ? "Retrying…" : "Try again"}
+        </button>
       </div>
     );
   }
@@ -88,19 +95,81 @@ function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: numb
       : "Sync is on";
   return (
     <div className="sync-card" role="status">
-      <Icon name="sync" className="sync-icon" />
-      <span className="sync-text">
-        <span className="sync-title">{title}</span>
-        <span className="sync-sub">
-          {status.pending_changes > 0 ? pendingLabel(status.pending_changes) : serverHost(status.server_url)}
-        </span>
+      <span className="sync-title">
+        <Icon name={syncing ? "sync" : "shieldCheck"} size={16} />
+        {title}
+      </span>
+      <span className="sync-sub mono">
+        {status.pending_changes > 0 ? pendingLabel(status.pending_changes) : serverHost(status.server_url)}
       </span>
     </div>
   );
 }
 
+type SessionListProps = Pick<
+  Props,
+  "sessions" | "activeSessionId" | "onOpenSession" | "onReconnect" | "onDismissSession"
+> & { now: number };
+
+function SessionList({ sessions, activeSessionId, now, onOpenSession, onReconnect, onDismissSession }: SessionListProps) {
+  return (
+    <div className="nav-section">
+      <p className="nav-section-head nav-section-title" id="sidebar-sessions">
+        <Icon name="terminal" />
+        Open sessions
+      </p>
+      <div role="group" aria-labelledby="sidebar-sessions" className="nav-children">
+        {sessions.map((session) =>
+          session.status === "closed" ? (
+            <div key={session.id} className="session-row is-closed">
+              <button
+                type="button"
+                className="session-open"
+                aria-current={session.id === activeSessionId ? "page" : undefined}
+                onClick={() => onOpenSession(session.id)}
+              >
+                <span className="session-dot is-closed" aria-hidden="true" />
+                <span className="session-text">
+                  <span className="session-name">{session.title}</span>
+                  <span className="session-meta">{session.reason ? `Closed: ${session.reason}` : "Closed"}</span>
+                </span>
+              </button>
+              <span className="session-actions">
+                <button type="button" className="btn-link" onClick={() => onReconnect(session.id)}>
+                  Reconnect
+                </button>
+                <button
+                  type="button"
+                  className="btn-link session-dismiss"
+                  onClick={() => onDismissSession(session.id)}
+                  aria-label={`Dismiss ${session.title}`}
+                >
+                  Dismiss
+                </button>
+              </span>
+            </div>
+          ) : (
+            <button
+              key={session.id}
+              type="button"
+              className="session-row session-open"
+              aria-current={session.id === activeSessionId ? "page" : undefined}
+              onClick={() => onOpenSession(session.id)}
+            >
+              <span className={`session-dot is-${session.status}`} aria-hidden="true" />
+              <span className="session-name">{session.title}</span>
+              <span className="session-meta">
+                {session.status === "connecting" ? "Connecting" : formatElapsed(session.startedAt, now)}
+              </span>
+            </button>
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function Sidebar({
-  email,
   counts,
   filter,
   onFilter,
@@ -116,119 +185,122 @@ export function Sidebar({
   onLock,
 }: Props) {
   const now = useNow(15_000);
+  const [sectionsOpen, setSectionsOpen] = useState(true);
 
   return (
     <nav className="sidebar" aria-label="Vault">
-      <div className="sidebar-brand">
-        <span className="brand-mark" aria-hidden="true">
-          <Icon name="lock" />
-        </span>
-        <span className="brand-text">
-          <span className="brand-name">MyVault</span>
-          {email && <span className="brand-account">{email}</span>}
-        </span>
-      </div>
-
-      <div className="sidebar-group">
-        <p className="sidebar-label" id="sidebar-vault">
-          Vault
-        </p>
-        <div role="group" aria-labelledby="sidebar-vault" className="sidebar-list">
-          {FILTERS.map((entry) => (
+      <div className="sidebar-main">
+        <div className="nav-tree">
+          <div className={`nav-root${filter === "all" ? " is-selected" : ""}`}>
             <button
-              key={entry.key}
               type="button"
-              className="sidebar-item"
-              aria-pressed={filter === entry.key}
-              aria-label={`${entry.label}, ${counts[entry.key]}`}
-              onClick={() => onFilter(entry.key)}
+              className="nav-toggle"
+              aria-expanded={sectionsOpen}
+              aria-label={sectionsOpen ? "Hide sections" : "Show sections"}
+              onClick={() => setSectionsOpen((open) => !open)}
             >
-              <Icon name={entry.icon} />
-              <span className="sidebar-item-label">{entry.label}</span>
-              <span className="sidebar-count">{counts[entry.key]}</span>
+              <Icon name={sectionsOpen ? "chevronDown" : "chevronRight"} />
             </button>
-          ))}
-        </div>
-      </div>
+            <button
+              type="button"
+              className="nav-root-button"
+              aria-pressed={filter === "all"}
+              aria-label={`All items, ${counts.all}`}
+              onClick={() => onFilter("all")}
+            >
+              <Icon name="all" className="nav-root-icon" />
+              <span className="nav-label">All items</span>
+              <span className="nav-count">{counts.all}</span>
+            </button>
+          </div>
 
-      {sessions.length > 0 && (
-        <div className="sidebar-group">
-          <p className="sidebar-label" id="sidebar-sessions">
-            Open sessions
-          </p>
-          <div role="group" aria-labelledby="sidebar-sessions" className="sidebar-list">
-            {sessions.map((session) =>
-              session.status === "closed" ? (
-                <div key={session.id} className="session-row is-closed">
+          {sectionsOpen && (
+            <div className="nav-children" role="group" aria-label="Sections">
+              {SECTIONS.map((section) =>
+                "soon" in section ? (
                   <button
+                    key={section.key}
                     type="button"
-                    className="session-open"
-                    aria-current={session.id === activeSessionId ? "page" : undefined}
-                    onClick={() => onOpenSession(session.id)}
+                    className="nav-item"
+                    disabled
+                    aria-label={`${section.label}, coming soon`}
                   >
-                    <span className="session-dot is-closed" aria-hidden="true" />
-                    <span className="session-text">
-                      <span className="session-name">{session.title}</span>
-                      <span className="session-meta">
-                        {session.reason ? `Closed: ${session.reason}` : "Closed"}
-                      </span>
-                    </span>
+                    <Icon name={section.icon} />
+                    <span className="nav-label">{section.label}</span>
+                    <span className="soon">Soon</span>
                   </button>
-                  <span className="session-actions">
-                    <button type="button" className="btn-link" onClick={() => onReconnect(session.id)}>
-                      Reconnect
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-link session-dismiss"
-                      onClick={() => onDismissSession(session.id)}
-                      aria-label={`Dismiss ${session.title}`}
-                    >
-                      Dismiss
-                    </button>
-                  </span>
-                </div>
-              ) : (
-                <button
-                  key={session.id}
-                  type="button"
-                  className="session-row session-open"
-                  aria-current={session.id === activeSessionId ? "page" : undefined}
-                  onClick={() => onOpenSession(session.id)}
-                >
-                  <span className={`session-dot is-${session.status}`} aria-hidden="true" />
-                  <span className="session-name">{session.title}</span>
-                  <span className="session-meta">
-                    {session.status === "connecting" ? "Connecting" : formatElapsed(session.startedAt, now)}
-                  </span>
-                </button>
-              ),
-            )}
+                ) : (
+                  <button
+                    key={section.key}
+                    type="button"
+                    className="nav-item"
+                    aria-pressed={filter === section.key}
+                    aria-label={`${section.label}, ${counts[section.key]}`}
+                    onClick={() => onFilter(section.key)}
+                  >
+                    <Icon name={section.icon} />
+                    <span className="nav-label">{section.label}</span>
+                    <span className="nav-count">{counts[section.key]}</span>
+                  </button>
+                ),
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="nav-section nav-folders">
+          <div className="nav-section-head">
+            <span className="nav-section-title">
+              <Icon name="folder" />
+              Folders
+              <span className="soon">Soon</span>
+            </span>
+            <span className="nav-section-actions">
+              <button type="button" className="icon-btn is-small" disabled aria-label="Add folder, coming soon">
+                <Icon name="folderAdd" />
+              </button>
+              <button type="button" className="icon-btn is-small" disabled aria-label="Manage folders, coming soon">
+                <Icon name="tune" size={16} />
+              </button>
+            </span>
           </div>
         </div>
-      )}
+
+        {sessions.length > 0 && (
+          <SessionList
+            sessions={sessions}
+            activeSessionId={activeSessionId}
+            now={now}
+            onOpenSession={onOpenSession}
+            onReconnect={onReconnect}
+            onDismissSession={onDismissSession}
+          />
+        )}
+      </div>
 
       <div className="sidebar-foot">
         <SyncSummary sync={sync} now={now} onSettings={onSettings} />
-        <button type="button" className="lock-button" onClick={onLock}>
-          <Icon name="lock" />
-          <span className="sidebar-item-label">Lock now</span>
-          <kbd>{shortcutLabel("L")}</kbd>
-        </button>
-        <p className="sidebar-caption">
-          {sessions.some((session) => session.status !== "closed")
-            ? `Locks after ${formatDuration(autoLockSecs)} idle and ends open sessions`
-            : `Locks itself after ${formatDuration(autoLockSecs)} idle`}
-        </p>
-        <button
-          type="button"
-          className="sidebar-item"
-          aria-current={settingsActive ? "page" : undefined}
-          onClick={onSettings}
-        >
-          <Icon name="settings" />
-          <span className="sidebar-item-label">Settings</span>
-        </button>
+        <div className="nav-list">
+          <button type="button" className="nav-item" onClick={onLock}>
+            <Icon name="lock" />
+            <span className="nav-label">Lock now</span>
+            <kbd>{shortcutLabel("L")}</kbd>
+          </button>
+          <p className="sidebar-caption">
+            {sessions.some((session) => session.status !== "closed")
+              ? `Locks after ${formatDuration(autoLockSecs)} idle and ends open sessions`
+              : `Locks itself after ${formatDuration(autoLockSecs)} idle`}
+          </p>
+          <button
+            type="button"
+            className="nav-item"
+            aria-current={settingsActive ? "page" : undefined}
+            onClick={onSettings}
+          >
+            <Icon name="settings" />
+            <span className="nav-label">Settings</span>
+          </button>
+        </div>
       </div>
     </nav>
   );

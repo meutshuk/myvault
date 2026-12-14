@@ -74,7 +74,7 @@ function LinkedItem({ id, items, onSelect }: { id: string; items: ItemIndexEntry
   if (!onSelect) return <span>{entry.name}</span>;
   return (
     <button type="button" className="link-item" onClick={() => onSelect(entry.id)}>
-      <ItemGlyph type={entry.item_type} name={entry.name} />
+      <ItemGlyph type={entry.item_type} />
       <span>{entry.name}</span>
     </button>
   );
@@ -304,7 +304,7 @@ export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConn
   return (
     <article className="detail">
       <header className="detail-head">
-        <ItemGlyph type={payload.type} name={payload.name} size="large" />
+        <ItemGlyph type={payload.type} size="large" />
         <div className="detail-heading">
           <h1 className="detail-title">{payload.name}</h1>
           <p className={`detail-kind${payload.type === "ssh_host" ? " mono" : ""}`}>{kind}</p>
