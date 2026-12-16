@@ -6,6 +6,7 @@ import { ItemGlyph } from "../../components/ItemGlyph";
 import { publicKeyFingerprint } from "../../lib/fingerprint";
 import { formatDate } from "../../lib/format";
 import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
+import { formatExpiry, groupNumber, maskNumber } from "./cardFields";
 import { AttachmentsCard, FavoriteButton, FieldCard, ValueRow } from "./ItemParts";
 
 type Props = {
@@ -22,11 +23,15 @@ type Props = {
   onSelect?: (id: string) => void;
 };
 
-type CopyField = "username" | "password" | "content" | "public_key";
+type CopyField = "username" | "password" | "content" | "public_key" | "cardholder_name" | "number" | "code" | "pin";
+
+/** The card values that stay hidden until asked for. */
+type CardSecret = "number" | "code" | "pin";
 
 const KIND_LABEL: Record<ItemPayload["type"], string> = {
   login: "Login",
   note: "Secure note",
+  card: "Credit card",
   ssh_key: "SSH key",
   ssh_host: "SSH host",
 };
@@ -36,6 +41,10 @@ const COPY_LABEL: Record<CopyField, string> = {
   password: "Password",
   content: "Note",
   public_key: "Public key",
+  cardholder_name: "Cardholder name",
+  number: "Card number",
+  code: "Security code",
+  pin: "PIN",
 };
 
 /** Shows digits and symbols in their own colours so similar characters are easy to tell apart. */
@@ -194,6 +203,7 @@ export function ItemDetail({
   const [payload, setPayload] = useState<ItemPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const [revealedCard, setRevealedCard] = useState<ReadonlySet<CardSecret>>(new Set());
   const [copied, setCopied] = useState<{ field: CopyField; secondsLeft: number; id: number } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const activeCopy = copied?.field ?? null;
@@ -257,6 +267,52 @@ export function ItemDetail({
     } catch (err) {
       setError(toMessage(err));
     }
+  }
+
+  function toggleCardSecret(field: CardSecret) {
+    setRevealedCard((current) => {
+      const next = new Set(current);
+      if (!next.delete(field)) next.add(field);
+      return next;
+    });
+  }
+
+  /** A card value that is masked until revealed, with show and copy buttons. */
+  function cardSecretRow(field: CardSecret, label: string, value: string, mask: string, shown: string) {
+    const visible = revealedCard.has(field);
+    return (
+      <ValueRow
+        label={label}
+        mono
+        actions={
+          value ? (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-pressed={visible}
+                onClick={() => toggleCardSecret(field)}
+                aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
+                title={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
+              >
+                <Icon name={visible ? "eyeOff" : "eye"} />
+              </button>
+              {copyButton(field, label.toLowerCase())}
+            </>
+          ) : undefined
+        }
+      >
+        {!value ? (
+          <span className="muted">Not set</span>
+        ) : visible ? (
+          <span className="secret">{shown}</span>
+        ) : (
+          <span className="secret-mask" aria-label={`${label} hidden`}>
+            {mask}
+          </span>
+        )}
+      </ValueRow>
+    );
   }
 
   function copyButton(field: CopyField, label: string) {
@@ -407,6 +463,27 @@ export function ItemDetail({
                 ))
               )}
             </div>
+          </FieldCard>
+
+          {payload.notes && <NoteBlock text={payload.notes} />}
+        </>
+      )}
+
+      {payload.type === "card" && (
+        <>
+          <FieldCard>
+            <ValueRow
+              label="Cardholder name"
+              actions={payload.cardholder_name ? copyButton("cardholder_name", "cardholder name") : undefined}
+            >
+              {payload.cardholder_name || <span className="muted">Not set</span>}
+            </ValueRow>
+            {cardSecretRow("number", "Card number", payload.number, maskNumber(payload.number), groupNumber(payload.number))}
+            <ValueRow label="Expiry" mono>
+              {formatExpiry(payload.exp_month, payload.exp_year) || <span className="muted">Not set</span>}
+            </ValueRow>
+            {cardSecretRow("code", "Security code", payload.code, "•".repeat(Math.min(payload.code.length, 4)), payload.code)}
+            {cardSecretRow("pin", "PIN", payload.pin, "•".repeat(Math.min(payload.pin.length, 12)), payload.pin)}
           </FieldCard>
 
           {payload.notes && <NoteBlock text={payload.notes} />}

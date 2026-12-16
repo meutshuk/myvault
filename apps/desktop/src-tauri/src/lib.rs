@@ -63,6 +63,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .build(app)?,
         )
         .item(&MenuItemBuilder::with_id("new-note", "New Note").build(app)?)
+        .item(&MenuItemBuilder::with_id("new-card", "New Credit Card").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("new-ssh-key", "New SSH Key").build(app)?)
         .item(&MenuItemBuilder::with_id("new-ssh-host", "New Server").build(app)?)
@@ -106,6 +107,11 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(
             &MenuItemBuilder::with_id("filter-key", "SSH Keys")
                 .accelerator("CmdOrCtrl+5")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("filter-card", "Credit Cards")
+                .accelerator("CmdOrCtrl+6")
                 .build(app)?,
         )
         .separator()

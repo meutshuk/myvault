@@ -289,6 +289,114 @@ describe("VaultShell layout", () => {
     expect(await screen.findByRole("heading", { name: /create a vault item/i })).toBeInTheDocument();
   });
 
+  it("offers credit cards in the type picker and opens the card form", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fireEvent.click(screen.getByRole("button", { name: /new item/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /add a credit card/i }));
+
+    expect(await screen.findByRole("heading", { name: /new credit card/i })).toBeInTheDocument();
+  });
+
+  it("opens the card form from the File menu and saves a card", async () => {
+    fakeApi.itemSave.mockResolvedValue("c9");
+    await renderShell();
+    act(() => menuHandler?.("new-card"));
+    expect(await screen.findByRole("heading", { name: /new credit card/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "Travel Visa" } });
+    fireEvent.change(screen.getByLabelText("Card number"), { target: { value: "4111111111111111" } });
+    fireEvent.click(screen.getByRole("button", { name: /create credit card/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.itemSave).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ type: "card", name: "Travel Visa", number: "4111111111111111" }),
+      ),
+    );
+  });
+
+  it("shows only credit cards from the sidebar and the View menu", async () => {
+    fakeApi.itemList.mockResolvedValue([
+      ...items,
+      {
+        id: "c1",
+        item_type: "card",
+        name: "Travel Visa",
+        username: null,
+        subtitle: "Visa •••• 4242",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fireEvent.click(screen.getByRole("button", { name: /^credit cards, 1$/i }));
+    expect(screen.getByText("Credit cards (1)")).toBeInTheDocument();
+    expect(screen.getByText("Travel Visa")).toBeInTheDocument();
+    expect(screen.getByText("Visa •••• 4242")).toBeInTheDocument();
+    expect(screen.queryByText("prod-web-01")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^all items/i }));
+    act(() => menuHandler?.("filter-card"));
+    expect(screen.getByRole("button", { name: /^credit cards/i })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("finds a card by its brand or last four digits", async () => {
+    fakeApi.itemList.mockResolvedValue([
+      {
+        id: "c1",
+        item_type: "card",
+        name: "Travel",
+        username: null,
+        subtitle: "Visa •••• 4242",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      ...items,
+    ]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fireEvent.change(screen.getByLabelText(/search the vault/i), { target: { value: "4242" } });
+    expect(screen.getByText("Travel")).toBeInTheDocument();
+    expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+  });
+
+  it("edits a card from its page in the card form", async () => {
+    fakeApi.itemList.mockResolvedValue([
+      {
+        id: "c1",
+        item_type: "card",
+        name: "Travel Visa",
+        username: null,
+        subtitle: "Visa •••• 1111",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    fakeApi.itemGet.mockResolvedValue({
+      type: "card",
+      name: "Travel Visa",
+      cardholder_name: "Alex Doe",
+      number: "4111111111111111",
+      exp_month: "09",
+      exp_year: "2030",
+      code: "123",
+      pin: "",
+      notes: "",
+    });
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^edit$/i }));
+    expect(await screen.findByRole("heading", { name: /edit credit card/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Card number")).toHaveValue("4111 1111 1111 1111");
+    expect(screen.getByLabelText("Expiry")).toHaveValue("09/30");
+  });
+
   it("opens settings in place of the list and goes back", async () => {
     await renderShell();
     fireEvent.click(screen.getByRole("button", { name: /^settings$/i }));

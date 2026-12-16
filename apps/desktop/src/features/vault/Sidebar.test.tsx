@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TerminalSession } from "../terminal/useSessions";
 import { Sidebar } from "./Sidebar";
 
-const counts = { all: 5, favorites: 2, login: 2, note: 1, ssh_host: 1, ssh_key: 1 };
+const counts = { all: 6, favorites: 2, login: 2, card: 1, note: 1, ssh_host: 1, ssh_key: 1 };
 
 function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props: Parameters<typeof Sidebar>[0] = {
@@ -57,7 +57,7 @@ const session = (overrides: Partial<TerminalSession>): TerminalSession => ({
 describe("Sidebar", () => {
   it("lists each section with its count and reports a choice", () => {
     const props = renderSidebar();
-    expect(screen.getByRole("button", { name: /^all items, 5$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^all items, 6$/i })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: /^ssh keys, 1$/i }));
     expect(props.onFilter).toHaveBeenCalledWith("ssh_key");
   });
@@ -70,10 +70,19 @@ describe("Sidebar", () => {
     expect(props.onFilter).toHaveBeenCalledWith("favorites");
   });
 
-  it("shows credit cards as coming soon", () => {
-    renderSidebar();
-    expect(screen.getByRole("button", { name: /credit cards, coming soon/i })).toBeDisabled();
+  it("counts credit cards and filters by them", () => {
+    const props = renderSidebar();
+    const cards = screen.getByRole("button", { name: /^credit cards, 1$/i });
+    expect(cards).toBeEnabled();
+    fireEvent.click(cards);
+    expect(props.onFilter).toHaveBeenCalledWith("card");
     expect(screen.getByRole("button", { name: /^ssh hosts, 1$/i })).toBeEnabled();
+  });
+
+  it("has nothing left marked as coming soon among the sections", () => {
+    renderSidebar();
+    const sections = screen.getByRole("group", { name: "Sections" });
+    expect(sections).not.toHaveTextContent(/soon/i);
   });
 
   it("lists folders with their counts and reports a choice", () => {

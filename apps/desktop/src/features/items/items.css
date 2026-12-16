@@ -36,6 +36,11 @@
   color: var(--on-surface);
 }
 
+.glyph-card {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
 /* Item list: white cards on the page surface */
 
 .list {

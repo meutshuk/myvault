@@ -5,6 +5,7 @@ import {
   api,
   onMenu,
   toMessage,
+  type CardItem,
   type FolderEntry,
   type ItemIndexEntry,
   type ItemPayload,
@@ -13,6 +14,7 @@ import {
   type SshKeyItem,
 } from "../../lib/ipc";
 import { FolderManager } from "../folders/FolderManager";
+import { CardForm } from "../items/CardForm";
 import { ItemDetail } from "../items/ItemDetail";
 import { ItemEditor } from "../items/ItemEditor";
 import { ItemList } from "../items/ItemList";
@@ -33,6 +35,7 @@ type View =
   | { mode: "detail" }
   | { mode: "chooser" }
   | { mode: "editor"; id: string | null; item: ItemPayload | null; initialType: "login" | "note" }
+  | { mode: "card"; id: string | null; item: CardItem | null }
   | { mode: "key"; id: string | null; item: SshKeyItem | null }
   | { mode: "host"; id: string | null; item: SshHostItem | null };
 
@@ -55,6 +58,7 @@ const FILTER_HEADINGS: Record<Filter, string> = {
   all: "All items",
   favorites: "Favorites",
   login: "Logins",
+  card: "Credit cards",
   note: "Secure notes",
   ssh_host: "SSH hosts",
   ssh_key: "SSH keys",
@@ -63,6 +67,7 @@ const FILTER_HEADINGS: Record<Filter, string> = {
 const MENU_FILTERS: Record<string, Filter> = {
   "filter-all": "all",
   "filter-login": "login",
+  "filter-card": "card",
   "filter-note": "note",
   "filter-host": "ssh_host",
   "filter-key": "ssh_key",
@@ -145,6 +150,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
       all: items.length,
       favorites: items.filter((item) => item.favorite).length,
       login: byType("login"),
+      card: byType("card"),
       note: byType("note"),
       ssh_host: byType("ssh_host"),
       ssh_key: byType("ssh_key"),
@@ -216,6 +222,9 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           break;
         case "new-note":
           showVault({ mode: "editor", id: null, item: null, initialType: "note" });
+          break;
+        case "new-card":
+          showVault({ mode: "card", id: null, item: null });
           break;
         case "new-ssh-key":
           showVault({ mode: "key", id: null, item: null });
@@ -312,7 +321,9 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
 
   function editPayload(payload: ItemPayload) {
     setError(null);
-    if (payload.type === "ssh_key") {
+    if (payload.type === "card") {
+      setView({ mode: "card", id: shownId, item: payload });
+    } else if (payload.type === "ssh_key") {
       setView({ mode: "key", id: shownId, item: payload });
     } else if (payload.type === "ssh_host") {
       setView({ mode: "host", id: shownId, item: payload });
@@ -353,10 +364,14 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
                 <span className="picker-label">Create a login</span>
                 <Icon name="forward" />
               </button>
-              <button type="button" className="picker-option is-card" disabled aria-label="Add a credit card, coming soon">
+              <button
+                type="button"
+                className="picker-option is-card"
+                onClick={() => setView({ mode: "card", id: null, item: null })}
+              >
                 <Icon name="card" size={20} />
                 <span className="picker-label">Add a credit card</span>
-                <span className="soon">Soon</span>
+                <Icon name="forward" />
               </button>
               <button
                 type="button"
@@ -402,6 +417,17 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
         />
       );
     }
+    if (view.mode === "card") {
+      return (
+        <CardForm
+          id={view.id}
+          item={view.item}
+          folders={folders}
+          onSave={saveItem}
+          onCancel={() => setView({ mode: "detail" })}
+        />
+      );
+    }
     if (view.mode === "key") {
       return (
         <KeyForm
@@ -430,7 +456,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
       return (
         <div className="empty">
           <h1 className="empty-title">Nothing saved yet</h1>
-          <p className="muted">Add a login, a secure note, an SSH host or an SSH key to get started.</p>
+          <p className="muted">Add a login, a credit card, a secure note, an SSH host or an SSH key to get started.</p>
           <button type="button" className="btn btn-primary" onClick={() => setView({ mode: "chooser" })}>
             Add your first item
           </button>

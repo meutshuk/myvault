@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type ItemType = "login" | "note" | "ssh_key" | "ssh_host";
+export type ItemType = "login" | "note" | "card" | "ssh_key" | "ssh_host";
 
 /** Organisation data every item carries. Missing means "not a favorite, no folder". */
 export type ItemMeta = {
@@ -24,6 +24,20 @@ export type NoteItem = ItemMeta & {
   schema_version?: number;
   name: string;
   content: string;
+};
+
+/** Month is "01" to "12" and year four digits; both are empty when not set. */
+export type CardItem = ItemMeta & {
+  type: "card";
+  schema_version?: number;
+  name: string;
+  cardholder_name: string;
+  number: string;
+  exp_month: string;
+  exp_year: string;
+  code: string;
+  pin: string;
+  notes: string;
 };
 
 export type SshKeyItem = ItemMeta & {
@@ -59,7 +73,7 @@ export type SshHostItem = ItemMeta & {
   notes: string;
 };
 
-export type ItemPayload = LoginItem | NoteItem | SshKeyItem | SshHostItem;
+export type ItemPayload = LoginItem | NoteItem | CardItem | SshKeyItem | SshHostItem;
 
 export type ItemIndexEntry = {
   id: string;

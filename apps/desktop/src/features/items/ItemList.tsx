@@ -20,6 +20,7 @@ type Props = {
 const FALLBACK_SUBTITLE: Record<ItemIndexEntry["item_type"], string> = {
   login: "Login",
   note: "Encrypted note",
+  card: "Credit card",
   ssh_key: "SSH key",
   ssh_host: "SSH host",
 };

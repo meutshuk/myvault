@@ -138,7 +138,7 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                       Delete the folder “{folder.name}”?{" "}
                       {count === 0
                         ? "It’s empty."
-                        : `The ${itemsLabel(count)} in it move to No folder. Nothing else is deleted.`}
+                        : `The ${itemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`}
                     </p>
                     <div className="folder-confirm-actions">
                       <button

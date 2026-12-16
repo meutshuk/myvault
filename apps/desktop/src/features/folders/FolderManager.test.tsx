@@ -70,6 +70,16 @@ describe("FolderManager", () => {
     await vi.waitFor(() => expect(props.onDelete).toHaveBeenCalledWith("f1"));
   });
 
+  it("words the warning for one item, and for an empty folder", () => {
+    renderManager({ counts: { f1: 1 } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Work" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/the 1 item in it moves to no folder/i);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Home" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/it’s empty/i);
+  });
+
   it("keeps the folder when the delete is cancelled", () => {
     const props = renderManager();
     fireEvent.click(screen.getByRole("button", { name: "Delete Work" }));

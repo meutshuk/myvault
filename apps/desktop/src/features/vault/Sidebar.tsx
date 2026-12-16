@@ -8,17 +8,15 @@ import { useNow } from "../../lib/useNow";
 import type { SyncState } from "../sync/useSyncStatus";
 import type { TerminalSession } from "../terminal/useSessions";
 
-export type Filter = "all" | "favorites" | "login" | "note" | "ssh_host" | "ssh_key";
+export type Filter = "all" | "favorites" | "login" | "card" | "note" | "ssh_host" | "ssh_key";
 
-type Section =
-  | { key: Exclude<Filter, "all">; label: string; icon: IconName }
-  | { key: "card"; label: string; icon: IconName; soon: true };
+type Section = { key: Exclude<Filter, "all">; label: string; icon: IconName };
 
-/** In the order of the design; cards are not in the vault yet. */
+/** In the order of the design. */
 const SECTIONS: Section[] = [
   { key: "favorites", label: "Favorites", icon: "star" },
   { key: "login", label: "Logins", icon: "login" },
-  { key: "card", label: "Credit cards", icon: "card", soon: true },
+  { key: "card", label: "Credit cards", icon: "card" },
   { key: "ssh_key", label: "SSH keys", icon: "key" },
   { key: "ssh_host", label: "SSH hosts", icon: "terminal" },
   { key: "note", label: "Secure notes", icon: "note" },
@@ -256,34 +254,20 @@ export function Sidebar({
 
           {sectionsOpen && (
             <div className="nav-children" role="group" aria-label="Sections">
-              {SECTIONS.map((section) =>
-                "soon" in section ? (
-                  <button
-                    key={section.key}
-                    type="button"
-                    className="nav-item"
-                    disabled
-                    aria-label={`${section.label}, coming soon`}
-                  >
-                    <Icon name={section.icon} />
-                    <span className="nav-label">{section.label}</span>
-                    <span className="soon">Soon</span>
-                  </button>
-                ) : (
-                  <button
-                    key={section.key}
-                    type="button"
-                    className="nav-item"
-                    aria-pressed={filter === section.key}
-                    aria-label={`${section.label}, ${counts[section.key]}`}
-                    onClick={() => onFilter(section.key)}
-                  >
-                    <Icon name={section.icon} />
-                    <span className="nav-label">{section.label}</span>
-                    <span className="nav-count">{counts[section.key]}</span>
-                  </button>
-                ),
-              )}
+              {SECTIONS.map((section) => (
+                <button
+                  key={section.key}
+                  type="button"
+                  className="nav-item"
+                  aria-pressed={filter === section.key}
+                  aria-label={`${section.label}, ${counts[section.key]}`}
+                  onClick={() => onFilter(section.key)}
+                >
+                  <Icon name={section.icon} />
+                  <span className="nav-label">{section.label}</span>
+                  <span className="nav-count">{counts[section.key]}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>

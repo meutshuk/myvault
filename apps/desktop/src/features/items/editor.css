@@ -132,3 +132,29 @@
   align-items: center;
   gap: var(--space-3);
 }
+
+/* Expiry, CVV and PIN sit side by side, split by hairlines */
+
+.field-cell-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.field-cell-trio > * + * {
+  border-left: 1px solid var(--outline-variant);
+}
+
+.field-cell-trio .field-cell {
+  padding-inline: var(--space-4);
+}
+
+@media (max-width: 640px) {
+  .field-cell-trio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field-cell-trio > * + * {
+    border-left: 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+}
