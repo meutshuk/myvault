@@ -17,6 +17,8 @@ export type LoginItem = ItemMeta & {
   password: string;
   urls: string[];
   notes: string;
+  /** The one-time code secret or otpauth:// link. Empty or missing means none. */
+  totp?: string;
 };
 
 export type NoteItem = ItemMeta & {
@@ -84,6 +86,15 @@ export type ItemIndexEntry = {
   favorite?: boolean;
   folder_id?: string | null;
   updated_at: string;
+};
+
+/** A login's current one-time code. The secret itself never leaves Rust. */
+export type TotpCode = {
+  code: string;
+  /** Seconds each code lasts. */
+  period: number;
+  /** Seconds until the next code. */
+  remaining_secs: number;
 };
 
 export type FolderEntry = {
@@ -204,6 +215,8 @@ export const api = {
   folderSave: (id: string | null, name: string) => invoke<string>("folder_save", { id, name }),
   /** Deletes a folder. Its items stay and move to "No folder". */
   folderDelete: (id: string) => invoke<void>("folder_delete", { id }),
+  /** The current one-time code of a login; fails when it has no secret. */
+  itemTotp: (id: string) => invoke<TotpCode>("item_totp", { id }),
   itemCopyField: (id: string, field: string) =>
     invoke<void>("item_copy_field", { id, field }),
 

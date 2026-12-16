@@ -10,6 +10,7 @@ mod ssh;
 mod state;
 mod storage;
 mod sync;
+mod totp;
 mod vault;
 
 use std::time::Duration;
@@ -144,6 +145,7 @@ pub fn run() {
         commands::folder_save,
         commands::folder_delete,
         commands::item_copy_field,
+        commands::item_totp,
         commands::generator_generate,
         commands::settings_get,
         commands::settings_set,
