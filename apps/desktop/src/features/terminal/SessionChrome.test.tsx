@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ItemIndexEntry, SshHostItem } from "../../lib/ipc";
-import { SessionHeader, SessionStatusBar } from "./SessionChrome";
+import { SessionHeader, SessionStatusBar, TerminalChrome } from "./SessionChrome";
 import type { TerminalSession } from "./useSessions";
 
 const host: SshHostItem = {
@@ -51,7 +51,7 @@ describe("SessionHeader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /disconnect/i }));
     expect(handlers.onDisconnect).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /server details/i }));
+    fireEvent.click(screen.getByRole("button", { name: /host details/i }));
     expect(handlers.onShowHost).toHaveBeenCalled();
   });
 
@@ -76,5 +76,30 @@ describe("SessionStatusBar", () => {
     expect(screen.getByText("laptop-ed25519")).toBeInTheDocument();
     expect(screen.getByText("120×32")).toBeInTheDocument();
     expect(screen.getByText(/locking the vault ends this session/i)).toBeInTheDocument();
+  });
+});
+
+describe("session context bar and window", () => {
+  it("goes back to the vault and names the key in use", () => {
+    const onBack = vi.fn();
+    render(
+      <SessionHeader
+        session={session()}
+        host={host}
+        items={items}
+        onBack={onBack}
+        onShowHost={vi.fn()}
+        onDisconnect={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("laptop-ed25519")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /back to vault/i }));
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  it("titles the terminal window with the ssh address", () => {
+    render(<TerminalChrome session={session()} host={host} />);
+    expect(screen.getByText("ssh deploy@10.0.0.4:2222")).toBeInTheDocument();
   });
 });

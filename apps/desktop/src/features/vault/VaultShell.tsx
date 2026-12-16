@@ -19,7 +19,7 @@ import { HostForm } from "../ssh/HostForm";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { KeyForm } from "../ssh/KeyForm";
 import { useSyncStatus } from "../sync/useSyncStatus";
-import { SessionHeader, SessionStatusBar } from "../terminal/SessionChrome";
+import { SessionHeader, SessionStatusBar, TerminalChrome } from "../terminal/SessionChrome";
 import { TerminalView } from "../terminal/TerminalView";
 import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
@@ -465,7 +465,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           />
         )}
 
-        <main className="content">
+        <main className={`content${showingSession ? " is-session" : ""}`}>
           {error && (
             <div className="banner" role="alert">
               <p>{error}</p>
@@ -498,29 +498,33 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
             <SessionHeader
               session={activeSession}
               host={activeHost}
+              items={items}
+              onBack={() => setScreen({ kind: "vault" })}
               onShowHost={() => selectItem(activeSession.hostId)}
               onDisconnect={() => sessions.disconnect(activeSession.id)}
               onReconnect={() => void reconnect(activeSession.id)}
             />
           )}
 
-          <div className="terminal-stack" hidden={!showingSession}>
-            {sessions.sessions.map((session) => (
-              <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
-                <TerminalView
-                  sessionId={session.id}
-                  onData={sessions.write}
-                  onResize={sessions.resize}
-                  registerWriter={sessions.registerWriter}
-                  unregisterWriter={sessions.unregisterWriter}
-                />
-              </div>
-            ))}
-          </div>
-
-          {showingSession && activeSession && (
-            <SessionStatusBar session={activeSession} host={activeHost} items={items} />
-          )}
+          <section className="terminal-window" aria-label="SSH terminal" hidden={!showingSession}>
+            {showingSession && activeSession && <TerminalChrome session={activeSession} host={activeHost} />}
+            <div className="terminal-stack">
+              {sessions.sessions.map((session) => (
+                <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
+                  <TerminalView
+                    sessionId={session.id}
+                    onData={sessions.write}
+                    onResize={sessions.resize}
+                    registerWriter={sessions.registerWriter}
+                    unregisterWriter={sessions.unregisterWriter}
+                  />
+                </div>
+              ))}
+            </div>
+            {showingSession && activeSession && (
+              <SessionStatusBar session={activeSession} host={activeHost} items={items} />
+            )}
+          </section>
         </main>
 
         {sessions.hostKeyPrompt && (

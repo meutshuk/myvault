@@ -10,49 +10,92 @@ function address(host: SshHostItem): string {
   return `${host.username}@${host.hostname}${host.port === 22 ? "" : `:${host.port}`}`;
 }
 
+function signInName(host: SshHostItem | null, items: ItemIndexEntry[]): string | undefined {
+  if (!host) return undefined;
+  const id = host.auth.method === "key" ? host.auth.key_item_id : host.auth.login_item_id;
+  return items.find((item) => item.id === id)?.name;
+}
+
 type HeaderProps = {
   session: TerminalSession;
   host: SshHostItem | null;
+  items?: ItemIndexEntry[];
+  onBack?: () => void;
   onShowHost: () => void;
   onDisconnect: () => void;
   onReconnect: () => void;
 };
 
-export function SessionHeader({ session, host, onShowHost, onDisconnect, onReconnect }: HeaderProps) {
+/** The context bar above the terminal window. */
+export function SessionHeader({ session, host, items = [], onBack, onShowHost, onDisconnect, onReconnect }: HeaderProps) {
   const trustedKey = host?.host_keys[0];
+  const keyName = signInName(host, items);
   return (
     <header className="session-head">
-      <div className="session-head-text">
-        <h1 className="session-title">{session.title}</h1>
-        {host && <p className="session-address mono">{address(host)}</p>}
+      <div className="session-head-start">
+        {onBack && (
+          <button type="button" className="btn btn-small" onClick={onBack}>
+            <Icon name="back" size={16} />
+            Back to vault
+          </button>
+        )}
+        <h1 className="visually-hidden">{session.title}</h1>
+        <span className="session-pill">
+          <span className={`status-dot is-${session.status}`} aria-hidden="true" />
+          <span className="session-address mono">{host ? address(host) : session.title}</span>
+          {keyName && (
+            <>
+              <span className="session-pill-sep" aria-hidden="true">
+                •
+              </span>
+              <span className="session-key mono">{keyName}</span>
+            </>
+          )}
+        </span>
       </div>
 
-      {session.status === "open" && trustedKey && (
-        <span className="session-chip is-trust" title={`${trustedKey.key_type} ${trustedKey.fingerprint}`}>
-          <FingerprintArt fingerprint={trustedKey.fingerprint} tone="trust" cell={2} label="Picture of the host key" />
-          Host key matches
-        </span>
-      )}
-      {session.status === "connecting" && <span className="session-chip">Connecting…</span>}
-      {session.status === "closed" && (
-        <span className="session-chip is-closed">{session.reason ? `Closed: ${session.reason}` : "Closed"}</span>
-      )}
-
       <div className="session-head-actions">
-        <button type="button" className="btn" onClick={onShowHost}>
-          Server details
+        {session.status === "open" && trustedKey && (
+          <span className="session-chip is-trust" title={`${trustedKey.key_type} ${trustedKey.fingerprint}`}>
+            <FingerprintArt fingerprint={trustedKey.fingerprint} tone="trust" cell={2} label="Picture of the host key" />
+            Host key matches
+          </span>
+        )}
+        {session.status === "connecting" && <span className="session-chip">Connecting…</span>}
+        {session.status === "closed" && (
+          <span className="session-chip is-closed">{session.reason ? `Closed: ${session.reason}` : "Closed"}</span>
+        )}
+        <button type="button" className="btn btn-icon" onClick={onShowHost} aria-label="Host details" title="Host details">
+          <Icon name="info" />
         </button>
         {session.status === "closed" ? (
-          <button type="button" className="btn btn-primary" onClick={onReconnect}>
+          <button type="button" className="btn btn-small btn-primary" onClick={onReconnect}>
+            <Icon name="sync" size={16} />
             Reconnect
           </button>
         ) : (
-          <button type="button" className="btn btn-danger" onClick={onDisconnect}>
+          <button type="button" className="btn btn-small btn-danger" onClick={onDisconnect}>
+            <Icon name="power" size={16} />
             Disconnect
           </button>
         )}
       </div>
     </header>
+  );
+}
+
+/** The dark title bar of the terminal window. */
+export function TerminalChrome({ session, host }: { session: TerminalSession; host: SshHostItem | null }) {
+  return (
+    <div className="terminal-chrome">
+      <span className="terminal-dots" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="terminal-chrome-title mono">ssh {host ? address(host) : session.title}</span>
+      <span className="terminal-chrome-end mono">UTF-8</span>
+    </div>
   );
 }
 
@@ -64,16 +107,15 @@ type StatusProps = {
 
 export function SessionStatusBar({ session, host, items }: StatusProps) {
   const now = useNow(15_000);
-  const signInId = host ? (host.auth.method === "key" ? host.auth.key_item_id : host.auth.login_item_id) : null;
-  const signInName = items.find((item) => item.id === signInId)?.name;
+  const keyName = signInName(host, items);
 
   return (
     <footer className="session-status" aria-label="Session details">
       {session.status === "open" && <span>Connected for {formatElapsed(session.startedAt, now)}</span>}
-      {host && signInName && (
+      {host && keyName && (
         <span>
           {host.auth.method === "key" ? "Signed in with key " : "Signed in with the password from "}
-          <span className="mono">{signInName}</span>
+          <span className="mono">{keyName}</span>
         </span>
       )}
       {session.cols && session.rows && (

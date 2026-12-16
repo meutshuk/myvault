@@ -128,32 +128,6 @@
   --rail-width: 248px;
   --list-width: 340px;
   --content-max: 720px;
-
-  /* Old names, kept while the components move to the roles above */
-  --terminal: var(--term-bg);
-  --rail: var(--surface-container-low);
-  --ground: var(--surface);
-  --panel: var(--surface-container-lowest);
-  --raised: var(--surface-container);
-  --tile: var(--surface-container-high);
-  --line: var(--outline-variant);
-  --line-strong: var(--outline);
-  --text: var(--on-surface);
-  --text-soft: var(--on-surface-variant);
-  --muted: var(--on-surface-variant);
-  --accent: var(--primary);
-  --accent-strong: var(--primary-hover);
-  --accent-quiet: var(--surface-container);
-  --on-accent: var(--on-primary);
-  --trust: var(--secondary);
-  --trust-soft: var(--on-secondary-container);
-  --trust-quiet: var(--secondary-container);
-  --trust-line: var(--secondary-container);
-  --danger: var(--error);
-  --danger-soft: var(--error);
-  --danger-quiet: var(--error-container);
-  --danger-line: var(--error-container);
-  --warn: var(--warning);
 }
 
 @media (prefers-color-scheme: dark) {
