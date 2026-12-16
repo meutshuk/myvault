@@ -12,6 +12,7 @@ use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 
 pub mod attachments;
 pub mod impex;
+pub mod password;
 pub mod ssh;
 pub mod sync;
 mod sync_attachments;

@@ -67,6 +67,15 @@ pub struct LoginBody {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ChangePasswordBody {
+    pub current_auth_key: String,
+    pub auth_key: String,
+    pub kdf_params: serde_json::Value,
+    pub wrapped_vault_key: String,
+    pub wrapped_nonce: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct PreloginBody {
     pub email: String,
 }
@@ -370,6 +379,24 @@ impl SyncClient {
             .await
             .map_err(|_| AppError::Network)?;
         decode(response).await
+    }
+
+    /// Re-wraps the Vault Key under a new master password. The server checks the current
+    /// auth key, signs out every other device and clears the hint.
+    pub async fn change_password(
+        &self,
+        access_token: &str,
+        body: &ChangePasswordBody,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/auth/password", self.base))
+            .bearer_auth(access_token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        ensure_success(response).await.map(|_| ())
     }
 
     pub async fn logout(&self, access_token: &str) -> Result<()> {

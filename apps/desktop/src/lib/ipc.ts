@@ -296,6 +296,8 @@ export const api = {
     invoke<void>("account_verify_otp", { email, token }),
   accountRequestHint: (email: string) =>
     invoke<void>("account_request_hint", { email }),
+  accountChangePassword: (currentPassword: string, newPassword: string) =>
+    invoke<void>("account_change_password", { currentPassword, newPassword }),
   accountLogout: () => invoke<void>("account_logout"),
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),

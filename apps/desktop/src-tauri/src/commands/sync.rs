@@ -13,18 +13,18 @@ use crate::sync::{
     self, ConnectAction, LocalSummary, LoginBody, PullAction, PushRequest, RegisterBody,
     RemoteItem, SyncClient,
 };
-use crate::vault::{self, VaultSession};
+use crate::vault;
 
 use super::sync_attachments::{self, tolerate};
 
 const B64: base64::engine::general_purpose::GeneralPurpose =
     base64::engine::general_purpose::STANDARD;
 
-fn b64decode(value: &str) -> Result<Vec<u8>> {
+pub(super) fn b64decode(value: &str) -> Result<Vec<u8>> {
     B64.decode(value).map_err(|_| AppError::Server)
 }
 
-fn b64encode(value: &[u8]) -> String {
+pub(super) fn b64encode(value: &[u8]) -> String {
     B64.encode(value)
 }
 
@@ -282,7 +282,7 @@ async fn register_account(
     })
 }
 
-async fn login_account(
+pub(super) async fn login_account(
     state: &AppState,
     client: &SyncClient,
     server_url: &str,
@@ -322,7 +322,7 @@ async fn login_account(
     {
         let conn = state.db();
         let mut session = state.vault();
-        guard_local_vault(&conn, &mut session, password, &remote_vault_key)?;
+        guard_local_vault(&conn, &remote_vault_key)?;
         vault::write_vault_material(&conn, &params, &wrapped)?;
         vault::unlock(&conn, &mut session, password)?;
         let vault_key = Zeroizing::new(**session.vault_key()?);
@@ -346,20 +346,29 @@ async fn login_account(
     })
 }
 
-fn guard_local_vault(
-    conn: &Connection,
-    session: &mut VaultSession,
-    password: &[u8],
-    remote_vault_key: &crypto::Key,
-) -> Result<()> {
-    if !vault::exists(conn)? || storage::list_items(conn, false)?.is_empty() {
+/// Refuses to replace a local vault that holds items the account's vault cannot open, which
+/// would strand them.
+///
+/// Whether it is the same vault is decided by the Vault Key, not by the password: the
+/// account's password may have been changed on another device since this one last unlocked,
+/// so the local wrap can still be under the old one. If the account's Vault Key opens any
+/// local item, the vault is the same and the local wrap can safely be replaced.
+pub(super) fn guard_local_vault(conn: &Connection, remote_vault_key: &crypto::Key) -> Result<()> {
+    if !vault::exists(conn)? {
         return Ok(());
     }
-    vault::unlock(conn, session, password).map_err(|_| AppError::VaultMismatch)?;
-    if **session.vault_key()? != **remote_vault_key {
-        return Err(AppError::VaultMismatch);
+    let records = storage::list_items(conn, false)?;
+    if records.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let same_vault = records
+        .iter()
+        .any(|record| vault::decrypt_plaintext(remote_vault_key, record).is_ok());
+    if same_vault {
+        Ok(())
+    } else {
+        Err(AppError::VaultMismatch)
+    }
 }
 
 #[tauri::command]
@@ -538,7 +547,7 @@ pub(super) struct Authenticated {
     pub(super) access_token: String,
 }
 
-async fn authenticated(state: &AppState) -> Result<Authenticated> {
+pub(super) async fn authenticated(state: &AppState) -> Result<Authenticated> {
     let (account, refresh_token) = {
         let conn = state.db();
         let session = state.vault();

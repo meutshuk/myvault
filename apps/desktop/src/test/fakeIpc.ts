@@ -16,6 +16,7 @@ export const fakeApi = {
   folderDelete: vi.fn(),
   itemCopyField: vi.fn(),
   itemTotp: vi.fn(),
+  accountChangePassword: vi.fn(),
   attachmentList: vi.fn(),
   attachmentAdd: vi.fn(),
   attachmentSaveAs: vi.fn(),

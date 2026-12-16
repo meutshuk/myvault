@@ -167,6 +167,7 @@ pub fn run() {
         commands::sync::account_prelogin,
         commands::sync::account_verify_otp,
         commands::sync::account_request_hint,
+        commands::password::account_change_password,
         commands::sync::account_logout,
         commands::sync::sync_now,
         commands::sync::sync_devices,

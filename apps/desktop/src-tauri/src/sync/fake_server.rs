@@ -1,7 +1,8 @@
-//! A stand-in for the sync server's item and attachment routes, for tests. It keeps both
-//! in memory and answers the way `apps/server` does (see its `tests/test_items.py` and
-//! `tests/test_attachments.py`), over a real socket, so the client's requests are tested
-//! as they go out on the wire.
+//! A stand-in for the sync server, for tests: the sign-in routes and the item and
+//! attachment routes. It keeps everything in memory and answers the way `apps/server`
+//! does (see its `tests/test_auth.py`, `test_recovery.py`, `test_items.py` and
+//! `test_attachments.py`), over a real socket, so the client's requests are tested as they
+//! go out on the wire. It holds one account, which is all the tests need.
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
@@ -42,7 +43,21 @@ struct StoredItem {
     updated_at: String,
 }
 
+/// What the server keeps for the account. The real server stores a hash of the auth key;
+/// this keeps the key itself, which is all a comparison needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub email: String,
+    pub auth_key: String,
+    pub kdf_params: serde_json::Value,
+    pub wrapped_vault_key: String,
+    pub wrapped_nonce: String,
+}
+
 struct Inner {
+    account: Option<Account>,
+    refresh_tokens: HashSet<String>,
+    next_token: u64,
     items: BTreeMap<String, StoredItem>,
     clock: u64,
     blobs: BTreeMap<String, Vec<u8>>,
@@ -66,6 +81,9 @@ impl FakeServer {
         listener.set_nonblocking(true).expect("nonblocking");
         let url = format!("http://{}", listener.local_addr().expect("addr"));
         let inner = Arc::new(Mutex::new(Inner {
+            account: None,
+            refresh_tokens: HashSet::new(),
+            next_token: 0,
             items: BTreeMap::new(),
             clock: 0,
             blobs: BTreeMap::new(),
@@ -103,6 +121,22 @@ impl FakeServer {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Creates the account, as registering would.
+    pub fn create_account(&self, account: Account) {
+        self.lock().account = Some(account);
+    }
+
+    /// What the server holds for the account now.
+    pub fn account(&self) -> Option<Account> {
+        self.lock().account.clone()
+    }
+
+    /// A refresh token a device can sign in with, as login would have handed it.
+    pub fn refresh_token(&self) -> String {
+        let mut inner = self.lock();
+        issue_refresh_token(&mut inner)
     }
 
     pub fn set_limits(&self, max_file: usize, quota: usize) {
@@ -337,14 +371,98 @@ fn detail(status: u16, reason: &'static str, text: &str) -> Reply {
     json(status, reason, serde_json::json!({ "detail": text }))
 }
 
-fn route(state: &mut Inner, request: &Recorded, body: Vec<u8>) -> Reply {
-    if request.header("authorization") != Some(&format!("Bearer {TOKEN}")) {
-        return detail(401, "Unauthorized", "invalid token");
+fn issue_refresh_token(state: &mut Inner) -> String {
+    state.next_token += 1;
+    let token = format!("refresh-token-{:016}", state.next_token);
+    state.refresh_tokens.insert(token.clone());
+    token
+}
+
+fn signed_in(request: &Recorded) -> bool {
+    request.header("authorization") == Some(&format!("Bearer {TOKEN}"))
+}
+
+fn auth_route(state: &mut Inner, request: &Recorded, rest: &str, body: &[u8]) -> Reply {
+    let value: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let text = |name: &str| value[name].as_str().unwrap_or_default().to_string();
+    let wrong = || detail(401, "Unauthorized", "invalid credentials");
+
+    match (request.method.as_str(), rest) {
+        ("POST", "prelogin") => {
+            let params = state
+                .account
+                .as_ref()
+                .filter(|account| account.email == text("email"))
+                .map(|account| account.kdf_params.clone());
+            json(200, "OK", serde_json::json!({ "kdf_params": params }))
+        }
+        ("POST", "login") => {
+            let Some(account) = state.account.clone() else {
+                return wrong();
+            };
+            if account.email != text("email") || account.auth_key != text("auth_key") {
+                return wrong();
+            }
+            let refresh = issue_refresh_token(state);
+            json(
+                200,
+                "OK",
+                serde_json::json!({
+                    "access_token": TOKEN,
+                    "refresh_token": refresh,
+                    "device_id": format!("device-{}", state.next_token),
+                    "kdf_params": account.kdf_params,
+                    "wrapped_vault_key": account.wrapped_vault_key,
+                    "wrapped_nonce": account.wrapped_nonce,
+                }),
+            )
+        }
+        ("POST", "refresh") => {
+            if !state.refresh_tokens.remove(&text("refresh_token")) {
+                return detail(401, "Unauthorized", "invalid refresh token");
+            }
+            let refresh = issue_refresh_token(state);
+            json(
+                200,
+                "OK",
+                serde_json::json!({
+                    "access_token": TOKEN,
+                    "refresh_token": refresh,
+                    "device_id": "device-1",
+                }),
+            )
+        }
+        ("POST", "password") => {
+            if !signed_in(request) {
+                return detail(401, "Unauthorized", "invalid token");
+            }
+            let Some(account) = state.account.as_mut() else {
+                return wrong();
+            };
+            if account.auth_key != text("current_auth_key") {
+                return wrong();
+            }
+            account.auth_key = text("auth_key");
+            account.kdf_params = value["kdf_params"].clone();
+            account.wrapped_vault_key = text("wrapped_vault_key");
+            account.wrapped_nonce = text("wrapped_nonce");
+            (204, "No Content", "application/json", Vec::new())
+        }
+        _ => detail(404, "Not Found", "not found"),
     }
+}
+
+fn route(state: &mut Inner, request: &Recorded, body: Vec<u8>) -> Reply {
     let (path, query) = request
         .path
         .split_once('?')
         .unwrap_or((request.path.as_str(), ""));
+    if let Some(rest) = path.strip_prefix("/api/v1/auth/") {
+        return auth_route(state, request, rest, &body);
+    }
+    if !signed_in(request) {
+        return detail(401, "Unauthorized", "invalid token");
+    }
     if let Some(rest) = path.strip_prefix("/api/v1/items") {
         return items_route(state, request, rest, query, &body);
     }
