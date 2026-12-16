@@ -5,7 +5,7 @@ import { PasswordField } from "../../components/PasswordField";
 import { formatDuration } from "../../lib/format";
 import { api, toMessage, type SyncStatus } from "../../lib/ipc";
 import { SignOutConfirm } from "../sync/SignOutConfirm";
-import "./auth.css";
+import { AuthLayout, RecoveryKeyLink, SoonButton } from "./AuthLayout";
 
 type Props = {
   onUnlocked: () => void;
@@ -76,26 +76,24 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
 
   const configured = account?.configured ?? false;
 
+  const sub =
+    configured && account?.email
+      ? `${account.email}${account.server_url ? ` on ${serverHost(account.server_url)}` : ""}`
+      : "Your passwords, SSH keys, hosts and notes are decrypted on this device.";
+
   return (
-    <div className="auth-screen">
-      <main className="auth-panel">
-        <div className="auth-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <Icon name="lock" />
-          </span>
-          <span className="brand-name">MyVault</span>
-        </div>
-
-        <div>
-          <h1 className="auth-title">Unlock your vault</h1>
-          {configured && account?.email && (
-            <p className="auth-sub">
-              {account.email}
-              {account.server_url ? ` on ${serverHost(account.server_url)}` : ""}
-            </p>
-          )}
-        </div>
-
+    <>
+      <AuthLayout
+        title="Unlock your vault"
+        sub={sub}
+        after={
+          <div className="auth-after">
+            <button type="button" className="btn-link btn-link-danger" onClick={() => setConfirmingSignOut(true)}>
+              {configured ? "Sign out and remove this device’s copy…" : "Remove this vault from this device…"}
+            </button>
+          </div>
+        }
+      >
         {lockReason === "idle" && (
           <p className="notice auth-reason" role="status">
             <Icon name="lock" />
@@ -112,25 +110,23 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
             value={password}
             onChange={setPassword}
             autoComplete="current-password"
+            placeholder="Enter master password"
             autoFocus
             large
+            labelAction={<RecoveryKeyLink />}
           />
           {error && (
             <p className="error-text" role="alert">
               {error}
             </p>
           )}
-          <button className="btn btn-primary btn-large" type="submit" disabled={!canSubmit}>
+          <button className="btn btn-primary btn-large auth-wide" type="submit" disabled={!canSubmit}>
+            <Icon name="unlock" />
             {busy ? "Unlocking…" : "Unlock"}
           </button>
         </form>
-
-        <div className="auth-foot">
-          <button type="button" className="btn-link btn-link-danger" onClick={() => setConfirmingSignOut(true)}>
-            {configured ? "Sign out and remove this device’s copy…" : "Remove this vault from this device…"}
-          </button>
-        </div>
-      </main>
+        <SoonButton icon="fingerprint">Unlock with passkey</SoonButton>
+      </AuthLayout>
 
       {confirmingSignOut && (
         <SignOutConfirm
@@ -140,6 +136,7 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
           onCancel={() => setConfirmingSignOut(false)}
         />
       )}
-    </div>
+    </>
   );
 }
+

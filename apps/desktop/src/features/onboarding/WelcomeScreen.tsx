@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
 import { api, toMessage } from "../../lib/ipc";
-import "../lock/auth.css";
+import { AuthLayout, RecoveryKeyLink, SoonButton } from "../lock/AuthLayout";
 
 type Props = {
   onUnlocked: () => void;
@@ -38,20 +38,68 @@ const CREATE_STEPS: { key: CreateStep; label: string }[] = [
 function StepProgress({ current }: { current: CreateStep }) {
   const index = CREATE_STEPS.findIndex((step) => step.key === current);
   return (
-    <ol className="steps" aria-label="Account setup">
-      {CREATE_STEPS.map((step, position) => (
-        <li
-          key={step.key}
-          className={position < index ? "is-done" : position === index ? "is-current" : undefined}
-          aria-current={position === index ? "step" : undefined}
-        >
-          <span className="step-marker" aria-hidden="true">
-            {position < index ? <Icon name="check" size={12} /> : position + 1}
-          </span>
-          {step.label}
-        </li>
-      ))}
-    </ol>
+    <div className="steps">
+      <ol className="steps-bars" aria-label="Account setup">
+        {CREATE_STEPS.map((step, position) => (
+          <li
+            key={step.key}
+            className={position <= index ? "is-on" : undefined}
+            aria-current={position === index ? "step" : undefined}
+          >
+            <span className="visually-hidden">
+              {position < index ? `${step.label}, done` : step.label}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <span className="steps-label" aria-hidden="true">
+        Step {index + 1} of {CREATE_STEPS.length}
+      </span>
+    </div>
+  );
+}
+
+/** Rough entropy from length and the character sets used. */
+function estimateBits(pwd: string): number {
+  const pool =
+    (/[a-z]/.test(pwd) ? 26 : 0) +
+    (/[A-Z]/.test(pwd) ? 26 : 0) +
+    (/[0-9]/.test(pwd) ? 10 : 0) +
+    (/[^a-zA-Z0-9]/.test(pwd) ? 33 : 0);
+  return pool === 0 ? 0 : Math.round(pwd.length * Math.log2(pool));
+}
+
+function Complexity({ password, confirm }: { password: string; confirm: string }) {
+  const strength = evaluatePasswordStrength(password);
+  const checks = [
+    { label: "12+ characters", met: password.length >= 12 },
+    { label: "Upper & lowercase", met: /[a-z]/.test(password) && /[A-Z]/.test(password) },
+    { label: "Number & symbol", met: /[0-9]/.test(password) && /[^a-zA-Z0-9]/.test(password) },
+    { label: "Passwords match", met: password.length > 0 && password === confirm },
+  ];
+  return (
+    <div className={`complexity strength is-${strength.score}`}>
+      <div className="complexity-head">
+        <span className="complexity-title">Complexity</span>
+        <span className="complexity-score mono">
+          {password.length > 0 ? `${estimateBits(password)} bits • ${strength.label}` : "Not set"}
+        </span>
+      </div>
+      <span className="strength-segments" aria-hidden="true">
+        {[1, 2, 3, 4].map((segment) => (
+          <span key={segment} className={segment <= strength.score ? "is-on" : undefined} />
+        ))}
+      </span>
+      <ul className="complexity-checks">
+        {checks.map((check) => (
+          <li key={check.label} className={check.met ? "is-met" : undefined}>
+            <Icon name={check.met ? "checkCircle" : "circle"} size={16} />
+            {check.label}
+            <span className="visually-hidden">{check.met ? ", done" : ", not yet"}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -80,7 +128,6 @@ export function WelcomeScreen({ onUnlocked }: Props) {
   const creating = mode === "create";
   const tooShort = creating && password.length > 0 && password.length < 8;
   const mismatch = creating && confirm.length > 0 && confirm !== password;
-  const strength = evaluatePasswordStrength(password);
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -254,7 +301,8 @@ export function WelcomeScreen({ onUnlocked }: Props) {
   const feedback = (
     <>
       {message && (
-        <p className="success-text" role="status">
+        <p className="auth-status" role="status">
+          <Icon name="checkCircle" />
           {message}
         </p>
       )}
@@ -266,254 +314,258 @@ export function WelcomeScreen({ onUnlocked }: Props) {
     </>
   );
 
+  const emailField = (
+    <div className="field">
+      <label htmlFor="welcome-email">{creating ? "Work or personal email" : "Account email"}</label>
+      <div className="input-group">
+        <Icon name="mail" />
+        <input
+          id="welcome-email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          autoFocus
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </div>
+    </div>
+  );
+
+  let title: string;
+  let sub: ReactNode;
+  if (creating) {
+    if (createStep === "email") {
+      title = "Enter your email";
+      sub = "We’ll send a 6-digit code to confirm it’s yours.";
+    } else if (createStep === "otp") {
+      title = "Check your email";
+      sub = (
+        <>
+          We sent a 6-digit code to <strong>{email.trim()}</strong>.
+        </>
+      );
+    } else {
+      title = "Set master password";
+      sub = "It derives your encryption key on this device and never leaves it.";
+    }
+  } else if (signinStep === "email") {
+    title = "Sign in";
+    sub = "Passwords, SSH keys, hosts and notes, decrypted only on your device.";
+  } else {
+    title = "Welcome back";
+    sub = (
+      <>
+        Enter the master password for <strong>{email.trim()}</strong>.
+      </>
+    );
+  }
+
   return (
-    <div className="auth-screen">
-      <main className="auth-panel">
-        <div className="auth-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <Icon name="lock" />
-          </span>
-          <span className="brand-name">MyVault</span>
-        </div>
+    <AuthLayout title={title} sub={sub} above={creating ? <StepProgress current={createStep} /> : undefined}>
+      <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
+        <button
+          type="button"
+          className="segmented-option"
+          aria-pressed={!creating}
+          onClick={() => switchMode("signin")}
+        >
+          Sign in
+        </button>
+        <button
+          type="button"
+          className="segmented-option"
+          aria-pressed={creating}
+          onClick={() => switchMode("create")}
+        >
+          Create account
+        </button>
+      </div>
 
-        <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
+      {creating && createStep === "email" && (
+        <form className="auth-form" onSubmit={handleCreateEmailSubmit}>
+          {emailField}
+          {feedback}
           <button
-            type="button"
-            className="segmented-option"
-            aria-pressed={!creating}
-            onClick={() => switchMode("signin")}
+            className="btn btn-primary btn-large auth-wide"
+            type="submit"
+            disabled={email.trim().length === 0 || busy !== null}
           >
-            Sign in
+            <Icon name="mail" />
+            {busy === "code" ? "Sending code…" : "Continue"}
           </button>
-          <button
-            type="button"
-            className="segmented-option"
-            aria-pressed={creating}
-            onClick={() => switchMode("create")}
-          >
-            Create account
-          </button>
-        </div>
+        </form>
+      )}
 
-        {creating && <StepProgress current={createStep} />}
-
-        {creating && createStep === "email" && (
-          <form className="auth-form" onSubmit={handleCreateEmailSubmit}>
-            <div>
-              <h1 className="auth-title">Enter your email</h1>
-              <p className="auth-sub">We’ll send a 6-digit code to confirm it’s yours.</p>
-            </div>
-            <div className="field">
-              <label htmlFor="welcome-email">Email</label>
-              <input
-                id="welcome-email"
-                className="input"
-                type="email"
-                autoComplete="email"
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            {feedback}
-            <button
-              className="btn btn-primary btn-large"
-              type="submit"
-              disabled={email.trim().length === 0 || busy !== null}
-            >
-              {busy === "code" ? "Sending code…" : "Continue"}
-            </button>
-          </form>
-        )}
-
-        {creating && createStep === "otp" && (
-          <form
-            className="auth-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleVerifyOtp(code);
-            }}
-          >
-            <div>
-              <h1 className="auth-title">Check your email</h1>
-              <p className="auth-sub">
-                We sent a 6-digit code to <strong>{email.trim()}</strong>.
-              </p>
-            </div>
-            <div className="field">
-              <label htmlFor="welcome-code">Verification code</label>
+      {creating && createStep === "otp" && (
+        <form
+          className="auth-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleVerifyOtp(code);
+          }}
+        >
+          <div className="field">
+            <label htmlFor="welcome-code">Verification code</label>
+            <div className="otp">
               <input
                 id="welcome-code"
-                className="input input-code mono"
+                className="otp-input"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                placeholder="123456"
                 maxLength={6}
                 autoFocus
                 value={code}
                 onChange={(e) => handleCodeChange(e.target.value)}
               />
-            </div>
-            <div className="auth-links">
-              <button type="button" className="btn-link" onClick={handleResendCode} disabled={busy !== null}>
-                Resend code
-              </button>
-              <button
-                type="button"
-                className="btn-link"
-                onClick={() => {
-                  setCreateStep("email");
-                  setError(null);
-                  setMessage(null);
-                }}
-              >
-                Change email
-              </button>
-            </div>
-            {feedback}
-            <button
-              className="btn btn-primary btn-large"
-              type="submit"
-              disabled={code.trim().length !== 6 || busy !== null}
-            >
-              {busy === "verify" ? "Verifying…" : "Verify code"}
-            </button>
-          </form>
-        )}
-
-        {creating && createStep === "password" && (
-          <form className="auth-form" onSubmit={handleFinishSignup}>
-            <div>
-              <h1 className="auth-title">Set master password</h1>
-              <p className="verified">
-                <Icon name="check" size={14} />
-                Email verified: {email.trim()}
-              </p>
-            </div>
-
-            <div className="notice">
-              <Icon name="shieldCheck" />
-              <p>
-                <strong>Zero-knowledge security.</strong> Your master password encrypts the vault on this device. It
-                is never sent to the server, so if you lose it, nobody can recover your data.
-              </p>
-            </div>
-
-            <div>
-              <PasswordField
-                id="welcome-password"
-                label="Master password"
-                value={password}
-                onChange={setPassword}
-                autoComplete="new-password"
-                autoFocus
-              />
-              {password.length > 0 && (
-                <div className={`strength is-${strength.score}`}>
-                  <span className="strength-segments" aria-hidden="true">
-                    {[1, 2, 3, 4].map((segment) => (
-                      <span key={segment} className={segment <= strength.score ? "is-on" : undefined} />
-                    ))}
+              <span className="otp-cells" aria-hidden="true">
+                {Array.from({ length: 6 }, (_, index) => (
+                  <span
+                    key={index}
+                    className={`otp-cell${index === Math.min(code.length, 5) ? " is-active" : ""}${
+                      index < code.length ? " is-filled" : ""
+                    }`}
+                  >
+                    {code[index] ?? ""}
                   </span>
-                  <span className="strength-label">Strength: {strength.label}</span>
-                </div>
-              )}
+                ))}
+              </span>
             </div>
+          </div>
+          <div className="auth-links">
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => {
+                setCreateStep("email");
+                setError(null);
+                setMessage(null);
+              }}
+            >
+              Change email
+            </button>
+            <button type="button" className="btn-link" onClick={handleResendCode} disabled={busy !== null}>
+              Resend code
+            </button>
+          </div>
+          {feedback}
+          <button
+            className="btn btn-primary btn-large auth-wide"
+            type="submit"
+            disabled={code.trim().length !== 6 || busy !== null}
+          >
+            <Icon name="check" />
+            {busy === "verify" ? "Verifying…" : "Verify code"}
+          </button>
+        </form>
+      )}
 
-            <PasswordField
-              id="welcome-confirm"
-              label="Confirm master password"
-              value={confirm}
-              onChange={setConfirm}
-              autoComplete="new-password"
+      {creating && createStep === "password" && (
+        <form className="auth-form" onSubmit={handleFinishSignup}>
+          <p className="verified">
+            <Icon name="checkCircle" size={16} />
+            Email verified: {email.trim()}
+          </p>
+
+          <PasswordField
+            id="welcome-password"
+            label="Master password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="new-password"
+            placeholder="Create a strong master password"
+            autoFocus
+          />
+          <PasswordField
+            id="welcome-confirm"
+            label="Confirm master password"
+            icon="lock"
+            value={confirm}
+            onChange={setConfirm}
+            autoComplete="new-password"
+            placeholder="Re-enter master password"
+          />
+
+          <Complexity password={password} confirm={confirm} />
+
+          <div className="field">
+            <label htmlFor="welcome-hint">Password hint (optional)</label>
+            <input
+              id="welcome-hint"
+              className="input"
+              placeholder="A memory trigger, not your password"
+              value={hint}
+              onChange={(e) => setHint(e.target.value)}
             />
+          </div>
 
-            <div className="field">
-              <label htmlFor="welcome-hint">Password hint (optional)</label>
-              <input
-                id="welcome-hint"
-                className="input"
-                placeholder="A memory trigger, not your password"
-                value={hint}
-                onChange={(e) => setHint(e.target.value)}
-              />
-            </div>
+          <div className="notice">
+            <Icon name="shieldCheck" />
+            <p>
+              <strong>Zero-knowledge security.</strong> Your master password is never sent to the server, so if you
+              lose it, nobody can recover your data.
+            </p>
+          </div>
 
-            {tooShort && <p className="hint">Use at least 8 characters.</p>}
-            {mismatch && <p className="hint">Those passwords don't match yet.</p>}
-            {feedback}
+          {tooShort && <p className="hint">Use at least 8 characters.</p>}
+          {mismatch && <p className="hint">Those passwords don't match yet.</p>}
+          {feedback}
 
-            <button
-              className="btn btn-primary btn-large"
-              type="submit"
-              disabled={password.length < 8 || password !== confirm || busy !== null}
-            >
-              {busy === "connect" ? "Creating vault…" : "Create encrypted vault"}
-            </button>
-          </form>
-        )}
+          <button
+            className="btn btn-primary btn-large auth-wide"
+            type="submit"
+            disabled={password.length < 8 || password !== confirm || busy !== null}
+          >
+            <Icon name="addModerator" />
+            {busy === "connect" ? "Creating vault…" : "Create encrypted vault"}
+          </button>
+        </form>
+      )}
 
-        {!creating && signinStep === "email" && (
-          <form className="auth-form" onSubmit={handleSigninEmailSubmit}>
-            <div>
-              <h1 className="auth-title">Sign in</h1>
-              <p className="auth-sub">Enter the email for your MyVault account.</p>
-            </div>
-            <div className="field">
-              <label htmlFor="welcome-email">Email</label>
-              <input
-                id="welcome-email"
-                className="input"
-                type="email"
-                autoComplete="email"
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
+      {!creating && signinStep === "email" && (
+        <form className="auth-form" onSubmit={handleSigninEmailSubmit}>
+          {emailField}
 
-            {unknownAccount && (
-              <div className="notice notice-warn">
-                <Icon name="alert" />
-                <div className="notice-body">
-                  <p>
-                    No account found for <strong>{email.trim()}</strong>.
-                  </p>
-                  <button type="button" className="btn" onClick={() => switchMode("create")}>
-                    Create an account with this email
-                  </button>
-                </div>
+          {unknownAccount && (
+            <div className="notice notice-warn">
+              <Icon name="alert" />
+              <div className="notice-body">
+                <p>
+                  No account found for <strong>{email.trim()}</strong>.
+                </p>
+                <button type="button" className="btn btn-small" onClick={() => switchMode("create")}>
+                  Create an account with this email
+                </button>
               </div>
-            )}
-
-            {feedback}
-            <button
-              className="btn btn-primary btn-large"
-              type="submit"
-              disabled={email.trim().length === 0 || busy !== null}
-            >
-              {busy === "prelogin" ? "Checking…" : "Continue"}
-            </button>
-          </form>
-        )}
-
-        {!creating && signinStep === "password" && (
-          <form className="auth-form" onSubmit={handleSigninPasswordSubmit}>
-            <div>
-              <h1 className="auth-title">Welcome back</h1>
-              <p className="auth-sub">
-                Enter the master password for <strong>{email.trim()}</strong>.
-              </p>
             </div>
+          )}
 
+          {feedback}
+          <button
+            className="btn btn-primary btn-large auth-wide"
+            type="submit"
+            disabled={email.trim().length === 0 || busy !== null}
+          >
+            <Icon name="forward" />
+            {busy === "prelogin" ? "Checking…" : "Continue"}
+          </button>
+        </form>
+      )}
+
+      {!creating && signinStep === "password" && (
+        <>
+          <form className="auth-form" onSubmit={handleSigninPasswordSubmit}>
             <PasswordField
               id="welcome-password"
               label="Master password"
               value={password}
               onChange={setPassword}
               autoComplete="current-password"
+              placeholder="Enter master password"
               autoFocus
               large
+              labelAction={<RecoveryKeyLink />}
             />
 
             <div className="auth-links">
@@ -536,15 +588,17 @@ export function WelcomeScreen({ onUnlocked }: Props) {
 
             {feedback}
             <button
-              className="btn btn-primary btn-large"
+              className="btn btn-primary btn-large auth-wide"
               type="submit"
               disabled={password.length === 0 || busy !== null}
             >
+              <Icon name="unlock" />
               {busy === "connect" ? "Unlocking…" : "Unlock vault"}
             </button>
           </form>
-        )}
-      </main>
-    </div>
+          <SoonButton icon="fingerprint">Unlock with passkey</SoonButton>
+        </>
+      )}
+    </AuthLayout>
   );
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Icon } from "./components/Icon";
-import "./features/lock/auth.css";
+import { AuthLayout } from "./features/lock/AuthLayout";
 import { LockScreen } from "./features/lock/LockScreen";
 import { WelcomeScreen } from "./features/onboarding/WelcomeScreen";
 import { VaultShell } from "./features/vault/VaultShell";
@@ -70,26 +69,17 @@ export default function App() {
 
   if (error) {
     return (
-      <div className="auth-screen">
-        <main className="auth-panel">
-          <div className="auth-brand">
-            <span className="brand-mark" aria-hidden="true">
-              <Icon name="lock" />
-            </span>
-            <span className="brand-name">MyVault</span>
-          </div>
-          <h1 className="auth-title">The vault couldn’t be opened</h1>
-          <p className="error-text" role="alert">
-            {error}
-          </p>
-        </main>
-      </div>
+      <AuthLayout title="The vault couldn’t be opened">
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      </AuthLayout>
     );
   }
 
   if (!status) {
     return (
-      <div className="auth-screen">
+      <div className="auth-loading">
         <p className="muted">Opening vault…</p>
       </div>
     );
