@@ -75,6 +75,7 @@ mod tests {
     fn sample_login(name: &str) -> ItemPayload {
         ItemPayload::Login {
             schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
             name: name.to_string(),
             username: "user@example.com".to_string(),
             password: "s3cret-password".to_string(),

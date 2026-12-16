@@ -131,6 +131,8 @@ pub fn run() {
         commands::item_get,
         commands::item_save,
         commands::item_delete,
+        commands::item_set_favorite,
+        commands::item_set_folder,
         commands::item_copy_field,
         commands::generator_generate,
         commands::settings_get,

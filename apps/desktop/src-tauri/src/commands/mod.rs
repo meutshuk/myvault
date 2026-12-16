@@ -85,6 +85,26 @@ pub fn item_delete(state: State<AppState>, id: String) -> Result<()> {
 }
 
 #[tauri::command]
+pub fn item_set_favorite(state: State<AppState>, id: String, favorite: bool) -> Result<()> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::set_favorite(&conn, &session, &id, favorite)
+}
+
+#[tauri::command]
+pub fn item_set_folder(
+    state: State<AppState>,
+    id: String,
+    folder_id: Option<String>,
+) -> Result<()> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::set_folder(&conn, &session, &id, folder_id)
+}
+
+#[tauri::command]
 pub fn item_copy_field(state: State<AppState>, id: String, field: String) -> Result<()> {
     let clear_after = Duration::from_secs(state.settings().clipboard_clear_secs);
     let conn = state.db();

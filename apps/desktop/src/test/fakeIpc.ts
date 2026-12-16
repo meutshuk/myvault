@@ -9,6 +9,8 @@ export const fakeApi = {
   itemGet: vi.fn(),
   itemSave: vi.fn(),
   itemDelete: vi.fn(),
+  itemSetFavorite: vi.fn(),
+  itemSetFolder: vi.fn(),
   itemCopyField: vi.fn(),
   generatePassword: vi.fn(),
   sshKeyGenerate: vi.fn(),

@@ -257,6 +257,7 @@ pub fn import_bitwarden_json(json_str: &str) -> Result<Vec<ItemPayload>> {
                 };
                 result.push(ItemPayload::Login {
                     schema_version: SCHEMA_VERSION,
+                    meta: Default::default(),
                     name,
                     username,
                     password,
@@ -267,6 +268,7 @@ pub fn import_bitwarden_json(json_str: &str) -> Result<Vec<ItemPayload>> {
             Some(2) => {
                 result.push(ItemPayload::Note {
                     schema_version: SCHEMA_VERSION,
+                    meta: Default::default(),
                     name,
                     content: notes,
                 });
@@ -283,6 +285,7 @@ pub fn import_bitwarden_json(json_str: &str) -> Result<Vec<ItemPayload>> {
                         .collect();
                     result.push(ItemPayload::Login {
                         schema_version: SCHEMA_VERSION,
+                        meta: Default::default(),
                         name,
                         username,
                         password,
@@ -401,6 +404,7 @@ pub fn import_1password_csv(csv_str: &str) -> Result<Vec<ItemPayload>> {
         if item_type.contains("note") {
             result.push(ItemPayload::Note {
                 schema_version: SCHEMA_VERSION,
+                meta: Default::default(),
                 name,
                 content: notes,
             });
@@ -417,6 +421,7 @@ pub fn import_1password_csv(csv_str: &str) -> Result<Vec<ItemPayload>> {
 
             result.push(ItemPayload::Login {
                 schema_version: SCHEMA_VERSION,
+                meta: Default::default(),
                 name,
                 username,
                 password,
@@ -436,6 +441,7 @@ mod tests {
     fn sample_login(name: &str) -> ItemPayload {
         ItemPayload::Login {
             schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
             name: name.to_string(),
             username: "alex@example.com".to_string(),
             password: "super-secret-password".to_string(),
@@ -450,6 +456,7 @@ mod tests {
     fn sample_note(name: &str) -> ItemPayload {
         ItemPayload::Note {
             schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
             name: name.to_string(),
             content: "Plaintext secure notes content".to_string(),
         }

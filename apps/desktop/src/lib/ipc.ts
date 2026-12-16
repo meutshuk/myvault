@@ -3,7 +3,13 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type ItemType = "login" | "note" | "ssh_key" | "ssh_host";
 
-export type LoginItem = {
+/** Organisation data every item carries. Missing means "not a favorite, no folder". */
+export type ItemMeta = {
+  favorite?: boolean;
+  folder_id?: string | null;
+};
+
+export type LoginItem = ItemMeta & {
   type: "login";
   schema_version?: number;
   name: string;
@@ -13,14 +19,14 @@ export type LoginItem = {
   notes: string;
 };
 
-export type NoteItem = {
+export type NoteItem = ItemMeta & {
   type: "note";
   schema_version?: number;
   name: string;
   content: string;
 };
 
-export type SshKeyItem = {
+export type SshKeyItem = ItemMeta & {
   type: "ssh_key";
   schema_version?: number;
   name: string;
@@ -41,7 +47,7 @@ export type SshHostKey = {
   added_at: string;
 };
 
-export type SshHostItem = {
+export type SshHostItem = ItemMeta & {
   type: "ssh_host";
   schema_version?: number;
   name: string;
@@ -61,6 +67,8 @@ export type ItemIndexEntry = {
   name: string;
   username: string | null;
   subtitle?: string | null;
+  favorite?: boolean;
+  folder_id?: string | null;
   updated_at: string;
 };
 
@@ -165,6 +173,10 @@ export const api = {
   itemSave: (id: string | null, payload: ItemPayload) =>
     invoke<string>("item_save", { id, payload }),
   itemDelete: (id: string) => invoke<void>("item_delete", { id }),
+  itemSetFavorite: (id: string, favorite: boolean) =>
+    invoke<void>("item_set_favorite", { id, favorite }),
+  itemSetFolder: (id: string, folderId: string | null) =>
+    invoke<void>("item_set_folder", { id, folderId }),
   itemCopyField: (id: string, field: string) =>
     invoke<void>("item_copy_field", { id, field }),
 
