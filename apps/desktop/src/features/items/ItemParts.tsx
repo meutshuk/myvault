@@ -140,22 +140,6 @@ export function FolderCard({ folders, value, onChange }: FolderCardProps) {
   );
 }
 
-/** Attachments are not in the vault yet; the card shows where they will go. */
-export function AttachmentsCard() {
-  return (
-    <section className="card cell-stack is-soon" aria-label="Attachments, coming soon">
-      <div className="cell-head">
-        <span className="cell-head-title">
-          <Icon name="attach" />
-          Attachments
-        </span>
-        <span className="soon">Soon</span>
-      </div>
-      <p className="hint">Files you attach will be encrypted with the rest of the item.</p>
-    </section>
-  );
-}
-
 type NoteCardProps = {
   id: string;
   label?: string;

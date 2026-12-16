@@ -34,6 +34,8 @@ function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
       lastSyncedAt: null,
       error: null,
       syncing: false,
+      attachmentsBlocked: 0,
+      attachmentsMissing: 0,
       syncNow: vi.fn(),
     },
     autoLockSecs: 300,
@@ -192,6 +194,8 @@ describe("Sidebar", () => {
         lastSyncedAt: new Date(),
         error: null,
         syncing: false,
+        attachmentsBlocked: 0,
+        attachmentsMissing: 0,
         syncNow: vi.fn(),
       },
     });
@@ -214,11 +218,62 @@ describe("Sidebar", () => {
         lastSyncedAt: null,
         error: "connection refused",
         syncing: false,
+        attachmentsBlocked: 0,
+        attachmentsMissing: 0,
         syncNow,
       },
     });
     expect(screen.getByText(/1 change waiting to sync/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(syncNow).toHaveBeenCalled();
+  });
+
+  it("says when files could not be uploaded", () => {
+    const sync = (attachmentsBlocked: number) => ({
+      status: {
+        configured: true,
+        server_url: "https://vault.example.com",
+        email: "user@example.com",
+        device_id: "d1",
+        pending_changes: 0,
+        pending_uploads: attachmentsBlocked,
+      },
+      lastSyncedAt: new Date(),
+      error: null,
+      syncing: false,
+      attachmentsBlocked,
+      attachmentsMissing: 0,
+      syncNow: vi.fn(),
+    });
+    renderSidebar({ sync: sync(2) });
+    expect(screen.getByText("2 files couldn’t upload. Storage may be full.")).toBeInTheDocument();
+    expect(screen.getByText("Synced just now")).toBeInTheDocument();
+  });
+
+  it("says nothing about files when all of them uploaded", () => {
+    renderSidebar();
+    expect(screen.queryByText(/couldn’t upload/i)).not.toBeInTheDocument();
+  });
+
+  it("uses the singular for one file that could not upload", () => {
+    renderSidebar({
+      sync: {
+        status: {
+          configured: true,
+          server_url: "https://vault.example.com",
+          email: "user@example.com",
+          device_id: "d1",
+          pending_changes: 0,
+          pending_uploads: 1,
+        },
+        lastSyncedAt: new Date(),
+        error: null,
+        syncing: false,
+        attachmentsBlocked: 1,
+        attachmentsMissing: 0,
+        syncNow: vi.fn(),
+      },
+    });
+    expect(screen.getByText("1 file couldn’t upload. Storage may be full.")).toBeInTheDocument();
   });
 });

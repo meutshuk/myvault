@@ -480,6 +480,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
         onEdit={editPayload}
         onConnect={(id) => void connectToHost(id)}
         onSelect={selectItem}
+        refreshKey={sync.lastSyncedAt?.getTime() ?? 0}
         onChanged={() => {
           void loadItems();
           requestSync();

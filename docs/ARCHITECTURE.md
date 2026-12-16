@@ -187,8 +187,8 @@ Set `MYVAULT_LOG=0` to silence it.
 | 3     | Zero-knowledge sync backend              | done        |
 | 3.5   | Account-first onboarding, OTP, auto-sync | done        |
 | 4     | Import/export, packaging, release        | done        |
-| 5A    | Favorites, folders, credit cards         | planned     |
-| 5B    | One-time codes (TOTP)                    | planned     |
-| 5C    | Encrypted attachments + sync             | planned     |
+| 5A    | Favorites, folders, credit cards         | done        |
+| 5B    | One-time codes (TOTP)                    | done        |
+| 5C    | Encrypted attachments + sync             | done        |
 | 5D    | Change password, recovery kit            | planned     |
 | 5E    | Touch ID unlock                          | planned     |

@@ -555,6 +555,14 @@ button.sync-card:hover {
   margin-top: 4px;
 }
 
+.sync-card.is-warn {
+  border-color: var(--outline);
+}
+
+.sync-card.is-warn .sync-sub:last-child {
+  color: var(--on-surface);
+}
+
 .sync-card.is-error .sync-retry {
   color: var(--on-error-container);
   text-decoration: underline;

@@ -19,6 +19,7 @@ export function SignOutConfirm({ status, busy, onConfirm, onCancel }: Props) {
   const cancel = useRef<HTMLButtonElement>(null);
   const configured = status?.configured ?? false;
   const pending = status?.pending_changes ?? 0;
+  const uploads = status?.pending_uploads ?? 0;
 
   return (
     <Dialog
@@ -38,14 +39,19 @@ export function SignOutConfirm({ status, busy, onConfirm, onCancel }: Props) {
           ? "This removes the vault from this computer. Your items stay in your account and come back when you sign in again."
           : "This vault isn’t synced to an account, so every item in it is deleted for good."}
       </p>
-      {configured && pending > 0 && (
+      {configured && pending + uploads > 0 && (
         <div className="notice notice-danger" role="alert">
           <Icon name="alert" />
           <p>
-            {pending === 1
-              ? "1 change made on this device hasn’t synced yet and will be lost."
-              : `${pending} changes made on this device haven’t synced yet and will be lost.`}{" "}
-            To keep {pending === 1 ? "it" : "them"}, unlock and sync before signing out.
+            {pending > 0 &&
+              (pending === 1
+                ? "1 change made on this device hasn’t synced yet and will be lost. "
+                : `${pending} changes made on this device haven’t synced yet and will be lost. `)}
+            {uploads > 0 &&
+              (uploads === 1
+                ? "1 file saved on this device hasn’t uploaded yet and will be lost. "
+                : `${uploads} files saved on this device haven’t uploaded yet and will be lost. `)}
+            To keep {pending + uploads === 1 ? "it" : "them"}, unlock and sync before signing out.
           </p>
         </div>
       )}

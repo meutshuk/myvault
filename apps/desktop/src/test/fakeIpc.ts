@@ -62,5 +62,6 @@ export function resetFakeApi() {
   fakeApi.syncStatus.mockResolvedValue(unconfiguredSync);
   fakeApi.syncDevices.mockResolvedValue([]);
   fakeApi.folderList.mockResolvedValue([]);
+  fakeApi.attachmentList.mockResolvedValue([]);
   fakeApi.settingsSet.mockResolvedValue(undefined);
 }

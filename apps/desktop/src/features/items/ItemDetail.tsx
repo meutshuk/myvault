@@ -8,7 +8,8 @@ import { formatDate } from "../../lib/format";
 import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
 import { formatExpiry, groupNumber, maskNumber } from "./cardFields";
 import { OneTimeCode } from "./OneTimeCode";
-import { AttachmentsCard, FavoriteButton, FieldCard, ValueRow } from "./ItemParts";
+import { AttachmentsCard } from "./AttachmentsCard";
+import { FavoriteButton, FieldCard, ValueRow } from "./ItemParts";
 
 type Props = {
   id: string;
@@ -22,6 +23,8 @@ type Props = {
   onChanged?: () => void;
   /** Open another item, such as the key an SSH host signs in with. */
   onSelect?: (id: string) => void;
+  /** Changes when a sync finishes, so files that have just arrived show up. */
+  refreshKey?: number;
 };
 
 type CopyField =
@@ -210,6 +213,7 @@ export function ItemDetail({
   onConnect,
   onChanged,
   onSelect,
+  refreshKey = 0,
 }: Props) {
   const [payload, setPayload] = useState<ItemPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -597,7 +601,7 @@ export function ItemDetail({
         </>
       )}
 
-      <AttachmentsCard />
+      <AttachmentsCard itemId={id} mode="manage" refreshKey={refreshKey} onChanged={onChanged} />
 
       {entry && <p className="hint detail-edited">Edited {formatDate(entry.updated_at)}</p>}
     </article>

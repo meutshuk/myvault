@@ -256,6 +256,13 @@ export function ImpexPanel({ onImported }: Props) {
 
       {activeTab === "export" && (
         <div className="form-stack">
+          <div className="notice" role="note">
+            <Icon name="attach" />
+            <p>
+              Attached files aren’t part of a backup or a CSV. They stay in your account and keep syncing between
+              your devices, so keep the files themselves somewhere safe too if you need copies.
+            </p>
+          </div>
           <form className="form-card" onSubmit={submitEncryptedExport}>
             <h3 className="card-title">Encrypted backup (.myvault)</h3>
             <p className="settings-help">

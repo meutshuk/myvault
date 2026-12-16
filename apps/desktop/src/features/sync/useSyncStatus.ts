@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, onSyncCompleted, onSyncFailed, toMessage, type SyncStatus } from "../../lib/ipc";
+import { api, onSyncCompleted, onSyncFailed, toMessage, type SyncReport, type SyncStatus } from "../../lib/ipc";
 
 export type SyncState = {
   status: SyncStatus | null;
   lastSyncedAt: Date | null;
   error: string | null;
   syncing: boolean;
+  /** Files the last sync could not upload (too big, account full). They are tried again. */
+  attachmentsBlocked: number;
+  /** Files items refer to that this device has not downloaded yet. */
+  attachmentsMissing: number;
 };
+
+function fileCounts(report: SyncReport | undefined) {
+  return {
+    attachmentsBlocked: report?.attachments_blocked ?? 0,
+    attachmentsMissing: report?.attachments_missing ?? 0,
+  };
+}
 
 /**
  * Tracks what the sidebar shows about sync: whether an account is connected,
@@ -19,6 +30,8 @@ export function useSyncStatus(onCompleted?: () => void) {
     lastSyncedAt: null,
     error: null,
     syncing: false,
+    attachmentsBlocked: 0,
+    attachmentsMissing: 0,
   });
   const completed = useRef(onCompleted);
   useEffect(() => {
@@ -37,8 +50,14 @@ export function useSyncStatus(onCompleted?: () => void) {
   const syncNow = useCallback(async () => {
     setState((current) => ({ ...current, syncing: true }));
     try {
-      await api.syncNow();
-      setState((current) => ({ ...current, syncing: false, error: null, lastSyncedAt: new Date() }));
+      const report = await api.syncNow();
+      setState((current) => ({
+        ...current,
+        ...fileCounts(report),
+        syncing: false,
+        error: null,
+        lastSyncedAt: new Date(),
+      }));
     } catch (err) {
       setState((current) => ({ ...current, syncing: false, error: toMessage(err) }));
     }
@@ -51,8 +70,8 @@ export function useSyncStatus(onCompleted?: () => void) {
 
   useEffect(() => {
     const listeners = [
-      onSyncCompleted(() => {
-        setState((current) => ({ ...current, error: null, lastSyncedAt: new Date() }));
+      onSyncCompleted((report) => {
+        setState((current) => ({ ...current, ...fileCounts(report), error: null, lastSyncedAt: new Date() }));
         void refreshStatus();
         completed.current?.();
       }),

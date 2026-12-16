@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAgo, formatDate, formatDuration, formatElapsed, formatRelative } from "./format";
+import { formatAgo, formatBytes, formatDate, formatDuration, formatElapsed, formatRelative } from "./format";
 
 const now = new Date("2026-12-12T12:00:00Z");
 
@@ -57,5 +57,23 @@ describe("formatElapsed", () => {
     expect(formatElapsed(0, 12_000)).toBe("<1 min");
     expect(formatElapsed(0, 14 * 60_000)).toBe("14 min");
     expect(formatElapsed(0, 125 * 60_000)).toBe("2 h 5 min");
+  });
+});
+
+describe("formatBytes", () => {
+  it("uses bytes, then KB, then MB", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(850)).toBe("850 B");
+    expect(formatBytes(1024)).toBe("1 KB");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(12 * 1024)).toBe("12 KB");
+    expect(formatBytes(1_468_006)).toBe("1.4 MB");
+    expect(formatBytes(10 * 1024 * 1024)).toBe("10 MB");
+    expect(formatBytes(3 * 1024 ** 3)).toBe("3 GB");
+  });
+
+  it("shows nothing for a size that makes no sense", () => {
+    expect(formatBytes(-1)).toBe("");
+    expect(formatBytes(Number.NaN)).toBe("");
   });
 });
