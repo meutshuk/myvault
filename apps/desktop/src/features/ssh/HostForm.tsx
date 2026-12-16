@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
 
 import { FingerprintArt } from "../../components/FingerprintArt";
+import { Icon } from "../../components/Icon";
 import { formatDate } from "../../lib/format";
 import { toMessage, type ItemIndexEntry, type ItemPayload, type SshAuth, type SshHostItem, type SshHostKey } from "../../lib/ipc";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
 import "../items/editor.css";
 
 type Props = {
@@ -34,7 +36,7 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
   );
 
   function validate(): string | null {
-    if (name.trim().length === 0) return "Give this server a name.";
+    if (name.trim().length === 0) return "Give this SSH host a title.";
     if (hostname.trim().length === 0) return "Enter a hostname or IP address.";
     if (username.trim().length === 0) return "Enter the SSH username.";
     const parsedPort = Number(port);
@@ -89,57 +91,63 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
   }
 
   return (
-    <form className="editor" onSubmit={submit}>
-      <h1 className="page-title">{editing ? "Edit server" : "New server"}</h1>
-      <p className="editor-intro">
-        MyVault connects straight from this computer. The server’s host key is checked the first time you
-        connect.
-      </p>
+    <form className="pane editor" onSubmit={submit}>
+      <h1 className="visually-hidden">{editing ? "Edit SSH host" : "New SSH host"}</h1>
+      <EditorBar onCancel={onCancel} submitLabel={editing ? "Save changes" : "Create SSH host"} busy={busy} />
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
 
-      <div className="field">
-        <label htmlFor="host-name">Name</label>
-        <input id="host-name" className="input" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
-      </div>
+      <TitleCard id="host-name" kind="SSH host" value={name} onChange={setName} autoFocus />
+      <FolderCard />
 
-      <div className="field-pair">
-        <div className="field">
-          <label htmlFor="host-hostname">Hostname or IP address</label>
+      <FieldCard>
+        <div className="field-cell-grid">
+          <div className="field-cell">
+            <label htmlFor="host-hostname" className="cell-label">
+              Hostname or IP address
+            </label>
+            <input
+              id="host-hostname"
+              className="cell-input mono"
+              spellCheck={false}
+              placeholder="server.example.com"
+              value={hostname}
+              onChange={(event) => setHostname(event.target.value)}
+            />
+          </div>
+          <div className="field-cell">
+            <label htmlFor="host-port" className="cell-label">
+              Port
+            </label>
+            <input
+              id="host-port"
+              className="cell-input mono"
+              inputMode="numeric"
+              value={port}
+              onChange={(event) => setPort(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="field-cell">
+          <label htmlFor="host-username" className="cell-label">
+            Username
+          </label>
           <input
-            id="host-hostname"
-            className="input mono"
+            id="host-username"
+            className="cell-input mono"
             spellCheck={false}
-            value={hostname}
-            onChange={(event) => setHostname(event.target.value)}
+            placeholder="deploy"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
           />
         </div>
-        <div className="field">
-          <label htmlFor="host-port">Port</label>
-          <input
-            id="host-port"
-            className="input mono"
-            inputMode="numeric"
-            value={port}
-            onChange={(event) => setPort(event.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="field">
-        <label htmlFor="host-username">Username</label>
-        <input
-          id="host-username"
-          className="input mono"
-          spellCheck={false}
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-      </div>
-
-      <div className="field">
-        <span className="field-label" id="host-auth-label">
-          Sign in with
-        </span>
-        <div className="choice-row">
+        <div className="field-cell">
+          <span className="cell-label" id="host-auth-label">
+            Sign in with
+          </span>
           <div className="segmented" role="group" aria-labelledby="host-auth-label">
             <button
               type="button"
@@ -165,45 +173,43 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
             </button>
           </div>
         </div>
-      </div>
+        <div className="field-cell">
+          <label htmlFor="host-reference" className="cell-label">
+            {method === "key" ? "Identity key" : "Login"}
+          </label>
+          <select
+            id="host-reference"
+            className="cell-input cell-select"
+            value={referenceId}
+            onChange={(event) => setReferenceId(event.target.value)}
+          >
+            <option value="">Choose…</option>
+            {referenceOptions.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+          {referenceOptions.length === 0 && (
+            <p className="hint">
+              {method === "key"
+                ? "No SSH keys saved yet. Add one from New item, then come back."
+                : "No logins saved yet. Add one from New item, then come back."}
+            </p>
+          )}
+        </div>
+      </FieldCard>
 
-      <div className="field">
-        <label htmlFor="host-reference">{method === "key" ? "Key" : "Login"}</label>
-        <select
-          id="host-reference"
-          className="input"
-          value={referenceId}
-          onChange={(event) => setReferenceId(event.target.value)}
-        >
-          <option value="">Choose…</option>
-          {referenceOptions.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.name}
-            </option>
-          ))}
-        </select>
-        {referenceOptions.length === 0 && (
-          <p className="hint">
-            {method === "key"
-              ? "No SSH keys saved yet. Add one from New item, then come back."
-              : "No logins saved yet. Add one from New item, then come back."}
-          </p>
-        )}
-      </div>
-
-      <div className="field">
-        <label htmlFor="host-notes">Notes</label>
-        <textarea
-          id="host-notes"
-          className="textarea textarea-prose"
-          value={notes}
-          onChange={(event) => setNotes(event.target.value)}
-        />
-      </div>
+      <NoteCard id="host-notes" label="Notes" value={notes} onChange={setNotes} placeholder="Owner, purpose, maintenance window…" />
 
       {editing && hostKeys.length > 0 && (
-        <div className="field">
-          <span className="field-label">Trusted host keys</span>
+        <section className="card cell-stack" aria-labelledby="host-keys-label">
+          <div className="cell-head">
+            <span className="cell-head-title" id="host-keys-label">
+              <Icon name="shieldCheck" />
+              Trusted host keys
+            </span>
+          </div>
           <div className="trusted-keys">
             {hostKeys.map((key) => (
               <div key={`${key.key_type}:${key.fingerprint}`} className="trusted-key">
@@ -221,7 +227,7 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
                 </span>
                 <button
                   type="button"
-                  className="btn btn-danger"
+                  className="btn btn-small btn-danger"
                   onClick={() => forget(key)}
                   aria-label={`Forget ${key.key_type} key`}
                 >
@@ -231,18 +237,12 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
             ))}
           </div>
           <p className="hint">After you forget a key, you’re asked to check the server’s key again on the next connect.</p>
-        </div>
+        </section>
       )}
 
-      {error && <p className="error-text">{error}</p>}
-      <div className="form-actions editor-actions">
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {editing ? "Save changes" : "Save server"}
-        </button>
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      <p className="hint editor-foot">
+        MyVault connects straight from this computer. The host key is checked the first time you connect.
+      </p>
     </form>
   );
 }

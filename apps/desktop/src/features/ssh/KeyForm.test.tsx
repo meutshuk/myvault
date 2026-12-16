@@ -26,7 +26,7 @@ describe("KeyForm", () => {
       <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
     );
 
-    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "prod" } });
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
     fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
 
     await vi.waitFor(() => expect(fakeApi.sshKeyGenerate).toHaveBeenCalledWith("prod", "ssh-ed25519"));
@@ -45,7 +45,7 @@ describe("KeyForm", () => {
       <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
     );
 
-    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: "imported" } });
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "imported" } });
     fireEvent.click(screen.getByRole("button", { name: /import a key/i }));
     fireEvent.change(screen.getByLabelText("Private key"), {
       target: { value: "-----BEGIN OPENSSH PRIVATE KEY-----" },
@@ -79,7 +79,7 @@ describe("KeyForm", () => {
         "-----BEGIN OPENSSH PRIVATE KEY-----\nabc",
       ),
     );
-    expect(screen.getByLabelText("Name")).toHaveValue("id_ed25519");
+    expect(screen.getByLabelText(/^title/i)).toHaveValue("id_ed25519");
   });
 
   it("requires a name before generating", () => {

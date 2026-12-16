@@ -55,7 +55,7 @@ describe("VaultShell menu actions", () => {
   it("opens the server form from the File menu", async () => {
     await renderShell();
     act(() => menuHandler?.("new-ssh-host"));
-    expect(await screen.findByRole("heading", { name: /new server/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /new ssh host/i })).toBeInTheDocument();
   });
 
   it("switches the filter from the View menu", async () => {

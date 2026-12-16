@@ -1,42 +1,59 @@
-/* Forms for creating and editing items, servers and keys */
+/* Item, SSH host and SSH key editors */
 
 .editor {
-  display: grid;
-  align-content: start;
   gap: var(--space-4);
-  width: 100%;
-  max-width: 600px;
-  padding: 28px var(--space-7) var(--space-7);
+  padding: var(--space-5) var(--space-6) var(--space-7);
 }
 
-.editor .page-title {
-  margin-bottom: var(--space-1);
-}
-
-.editor-intro {
-  margin-top: calc(var(--space-3) * -1);
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-
-.editor-actions {
-  margin-top: var(--space-2);
-}
-
-.field-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px;
+.editor-bar {
+  position: sticky;
+  top: calc(var(--space-5) * -1);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
+  margin: calc(var(--space-5) * -1) calc(var(--space-6) * -1) 0;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
 }
 
-.textarea-prose {
-  font-family: var(--font-ui);
-  font-size: var(--text-base);
+.editor-bar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.input-group .btn-quiet {
-  height: 28px;
-  padding: 0 10px;
+.editor-foot {
+  text-align: center;
+}
+
+/* Websites list */
+
+.website-rows {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-2);
+}
+
+.website-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest);
+}
+
+.website-row:focus-within {
+  border-color: var(--primary);
+}
+
+.website-row .cell-input {
+  color: var(--secondary);
 }
 
 /* Password generator */
@@ -44,11 +61,11 @@
 .generator {
   display: grid;
   gap: var(--space-3);
-  margin: 0;
+  margin: var(--space-2) 0 0;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--surface-container-low);
 }
 
 .generator-length {
@@ -56,18 +73,19 @@
   align-items: center;
   gap: var(--space-3);
   font-size: var(--text-sm);
-  color: var(--text-soft);
+  color: var(--on-surface-variant);
 }
 
 .generator-length input {
   flex: 1;
-  accent-color: var(--accent);
+  accent-color: var(--primary);
 }
 
 .generator-length output {
   min-width: 2ch;
+  font-family: var(--font-mono);
   text-align: right;
-  color: var(--text);
+  color: var(--on-surface);
 }
 
 .generator-sets {
@@ -76,16 +94,11 @@
   gap: var(--space-2) var(--space-5);
 }
 
-/* Server form: sign-in method and trusted keys */
-
-.choice-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
+/* SSH host form: trusted keys */
 
 .trusted-keys {
   display: grid;
+  align-self: stretch;
   gap: var(--space-2);
 }
 
@@ -94,8 +107,8 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--trust-line);
-  border-radius: var(--radius);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
 }
 
 .trusted-key-text {
@@ -107,9 +120,11 @@
 }
 
 .trusted-key-text .mono {
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
+
+/* SSH key form */
 
 .file-row {
   display: flex;

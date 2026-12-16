@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
 import { api, toMessage, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
+import { AttachmentsCard, EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
 import "./editor.css";
 
 type Props = {
@@ -78,13 +79,17 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
   const [showPassword, setShowPassword] = useState(false);
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [options, setOptions] = useState<PasswordOptions>(DEFAULT_OPTIONS);
-  const [urls, setUrls] = useState(item?.type === "login" ? item.urls.join("\n") : "");
+  const [urls, setUrls] = useState<string[]>(() => {
+    const saved = item?.type === "login" ? item.urls : [];
+    return saved.length > 0 ? saved : [""];
+  });
   const [notes, setNotes] = useState(item?.type === "login" ? item.notes : "");
   const [content, setContent] = useState(item?.type === "note" ? item.content : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const noun = type === "login" ? "login" : "secure note";
+  const kind = type === "login" ? "Login" : "Secure note";
+  const noun = kind.toLowerCase();
 
   function buildPayload(): ItemPayload {
     if (type === "note") {
@@ -95,10 +100,7 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
       name: name.trim(),
       username,
       password,
-      urls: urls
-        .split(/[\n,]/)
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0),
+      urls: urls.map((entry) => entry.trim()).filter((entry) => entry.length > 0),
       notes,
     };
   }
@@ -118,10 +120,21 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
     void generate(next);
   }
 
+  function setUrl(index: number, value: string) {
+    setUrls((current) => current.map((entry, position) => (position === index ? value : entry)));
+  }
+
+  function removeUrl(index: number) {
+    setUrls((current) => {
+      const next = current.filter((_, position) => position !== index);
+      return next.length > 0 ? next : [""];
+    });
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (name.trim().length === 0) {
-      setError("Give this item a name.");
+      setError("Give this item a title.");
       return;
     }
     setBusy(true);
@@ -136,109 +149,145 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
   }
 
   return (
-    <form className="editor" onSubmit={submit}>
-      <h1 className="page-title">{editing ? `Edit ${noun}` : `New ${noun}`}</h1>
+    <form className="pane editor" onSubmit={submit}>
+      <h1 className="visually-hidden">{editing ? `Edit ${noun}` : `New ${noun}`}</h1>
+      <EditorBar onCancel={onCancel} submitLabel={editing ? "Save changes" : `Create ${noun}`} busy={busy} />
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
 
-      <div className="field">
-        <label htmlFor="item-name">Name</label>
-        <input id="item-name" className="input" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
-      </div>
+      <TitleCard id="item-name" kind={kind} value={name} onChange={setName} autoFocus />
+      <FolderCard />
 
       {type === "login" ? (
         <>
-          <div className="field">
-            <label htmlFor="item-username">Username</label>
-            <input
-              id="item-username"
-              className="input mono"
-              autoComplete="off"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="item-password">Password</label>
-            <div className="input-group">
+          <FieldCard>
+            <div className="field-cell">
+              <label htmlFor="item-username" className="cell-label">
+                Email or username
+              </label>
               <input
-                id="item-password"
-                className="mono"
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
+                id="item-username"
+                className="cell-input"
+                autoComplete="off"
                 spellCheck={false}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                placeholder="you@example.com"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
               />
-              <button
-                type="button"
-                className="btn btn-quiet"
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((value) => !value)}
-              >
-                <Icon name={showPassword ? "eyeOff" : "eye"} size={14} />
-                {showPassword ? "Hide" : "Show"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-quiet"
-                aria-expanded={generatorOpen}
-                onClick={() => {
-                  setGeneratorOpen(true);
-                  void generate(options);
-                }}
-              >
-                <Icon name="generate" size={14} />
-                Generate
+            </div>
+            <div className="field-cell">
+              <div className="field-cell-row">
+                <div className="field-cell-main">
+                  <label htmlFor="item-password" className="cell-label">
+                    Password
+                  </label>
+                  <input
+                    id="item-password"
+                    className="cell-input mono"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    placeholder="Enter or generate a password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  title={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  <Icon name={showPassword ? "eyeOff" : "eye"} />
+                </button>
+                <button
+                  type="button"
+                  className="round-btn"
+                  aria-expanded={generatorOpen}
+                  aria-label="Generate password"
+                  title="Generate password"
+                  onClick={() => {
+                    setGeneratorOpen(true);
+                    void generate(options);
+                  }}
+                >
+                  <Icon name="generate" />
+                </button>
+              </div>
+              {generatorOpen && <GeneratorOptions options={options} onChange={changeOptions} />}
+            </div>
+            <div className="field-cell field-cell-row is-soon">
+              <div className="field-cell-main">
+                <span className="cell-label">2FA secret key (TOTP)</span>
+                <span className="cell-value">One-time codes are coming soon</span>
+              </div>
+              <span className="soon">Soon</span>
+            </div>
+          </FieldCard>
+
+          <FieldCard>
+            <div className="cell-stack">
+              <span className="cell-label" id="item-urls-label">
+                Websites
+              </span>
+              <div className="website-rows" role="group" aria-labelledby="item-urls-label">
+                {urls.map((url, index) => (
+                  <div key={index} className="website-row">
+                    <input
+                      className="cell-input mono"
+                      aria-label={`Website ${index + 1}`}
+                      placeholder="https://example.com"
+                      spellCheck={false}
+                      value={url}
+                      onChange={(event) => setUrl(index, event.target.value)}
+                    />
+                    {(urls.length > 1 || url.length > 0) && (
+                      <button
+                        type="button"
+                        className="icon-btn is-small"
+                        aria-label={`Remove website ${index + 1}`}
+                        title="Remove website"
+                        onClick={() => removeUrl(index)}
+                      >
+                        <Icon name="close" size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button type="button" className="btn-link" onClick={() => setUrls((current) => [...current, ""])}>
+                <Icon name="plus" size={16} />
+                Add website
               </button>
             </div>
-            {generatorOpen && <GeneratorOptions options={options} onChange={changeOptions} />}
-          </div>
+          </FieldCard>
 
-          <div className="field">
-            <label htmlFor="item-urls">Websites</label>
-            <textarea
-              id="item-urls"
-              className="textarea"
-              rows={2}
-              value={urls}
-              placeholder="One address per line"
-              onChange={(event) => setUrls(event.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="item-notes">Notes</label>
-            <textarea
-              id="item-notes"
-              className="textarea textarea-prose"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-            />
-          </div>
+          <NoteCard id="item-notes" value={notes} onChange={setNotes} />
         </>
       ) : (
-        <div className="field">
-          <label htmlFor="item-content">Note</label>
-          <textarea
-            id="item-content"
-            className="textarea textarea-prose"
-            rows={10}
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-          />
-        </div>
+        <FieldCard>
+          <div className="field-cell">
+            <label htmlFor="item-content" className="cell-label">
+              Encrypted note content
+            </label>
+            <textarea
+              id="item-content"
+              className="cell-input cell-textarea mono"
+              rows={10}
+              placeholder="Write environment secrets, recovery codes or runbooks…"
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+            />
+          </div>
+        </FieldCard>
       )}
 
-      {error && <p className="error-text">{error}</p>}
-
-      <div className="form-actions editor-actions">
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {editing ? "Save changes" : `Save ${noun}`}
-        </button>
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      <AttachmentsCard />
     </form>
   );
 }

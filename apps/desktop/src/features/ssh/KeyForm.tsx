@@ -1,6 +1,8 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { api, toMessage, type ItemPayload, type SshKeyItem } from "../../lib/ipc";
+import { Icon } from "../../components/Icon";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
 import "../items/editor.css";
 
 type Props = {
@@ -103,148 +105,165 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
   }
 
   if (editing) {
+    const algorithm = item.public_key.trim().split(/\s+/)[0] || "Unknown";
     return (
-      <form className="editor" onSubmit={saveEdited}>
-        <h1 className="page-title">Edit SSH key</h1>
+      <form className="pane editor" onSubmit={saveEdited}>
+        <h1 className="visually-hidden">Edit SSH key</h1>
+        <EditorBar onCancel={onCancel} submitLabel="Save changes" busy={busy} />
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
 
-        <div className="field">
-          <label htmlFor="key-name">Name</label>
-          <input id="key-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
-        </div>
+        <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} />
+        <FolderCard />
 
-        <div className="field">
-          <label htmlFor="key-public">Public key</label>
-          <textarea id="key-public" className="textarea" rows={3} readOnly value={item.public_key} />
-          <p className="hint">The key pair itself can’t be changed. Create a new key to replace it.</p>
-        </div>
+        <FieldCard>
+          <div className="field-cell">
+            <span className="cell-label">Algorithm</span>
+            <span className="cell-value mono">{algorithm}</span>
+          </div>
+          <div className="field-cell">
+            <label htmlFor="key-public" className="cell-label">
+              Public key
+            </label>
+            <textarea
+              id="key-public"
+              className="cell-input cell-textarea mono is-readonly"
+              rows={3}
+              readOnly
+              value={item.public_key}
+            />
+            <p className="hint">The key pair itself can’t be changed. Create a new key to replace it.</p>
+          </div>
+          <div className="field-cell">
+            <label htmlFor="key-passphrase" className="cell-label">
+              Key passphrase
+            </label>
+            <input
+              id="key-passphrase"
+              className="cell-input mono"
+              type="password"
+              placeholder="No passphrase"
+              value={passphrase}
+              onChange={(event) => setPassphrase(event.target.value)}
+            />
+          </div>
+        </FieldCard>
 
-        <div className="field">
-          <label htmlFor="key-passphrase">Passphrase</label>
-          <input
-            id="key-passphrase"
-            className="input"
-            type="password"
-            value={passphrase}
-            onChange={(event) => setPassphrase(event.target.value)}
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="key-notes">Notes</label>
-          <textarea
-            id="key-notes"
-            className="textarea textarea-prose"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </div>
-
-        {error && <p className="error-text">{error}</p>}
-        <div className="form-actions editor-actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Save changes
-          </button>
-          <button type="button" className="btn" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
+        <NoteCard id="key-notes" label="Notes" value={notes} onChange={setNotes} />
       </form>
     );
   }
 
   return (
     <form
-      className="editor"
+      className="pane editor"
       onSubmit={(event) => {
         event.preventDefault();
         if (mode === "generate") void generate();
         else void importKey();
       }}
     >
-      <h1 className="page-title">New SSH key</h1>
-
-      <div className="segmented" role="group" aria-label="Key source">
-        <button
-          type="button"
-          aria-pressed={mode === "generate"}
-          className="segmented-option"
-          onClick={() => setMode("generate")}
-        >
-          Generate a new key
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === "import"}
-          className="segmented-option"
-          onClick={() => setMode("import")}
-        >
-          Import a key
-        </button>
-      </div>
-
-      <div className="field">
-        <label htmlFor="key-name">Name</label>
-        <input id="key-name" className="input" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
-      </div>
-
-      {mode === "generate" ? (
-        <div className="field">
-          <label htmlFor="key-type">Key type</label>
-          <select id="key-type" className="input" value={keyType} onChange={(event) => setKeyType(event.target.value)}>
-            {KEY_TYPES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <p className="hint">
-            The private key is created inside MyVault and never leaves it. Afterwards you can copy the public key to
-            your servers.
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="field">
-            <label htmlFor="key-private">Private key</label>
-            <textarea
-              id="key-private"
-              className="textarea"
-              rows={6}
-              spellCheck={false}
-              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-              value={privateKey}
-              onChange={(event) => setPrivateKey(event.target.value)}
-            />
-            <div className="file-row">
-              <input ref={fileInputRef} type="file" hidden aria-label="Private key file" onChange={chooseKeyFile} />
-              <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
-                Choose key file…
-              </button>
-              <span className="hint">Or paste the key above.</span>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="key-passphrase">Passphrase (if the key has one)</label>
-            <input
-              id="key-passphrase"
-              className="input"
-              type="password"
-              value={passphrase}
-              onChange={(event) => setPassphrase(event.target.value)}
-            />
-          </div>
-        </>
+      <h1 className="visually-hidden">New SSH key</h1>
+      <EditorBar onCancel={onCancel} submitLabel={mode === "generate" ? "Generate key" : "Import key"} busy={busy} />
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
       )}
 
-      {error && <p className="error-text">{error}</p>}
-      <div className="form-actions editor-actions">
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {mode === "generate" ? "Generate key" : "Import key"}
-        </button>
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} autoFocus />
+      <FolderCard />
+
+      <FieldCard>
+        <div className="field-cell">
+          <span className="cell-label" id="key-source-label">
+            Key source
+          </span>
+          <div className="segmented" role="group" aria-labelledby="key-source-label">
+            <button
+              type="button"
+              aria-pressed={mode === "generate"}
+              className="segmented-option"
+              onClick={() => setMode("generate")}
+            >
+              Generate a new key
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === "import"}
+              className="segmented-option"
+              onClick={() => setMode("import")}
+            >
+              Import a key
+            </button>
+          </div>
+        </div>
+
+        {mode === "generate" ? (
+          <div className="field-cell">
+            <label htmlFor="key-type" className="cell-label">
+              Key algorithm
+            </label>
+            <select
+              id="key-type"
+              className="cell-input cell-select"
+              value={keyType}
+              onChange={(event) => setKeyType(event.target.value)}
+            >
+              {KEY_TYPES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <p className="hint">
+              The private key is created inside MyVault and never leaves it. Afterwards you can copy the public key
+              to your servers.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="field-cell">
+              <label htmlFor="key-private" className="cell-label">
+                Private key
+              </label>
+              <textarea
+                id="key-private"
+                className="cell-input cell-textarea mono"
+                rows={6}
+                spellCheck={false}
+                placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                value={privateKey}
+                onChange={(event) => setPrivateKey(event.target.value)}
+              />
+              <div className="file-row">
+                <input ref={fileInputRef} type="file" hidden aria-label="Private key file" onChange={chooseKeyFile} />
+                <button type="button" className="btn btn-small" onClick={() => fileInputRef.current?.click()}>
+                  <Icon name="upload" size={16} />
+                  Choose key file…
+                </button>
+                <span className="hint">Or paste the key above.</span>
+              </div>
+            </div>
+            <div className="field-cell">
+              <label htmlFor="key-passphrase" className="cell-label">
+                Key passphrase (if it has one)
+              </label>
+              <input
+                id="key-passphrase"
+                className="cell-input mono"
+                type="password"
+                value={passphrase}
+                onChange={(event) => setPassphrase(event.target.value)}
+              />
+            </div>
+          </>
+        )}
+      </FieldCard>
     </form>
   );
 }
+
