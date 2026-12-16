@@ -225,3 +225,9 @@
   padding-top: var(--space-6);
   border-top: 1px solid var(--outline-variant);
 }
+
+.settings-subsection-title {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+}

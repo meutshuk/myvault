@@ -64,7 +64,7 @@ export function ChangePassword() {
 
   return (
     <form className="settings-subsection" aria-labelledby="change-password-title" onSubmit={submit}>
-      <h3 id="change-password-title" className="card-title">
+      <h3 id="change-password-title" className="settings-subsection-title">
         Change master password
       </h3>
       <p className="settings-help">

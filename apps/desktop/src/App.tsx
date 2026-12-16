@@ -88,7 +88,10 @@ export default function App() {
   if (!status.unlocked) {
     if (!status.exists) {
       return (
-        <WelcomeScreen onUnlocked={() => setStatus({ exists: true, unlocked: true })} />
+        <WelcomeScreen
+          onUnlocked={() => setStatus({ exists: true, unlocked: true })}
+          onLocked={() => setStatus({ exists: true, unlocked: false })}
+        />
       );
     }
     return (

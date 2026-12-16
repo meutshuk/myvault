@@ -5,19 +5,24 @@ import { PasswordField } from "../../components/PasswordField";
 import { Complexity } from "../../components/PasswordComplexity";
 import { api, toMessage } from "../../lib/ipc";
 import { AuthLayout, RecoveryKeyLink, SoonButton } from "../lock/AuthLayout";
+import { explainCreate } from "../recovery/explain";
+import { RecoveryKitStep } from "../recovery/RecoveryKitStep";
 
 type Props = {
   onUnlocked: () => void;
+  /** The vault locked before setup was finished; the person has to unlock it to go on. */
+  onLocked?: () => void;
 };
 
 type Mode = "signin" | "create";
-type CreateStep = "email" | "otp" | "password";
+type CreateStep = "email" | "otp" | "password" | "kit";
 type SigninStep = "email" | "password";
 
 const CREATE_STEPS: { key: CreateStep; label: string }[] = [
   { key: "email", label: "Email" },
   { key: "otp", label: "Code" },
   { key: "password", label: "Master password" },
+  { key: "kit", label: "Recovery kit" },
 ];
 
 function StepProgress({ current }: { current: CreateStep }) {
@@ -44,7 +49,7 @@ function StepProgress({ current }: { current: CreateStep }) {
   );
 }
 
-export function WelcomeScreen({ onUnlocked }: Props) {
+export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
   const [mode, setMode] = useState<Mode>("signin");
   const [createStep, setCreateStep] = useState<CreateStep>("email");
   const [signinStep, setSigninStep] = useState<SigninStep>("email");
@@ -60,6 +65,10 @@ export function WelcomeScreen({ onUnlocked }: Props) {
   const [confirm, setConfirm] = useState("");
   const [hint, setHint] = useState("");
   const [code, setCode] = useState("");
+  // The account is made at the password step, so a retry there must not register it twice.
+  const [accountCreated, setAccountCreated] = useState(false);
+  // Shown once on the last step. Dropped as soon as that step is done with.
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
 
   const [unknownAccount, setUnknownAccount] = useState(false);
   const [busy, setBusy] = useState<"code" | "verify" | "connect" | "hint" | "prelogin" | null>(null);
@@ -157,25 +166,42 @@ export function WelcomeScreen({ onUnlocked }: Props) {
     setError(null);
     setMessage(null);
     try {
-      await api.accountConnect(
-        email.trim(),
-        password,
-        code.trim(),
-        hint.trim() || undefined,
-      );
-      try {
-        localStorage.setItem("myvault:last_email", email.trim());
-      } catch {
-        // ignore
+      if (!accountCreated) {
+        await api.accountConnect(
+          email.trim(),
+          password,
+          code.trim(),
+          hint.trim() || undefined,
+        );
+        setAccountCreated(true);
+        try {
+          localStorage.setItem("myvault:last_email", email.trim());
+        } catch {
+          // ignore
+        }
       }
+      // The account and vault exist now. Setup is not finished until the person has saved a
+      // recovery kit, so the vault does not open yet.
+      setRecoveryKey(await api.recoveryKeyCreate(password));
       setPassword("");
       setConfirm("");
-      onUnlocked();
+      setCreateStep("kit");
     } catch (err) {
-      setError(toMessage(err));
+      setError(accountCreated ? explainCreate(err) : toMessage(err));
     } finally {
       setBusy(null);
     }
+  }
+
+  function finishSetup() {
+    setRecoveryKey(null);
+    onUnlocked();
+  }
+
+  function abandonSetup(reason: "locked" | "expired") {
+    setRecoveryKey(null);
+    if (reason === "locked" && onLocked) onLocked();
+    else onUnlocked();
   }
 
   // --- Sign In Step 1: Prelogin Check ---
@@ -287,9 +313,12 @@ export function WelcomeScreen({ onUnlocked }: Props) {
           We sent a 6-digit code to <strong>{email.trim()}</strong>.
         </>
       );
-    } else {
+    } else if (createStep === "password") {
       title = "Set master password";
       sub = "It derives your encryption key on this device and never leaves it.";
+    } else {
+      title = "Save your recovery kit";
+      sub = "It’s the only way back in if you ever forget your master password.";
     }
   } else if (signinStep === "email") {
     title = "Sign in";
@@ -305,24 +334,26 @@ export function WelcomeScreen({ onUnlocked }: Props) {
 
   return (
     <AuthLayout title={title} sub={sub} above={creating ? <StepProgress current={createStep} /> : undefined}>
-      <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
-        <button
-          type="button"
-          className="segmented-option"
-          aria-pressed={!creating}
-          onClick={() => switchMode("signin")}
-        >
-          Sign in
-        </button>
-        <button
-          type="button"
-          className="segmented-option"
-          aria-pressed={creating}
-          onClick={() => switchMode("create")}
-        >
-          Create account
-        </button>
-      </div>
+      {!(creating && createStep === "kit") && (
+        <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
+          <button
+            type="button"
+            className="segmented-option"
+            aria-pressed={!creating}
+            onClick={() => switchMode("signin")}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            className="segmented-option"
+            aria-pressed={creating}
+            onClick={() => switchMode("create")}
+          >
+            Create account
+          </button>
+        </div>
+      )}
 
       {creating && createStep === "email" && (
         <form className="auth-form" onSubmit={handleCreateEmailSubmit}>
@@ -444,8 +475,8 @@ export function WelcomeScreen({ onUnlocked }: Props) {
           <div className="notice">
             <Icon name="shieldCheck" />
             <p>
-              <strong>Zero-knowledge security.</strong> Your master password is never sent to the server, so if you
-              lose it, nobody can recover your data.
+              <strong>Zero-knowledge security.</strong> Your master password is never sent to the server, so
+              nobody can reset it for you. Next, you’ll save a recovery kit: the only way back in if you forget it.
             </p>
           </div>
 
@@ -462,6 +493,15 @@ export function WelcomeScreen({ onUnlocked }: Props) {
             {busy === "connect" ? "Creating vault…" : "Create encrypted vault"}
           </button>
         </form>
+      )}
+
+      {creating && createStep === "kit" && recoveryKey && (
+        <RecoveryKitStep
+          recoveryKey={recoveryKey}
+          continueLabel="Open my vault"
+          onDone={finishSetup}
+          onLost={abandonSetup}
+        />
       )}
 
       {!creating && signinStep === "email" && (

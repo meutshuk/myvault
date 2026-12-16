@@ -1,11 +1,33 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../lib/ipc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/ipc")>();
+  const { fakeApi } = await import("../../test/fakeIpc");
+  return { ...actual, api: fakeApi };
+});
+
+import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
 import { SettingsPanel } from "./SettingsPanel";
 
 const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
 
+beforeEach(() => resetFakeApi());
+
 describe("SettingsPanel", () => {
+  it("has the recovery kit and the master password change under Security", async () => {
+    fakeApi.recoveryStatus.mockResolvedValue({ configured: false, created_at: null });
+    render(<SettingsPanel settings={settings} onSave={vi.fn()} />);
+
+    const security = screen.getByRole("region", { name: /^security$/i });
+    expect(await screen.findByRole("heading", { name: /^recovery kit$/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /change master password/i })).toBeInTheDocument();
+    expect(security).toContainElement(screen.getByRole("heading", { name: /^recovery kit$/i }));
+    // The kit comes before the password change: it is the one that protects against losing it.
+    const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings.indexOf("Recovery kit")).toBeLessThan(headings.indexOf("Change master password"));
+  });
+
   it("saves a change as soon as it is made", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<SettingsPanel settings={settings} onSave={onSave} />);
