@@ -18,6 +18,7 @@ type Props = {
 export function HostForm({ id, item, items, onSave, onCancel }: Props) {
   const editing = item !== null;
   const [name, setName] = useState(item?.name ?? "");
+  const [favorite, setFavorite] = useState(item?.favorite ?? false);
   const [hostname, setHostname] = useState(item?.hostname ?? "");
   const [port, setPort] = useState(String(item?.port ?? 22));
   const [username, setUsername] = useState(item?.username ?? "");
@@ -74,6 +75,8 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
         auth,
         host_keys: hostKeys,
         notes,
+        favorite,
+        folder_id: item?.folder_id ?? null,
       });
     } catch (err) {
       setError(toMessage(err));
@@ -93,7 +96,13 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
   return (
     <form className="pane editor" onSubmit={submit}>
       <h1 className="visually-hidden">{editing ? "Edit SSH host" : "New SSH host"}</h1>
-      <EditorBar onCancel={onCancel} submitLabel={editing ? "Save changes" : "Create SSH host"} busy={busy} />
+      <EditorBar
+        onCancel={onCancel}
+        submitLabel={editing ? "Save changes" : "Create SSH host"}
+        busy={busy}
+        favorite={favorite}
+        onToggleFavorite={() => setFavorite((current) => !current)}
+      />
       {error && (
         <p className="error-text" role="alert">
           {error}

@@ -7,15 +7,15 @@ import { useNow } from "../../lib/useNow";
 import type { SyncState } from "../sync/useSyncStatus";
 import type { TerminalSession } from "../terminal/useSessions";
 
-export type Filter = "all" | "login" | "note" | "ssh_host" | "ssh_key";
+export type Filter = "all" | "favorites" | "login" | "note" | "ssh_host" | "ssh_key";
 
 type Section =
   | { key: Exclude<Filter, "all">; label: string; icon: IconName }
-  | { key: "favorites" | "card"; label: string; icon: IconName; soon: true };
+  | { key: "card"; label: string; icon: IconName; soon: true };
 
-/** In the order of the design; favourites and cards are not in the vault yet. */
+/** In the order of the design; cards are not in the vault yet. */
 const SECTIONS: Section[] = [
-  { key: "favorites", label: "Favorites", icon: "star", soon: true },
+  { key: "favorites", label: "Favorites", icon: "star" },
   { key: "login", label: "Logins", icon: "login" },
   { key: "card", label: "Credit cards", icon: "card", soon: true },
   { key: "ssh_key", label: "SSH keys", icon: "key" },

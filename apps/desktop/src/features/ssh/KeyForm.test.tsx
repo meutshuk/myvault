@@ -33,6 +33,46 @@ describe("KeyForm", () => {
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
   });
 
+  it("stars a generated key after it is created", async () => {
+    fakeApi.sshKeyGenerate.mockResolvedValue({
+      id: "key-1",
+      key_type: "ssh-ed25519",
+      public_key: "ssh-ed25519 AAAA",
+    });
+    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
+    const onCreated = vi.fn();
+
+    render(
+      <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
+    fireEvent.click(screen.getByRole("button", { name: /add to favorites/i }));
+    fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("key-1", true));
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
+  });
+
+  it("does not touch the favorite flag of a key that was not starred", async () => {
+    fakeApi.sshKeyGenerate.mockResolvedValue({
+      id: "key-1",
+      key_type: "ssh-ed25519",
+      public_key: "ssh-ed25519 AAAA",
+    });
+    const onCreated = vi.fn();
+
+    render(
+      <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
+    fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
+
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
+    expect(fakeApi.itemSetFavorite).not.toHaveBeenCalled();
+  });
+
   it("imports a pasted private key", async () => {
     fakeApi.sshKeyImport.mockResolvedValue({
       id: "key-2",

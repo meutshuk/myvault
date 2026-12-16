@@ -68,6 +68,7 @@ function renderDetail(
     onEdit?: () => void;
     onConnect?: (id: string) => void;
     onSelect?: (id: string) => void;
+    onChanged?: () => void;
   } = {},
 ) {
   return render(
@@ -79,6 +80,7 @@ function renderDetail(
       onDeleted={overrides.onDeleted ?? (() => {})}
       onConnect={overrides.onConnect ?? (() => {})}
       onSelect={overrides.onSelect}
+      onChanged={overrides.onChanged}
     />,
   );
 }
@@ -98,6 +100,35 @@ describe("ItemDetail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /hide/i }));
     expect(screen.queryByText((_, element) => element?.className === "secret")).not.toBeInTheDocument();
+  });
+
+  it("stars an item through the Rust core and tells the list to reload", async () => {
+    fakeApi.itemGet.mockResolvedValue(login);
+    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
+    const onChanged = vi.fn();
+    renderDetail({ onChanged });
+
+    const star = await screen.findByRole("button", { name: /add to favorites/i });
+    expect(star).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(star);
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("1", true));
+    expect(await screen.findByRole("button", { name: /remove from favorites/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("removes the star from a favorite", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, favorite: true });
+    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole("button", { name: /remove from favorites/i }));
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("1", false));
+    expect(await screen.findByRole("button", { name: /add to favorites/i })).toBeInTheDocument();
   });
 
   it("copies a field through the Rust core and counts down to the clear", async () => {

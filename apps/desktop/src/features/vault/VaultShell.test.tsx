@@ -139,6 +139,41 @@ describe("VaultShell layout", () => {
     expect(screen.queryByRole("button", { name: /^github/i })).not.toBeInTheDocument();
   });
 
+  it("lists only favorites in the Favorites section", async () => {
+    fakeApi.itemList.mockResolvedValue([{ ...items[0], favorite: true }, items[1]]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const favorites = await screen.findByRole("button", { name: /^favorites, 1$/i });
+    fireEvent.click(favorites);
+
+    expect(favorites).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Favorites (1)")).toBeInTheDocument();
+    expect(screen.getByText("prod-web-01")).toBeInTheDocument();
+    expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+  });
+
+  it("reloads the list after an item is starred", async () => {
+    fakeApi.itemList.mockResolvedValue([items[1]]);
+    fakeApi.itemGet.mockResolvedValue({
+      type: "login",
+      name: "GitHub",
+      username: "me",
+      password: "x",
+      urls: [],
+      notes: "",
+    });
+    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const star = await screen.findByRole("button", { name: /add to favorites/i });
+    fakeApi.itemList.mockResolvedValue([{ ...items[1], favorite: true }]);
+    fireEvent.click(star);
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("l1", true));
+    expect(await screen.findByRole("button", { name: /^favorites, 1$/i })).toBeInTheDocument();
+  });
+
   it("lists the most recently updated items first", async () => {
     fakeApi.itemList.mockResolvedValue([
       { ...items[1], updated_at: "2026-01-01T00:00:00Z" },

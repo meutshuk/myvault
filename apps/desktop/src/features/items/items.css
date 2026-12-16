@@ -129,6 +129,14 @@
   white-space: nowrap;
 }
 
+.row-star {
+  display: inline-flex;
+  flex: none;
+  /* Sits right after the name and pushes the time to the far edge. */
+  margin-right: auto;
+  color: var(--warning);
+}
+
 .row-name {
   font-size: var(--text-md);
   font-weight: 600;

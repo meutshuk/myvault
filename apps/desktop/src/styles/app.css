@@ -224,6 +224,10 @@ code {
   padding: 0;
 }
 
+.btn-icon.is-favorite {
+  color: var(--warning);
+}
+
 .btn-icon.is-danger {
   color: var(--error);
 }

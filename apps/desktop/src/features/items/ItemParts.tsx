@@ -3,6 +3,24 @@ import type { ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import "./parts.css";
 
+/** The star in an editor bar or an item's header. Filled when the item is a favorite. */
+export function FavoriteButton({ favorite, onToggle, disabled = false }: { favorite: boolean; onToggle: () => void; disabled?: boolean }) {
+  const label = favorite ? "Remove from favorites" : "Add to favorites";
+  return (
+    <button
+      type="button"
+      className={`btn btn-icon${favorite ? " is-favorite" : ""}`}
+      aria-pressed={favorite}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      <Icon name={favorite ? "starFill" : "star"} />
+    </button>
+  );
+}
+
 /** A white card whose rows are split by hairlines. */
 export function FieldCard({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={`card field-card${className ? ` ${className}` : ""}`}>{children}</div>;
@@ -31,8 +49,16 @@ export function ValueRow({ label, children, mono = false, actions, alignTop = fa
   );
 }
 
+type EditorBarProps = {
+  onCancel: () => void;
+  submitLabel: string;
+  busy: boolean;
+  favorite: boolean;
+  onToggleFavorite: () => void;
+};
+
 /** Top row of an editor: Cancel on the left; favourite and save on the right. */
-export function EditorBar({ onCancel, submitLabel, busy }: { onCancel: () => void; submitLabel: string; busy: boolean }) {
+export function EditorBar({ onCancel, submitLabel, busy, favorite, onToggleFavorite }: EditorBarProps) {
   return (
     <div className="editor-bar">
       <button type="button" className="btn btn-small" onClick={onCancel}>
@@ -40,15 +66,7 @@ export function EditorBar({ onCancel, submitLabel, busy }: { onCancel: () => voi
         Cancel
       </button>
       <div className="editor-bar-end">
-        <button
-          type="button"
-          className="btn btn-icon"
-          disabled
-          aria-label="Favorite, coming soon"
-          title="Favorites are coming soon"
-        >
-          <Icon name="star" />
-        </button>
+        <FavoriteButton favorite={favorite} onToggle={onToggleFavorite} />
         <button type="submit" className="btn btn-primary" disabled={busy}>
           <Icon name="check" />
           {submitLabel}

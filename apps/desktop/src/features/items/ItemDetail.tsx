@@ -6,7 +6,7 @@ import { ItemGlyph } from "../../components/ItemGlyph";
 import { publicKeyFingerprint } from "../../lib/fingerprint";
 import { formatDate } from "../../lib/format";
 import { api, toMessage, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
-import { AttachmentsCard, FieldCard, ValueRow } from "./ItemParts";
+import { AttachmentsCard, FavoriteButton, FieldCard, ValueRow } from "./ItemParts";
 
 type Props = {
   id: string;
@@ -15,6 +15,8 @@ type Props = {
   onEdit: (payload: ItemPayload) => void;
   onDeleted: () => void;
   onConnect: (id: string) => void;
+  /** The item was changed here, such as starring it, so the list should reload. */
+  onChanged?: () => void;
   /** Open another item, such as the key an SSH host signs in with. */
   onSelect?: (id: string) => void;
 };
@@ -177,7 +179,7 @@ function NoteBlock({ text }: { text: string }) {
   );
 }
 
-export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConnect, onSelect }: Props) {
+export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConnect, onChanged, onSelect }: Props) {
   const [payload, setPayload] = useState<ItemPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -220,6 +222,18 @@ export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConn
     try {
       await api.itemCopyField(id, field);
       setCopied((current) => ({ field, secondsLeft: copyClearSecs, id: (current?.id ?? 0) + 1 }));
+    } catch (err) {
+      setError(toMessage(err));
+    }
+  }
+
+  async function toggleFavorite() {
+    if (!payload) return;
+    const next = !(payload.favorite ?? false);
+    try {
+      await api.itemSetFavorite(id, next);
+      setPayload({ ...payload, favorite: next });
+      onChanged?.();
     } catch (err) {
       setError(toMessage(err));
     }
@@ -277,15 +291,7 @@ export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConn
           </div>
         </div>
         <div className="detail-actions">
-          <button
-            type="button"
-            className="btn btn-icon"
-            disabled
-            aria-label="Favorite, coming soon"
-            title="Favorites are coming soon"
-          >
-            <Icon name="star" />
-          </button>
+          <FavoriteButton favorite={payload.favorite ?? false} onToggle={() => void toggleFavorite()} />
           <button type="button" className="btn btn-small" onClick={() => onEdit(payload)}>
             <Icon name="edit" size={16} />
             Edit

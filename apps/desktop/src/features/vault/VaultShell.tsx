@@ -51,6 +51,7 @@ const DEFAULT_SETTINGS: Settings = {
 
 const FILTER_HEADINGS: Record<Filter, string> = {
   all: "All items",
+  favorites: "Favorites",
   login: "Logins",
   note: "Secure notes",
   ssh_host: "SSH hosts",
@@ -133,6 +134,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
     const byType = (type: string) => items.filter((item) => item.item_type === type).length;
     return {
       all: items.length,
+      favorites: items.filter((item) => item.favorite).length,
       login: byType("login"),
       note: byType("note"),
       ssh_host: byType("ssh_host"),
@@ -143,7 +145,9 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
   const visibleItems = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return items
-      .filter((item) => filter === "all" || item.item_type === filter)
+      .filter((item) =>
+        filter === "all" ? true : filter === "favorites" ? item.favorite === true : item.item_type === filter,
+      )
       .filter((item) => {
         if (!needle) return true;
         return (
@@ -404,6 +408,10 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
         onEdit={editPayload}
         onConnect={(id) => void connectToHost(id)}
         onSelect={selectItem}
+        onChanged={() => {
+          void loadItems();
+          requestSync();
+        }}
         onDeleted={() => {
           setRequestedId(null);
           setView({ mode: "detail" });

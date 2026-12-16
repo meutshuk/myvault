@@ -22,6 +22,7 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
   const editing = item !== null;
   const [mode, setMode] = useState<"generate" | "import">("generate");
   const [name, setName] = useState(item?.name ?? "");
+  const [favorite, setFavorite] = useState(item?.favorite ?? false);
   const [keyType, setKeyType] = useState("ssh-ed25519");
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState(item?.passphrase ?? "");
@@ -53,12 +54,23 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
     return true;
   }
 
+  /** The key is created in the Rust core, so the star is set on it afterwards. */
+  async function starNewKey(keyId: string) {
+    if (!favorite) return;
+    try {
+      await api.itemSetFavorite(keyId, true);
+    } catch {
+      // The key exists; the star can be set again from its page.
+    }
+  }
+
   async function generate() {
     if (!validateName()) return;
     setBusy(true);
     setError(null);
     try {
       const summary = await api.sshKeyGenerate(name.trim(), keyType);
+      await starNewKey(summary.id);
       onCreated(summary.id);
     } catch (err) {
       setError(toMessage(err));
@@ -77,6 +89,7 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
     setError(null);
     try {
       const summary = await api.sshKeyImport(name.trim(), privateKey, passphrase);
+      await starNewKey(summary.id);
       onCreated(summary.id);
     } catch (err) {
       setError(toMessage(err));
@@ -96,6 +109,7 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
         name: name.trim(),
         passphrase,
         notes,
+        favorite,
       });
     } catch (err) {
       setError(toMessage(err));
@@ -109,7 +123,13 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
     return (
       <form className="pane editor" onSubmit={saveEdited}>
         <h1 className="visually-hidden">Edit SSH key</h1>
-        <EditorBar onCancel={onCancel} submitLabel="Save changes" busy={busy} />
+        <EditorBar
+          onCancel={onCancel}
+          submitLabel="Save changes"
+          busy={busy}
+          favorite={favorite}
+          onToggleFavorite={() => setFavorite((current) => !current)}
+        />
         {error && (
           <p className="error-text" role="alert">
             {error}
@@ -167,7 +187,13 @@ export function KeyForm({ id, item, onCreated, onSave, onCancel }: Props) {
       }}
     >
       <h1 className="visually-hidden">New SSH key</h1>
-      <EditorBar onCancel={onCancel} submitLabel={mode === "generate" ? "Generate key" : "Import key"} busy={busy} />
+      <EditorBar
+        onCancel={onCancel}
+        submitLabel={mode === "generate" ? "Generate key" : "Import key"}
+        busy={busy}
+        favorite={favorite}
+        onToggleFavorite={() => setFavorite((current) => !current)}
+      />
       {error && (
         <p className="error-text" role="alert">
           {error}

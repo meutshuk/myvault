@@ -74,6 +74,7 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
   const editing = item !== null;
   const type: "login" | "note" = item && (item.type === "login" || item.type === "note") ? item.type : initialType;
   const [name, setName] = useState(item?.name ?? "");
+  const [favorite, setFavorite] = useState(item?.favorite ?? false);
   const [username, setUsername] = useState(item?.type === "login" ? item.username : "");
   const [password, setPassword] = useState(item?.type === "login" ? item.password : "");
   const [showPassword, setShowPassword] = useState(false);
@@ -92,11 +93,14 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
   const noun = kind.toLowerCase();
 
   function buildPayload(): ItemPayload {
+    // Keep the folder from the saved item: this form edits it without moving it.
+    const meta = { favorite, folder_id: item?.folder_id ?? null };
     if (type === "note") {
-      return { type: "note", name: name.trim(), content };
+      return { type: "note", name: name.trim(), content, ...meta };
     }
     return {
       type: "login",
+      ...meta,
       name: name.trim(),
       username,
       password,
@@ -151,7 +155,13 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
   return (
     <form className="pane editor" onSubmit={submit}>
       <h1 className="visually-hidden">{editing ? `Edit ${noun}` : `New ${noun}`}</h1>
-      <EditorBar onCancel={onCancel} submitLabel={editing ? "Save changes" : `Create ${noun}`} busy={busy} />
+      <EditorBar
+        onCancel={onCancel}
+        submitLabel={editing ? "Save changes" : `Create ${noun}`}
+        busy={busy}
+        favorite={favorite}
+        onToggleFavorite={() => setFavorite((current) => !current)}
+      />
       {error && (
         <p className="error-text" role="alert">
           {error}

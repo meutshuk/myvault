@@ -36,6 +36,11 @@ function renderList(overrides: Partial<ComponentProps<typeof ItemList>> = {}) {
 }
 
 describe("ItemList", () => {
+  it("marks favorite rows with a star", () => {
+    renderList({ items: [{ ...items[0], favorite: true }, items[1]] });
+    expect(screen.getAllByRole("img", { name: "Favorite" })).toHaveLength(1);
+  });
+
   it("renders item names and usernames", () => {
     renderList();
     expect(screen.getByText("GitHub")).toBeInTheDocument();

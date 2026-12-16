@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TerminalSession } from "../terminal/useSessions";
 import { Sidebar } from "./Sidebar";
 
-const counts = { all: 5, login: 2, note: 1, ssh_host: 1, ssh_key: 1 };
+const counts = { all: 5, favorites: 2, login: 2, note: 1, ssh_host: 1, ssh_key: 1 };
 
 function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props: Parameters<typeof Sidebar>[0] = {
@@ -56,9 +56,16 @@ describe("Sidebar", () => {
     expect(props.onFilter).toHaveBeenCalledWith("ssh_key");
   });
 
-  it("shows favorites, credit cards and folders as coming soon", () => {
+  it("makes Favorites a real section", () => {
+    const props = renderSidebar();
+    const favorites = screen.getByRole("button", { name: /^favorites, 2$/i });
+    expect(favorites).toBeEnabled();
+    fireEvent.click(favorites);
+    expect(props.onFilter).toHaveBeenCalledWith("favorites");
+  });
+
+  it("shows credit cards and folders as coming soon", () => {
     renderSidebar();
-    expect(screen.getByRole("button", { name: /favorites, coming soon/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /credit cards, coming soon/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /add folder, coming soon/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^ssh hosts, 1$/i })).toBeEnabled();
