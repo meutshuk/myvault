@@ -45,14 +45,21 @@ struct StoredItem {
 
 /// What the server keeps for the account. The real server stores a hash of the auth key;
 /// this keeps the key itself, which is all a comparison needs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Account {
     pub email: String,
     pub auth_key: String,
     pub kdf_params: serde_json::Value,
     pub wrapped_vault_key: String,
     pub wrapped_nonce: String,
+    pub recovery_auth_key: Option<String>,
+    pub recovery_wrapped_vault_key: String,
+    pub recovery_wrapped_nonce: String,
+    pub recovery_created_at: Option<String>,
 }
+
+/// When the fake says a recovery key was made.
+pub const RECOVERY_CREATED_AT: &str = "2026-12-16T09:30:00Z";
 
 struct Inner {
     account: Option<Account>,
@@ -446,6 +453,38 @@ fn auth_route(state: &mut Inner, request: &Recorded, rest: &str, body: &[u8]) ->
             account.kdf_params = value["kdf_params"].clone();
             account.wrapped_vault_key = text("wrapped_vault_key");
             account.wrapped_nonce = text("wrapped_nonce");
+            (204, "No Content", "application/json", Vec::new())
+        }
+        ("GET", "recovery") => {
+            if !signed_in(request) {
+                return detail(401, "Unauthorized", "invalid token");
+            }
+            let Some(account) = state.account.as_ref() else {
+                return wrong();
+            };
+            json(
+                200,
+                "OK",
+                serde_json::json!({
+                    "configured": account.recovery_auth_key.is_some(),
+                    "created_at": account.recovery_created_at,
+                }),
+            )
+        }
+        ("PUT", "recovery") => {
+            if !signed_in(request) {
+                return detail(401, "Unauthorized", "invalid token");
+            }
+            let Some(account) = state.account.as_mut() else {
+                return wrong();
+            };
+            if account.auth_key != text("current_auth_key") {
+                return wrong();
+            }
+            account.recovery_auth_key = Some(text("recovery_auth_key"));
+            account.recovery_wrapped_vault_key = text("recovery_wrapped_vault_key");
+            account.recovery_wrapped_nonce = text("recovery_wrapped_nonce");
+            account.recovery_created_at = Some(RECOVERY_CREATED_AT.to_string());
             (204, "No Content", "application/json", Vec::new())
         }
         _ => detail(404, "Not Found", "not found"),

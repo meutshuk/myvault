@@ -8,6 +8,7 @@ use crate::attachments::{self, AttachmentRef};
 use crate::card;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
+use crate::recovery::PendingRecovery;
 use crate::storage::{self, ItemRecord};
 use crate::totp;
 
@@ -411,6 +412,9 @@ struct UnlockedVault {
 #[derive(Default)]
 pub struct VaultSession {
     unlocked: Option<UnlockedVault>,
+    /// A recovery key that has been shown and not yet activated. It is held here, not beside
+    /// the session, so that every way of locking clears it.
+    pending_recovery: Option<PendingRecovery>,
 }
 
 impl VaultSession {
@@ -420,6 +424,40 @@ impl VaultSession {
 
     pub fn lock(&mut self) {
         self.unlocked = None;
+        self.pending_recovery = None;
+    }
+
+    pub fn set_pending_recovery(&mut self, pending: PendingRecovery) {
+        self.pending_recovery = Some(pending);
+    }
+
+    /// The pending recovery key. One that has waited too long is dropped and counts as none.
+    pub fn pending_recovery(&mut self, now: std::time::Instant) -> Result<&PendingRecovery> {
+        if self
+            .pending_recovery
+            .as_ref()
+            .is_some_and(|p| p.is_expired(now))
+        {
+            self.pending_recovery = None;
+        }
+        self.pending_recovery.as_ref().ok_or(AppError::InvalidInput)
+    }
+
+    /// Drops the pending key, whichever it is.
+    pub fn discard_pending_recovery(&mut self) {
+        self.pending_recovery = None;
+    }
+
+    /// Drops the pending key, but only the one that started at `started`, so that finishing
+    /// one cannot discard a newer one made in the meantime.
+    pub fn clear_pending_recovery(&mut self, started: std::time::Instant) {
+        if self
+            .pending_recovery
+            .as_ref()
+            .is_some_and(|p| p.started == started)
+        {
+            self.pending_recovery = None;
+        }
     }
 
     fn key(&self) -> Result<&Key> {
@@ -513,6 +551,32 @@ pub struct PasswordChange {
     pub new_auth_key: crypto::AuthKey,
 }
 
+/// Checks `password` against the unlocked vault and returns the master key it makes.
+///
+/// The password has to open this vault, not just any wrap that happens to be stored.
+fn verify_password(conn: &Connection, session: &VaultSession, password: &[u8]) -> Result<Key> {
+    let vault_key = session.vault_key()?;
+    let params = read_kdf_params(conn)?;
+    let wrapped = read_wrapped_vault_key(conn)?;
+    let master = crypto::derive_master_key(password, &params)?;
+    let unwrapped = crypto::unwrap_vault_key(&master, &wrapped, params.version)
+        .map_err(|_| AppError::InvalidPassword)?;
+    if *unwrapped != **vault_key {
+        return Err(AppError::InvalidPassword);
+    }
+    Ok(master)
+}
+
+/// Checks the master password of the unlocked vault and returns the key that proves to the
+/// server that the person knows it.
+pub fn current_auth_key(
+    conn: &Connection,
+    session: &VaultSession,
+    password: &[u8],
+) -> Result<crypto::AuthKey> {
+    crypto::derive_auth_key(&*verify_password(conn, session, password)?)
+}
+
 /// Checks the current password and works out what changing to `new` would store.
 ///
 /// The Vault Key stays the same: only the wrap around it changes, with fresh KDF parameters
@@ -527,16 +591,7 @@ pub fn prepare_password_change(
     if new.len() < MIN_PASSWORD_LEN || new == current {
         return Err(AppError::InvalidInput);
     }
-
-    let params = read_kdf_params(conn)?;
-    let wrapped = read_wrapped_vault_key(conn)?;
-    let current_master = crypto::derive_master_key(current, &params)?;
-    let unwrapped = crypto::unwrap_vault_key(&current_master, &wrapped, params.version)
-        .map_err(|_| AppError::InvalidPassword)?;
-    // The password has to open this vault, not just any wrap that happens to be stored.
-    if *unwrapped != **vault_key {
-        return Err(AppError::InvalidPassword);
-    }
+    let current_master = verify_password(conn, session, current)?;
 
     let new_params = KdfParams::recommended()?;
     let new_master = crypto::derive_master_key(new, &new_params)?;

@@ -13,9 +13,12 @@ use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 pub mod attachments;
 pub mod impex;
 pub mod password;
+pub mod recovery;
 pub mod ssh;
 pub mod sync;
 mod sync_attachments;
+#[cfg(test)]
+mod test_support;
 
 #[tauri::command]
 pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {

@@ -186,9 +186,16 @@ is not a key rotation. A full re-key is a different feature.
   (and Touch ID, if it was on) until the person signs out there and signs in again
   with the new password. The server cannot reach into a device to change that.
 - A pending recovery key lives in Rust memory as a `Zeroizing` value and is cleared
-  on lock, on sign-out, once activated and after 15 minutes. A recovery session
+  on lock, on sign-out, once activated and after 15 minutes. It is held with the
+  unlocked session itself, so every way of locking clears it. A recovery session
   (after the key was accepted, before the new password is set) is also memory-only
   and expires after 10 minutes.
+- Along with a pending key, Rust holds the auth key derived from the master password
+  when the key was made (never the password), so that activating it later needs no
+  second prompt. It is cleared with the key.
+- The kit file is created readable by its owner only (mode `0600` where the system
+  has file modes). A recovery key that was shown but never activated changes nothing
+  on the server: leaving halfway keeps the old key.
 - The key reaches the UI only to be shown to the person, in an unlocked session or
   during setup. React must not store, log or keep it after the screen closes. The
   PDF is made in Rust and written through a native save dialog called from Rust,

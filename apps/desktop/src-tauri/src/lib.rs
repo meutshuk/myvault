@@ -7,6 +7,7 @@ mod error;
 mod generator;
 mod impex;
 mod logging;
+mod recovery;
 mod ssh;
 mod state;
 mod storage;
@@ -168,6 +169,11 @@ pub fn run() {
         commands::sync::account_verify_otp,
         commands::sync::account_request_hint,
         commands::password::account_change_password,
+        commands::recovery::recovery_status,
+        commands::recovery::recovery_key_create,
+        commands::recovery::recovery_kit_save,
+        commands::recovery::recovery_key_activate,
+        commands::recovery::recovery_key_discard,
         commands::sync::account_logout,
         commands::sync::sync_now,
         commands::sync::sync_devices,

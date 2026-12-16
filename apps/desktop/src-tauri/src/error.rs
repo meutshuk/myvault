@@ -13,6 +13,10 @@ pub enum AppError {
     InvalidPassword,
     #[error("invalid input")]
     InvalidInput,
+    // Only the reset flow reports it, which is the next task.
+    #[allow(dead_code)]
+    #[error("invalid recovery key")]
+    InvalidRecoveryKey,
     #[error("invalid 2FA secret")]
     InvalidTotp,
     #[error("item not found")]

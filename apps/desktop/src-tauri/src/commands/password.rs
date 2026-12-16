@@ -63,95 +63,13 @@ pub(super) async fn change_password(state: &AppState, current: &[u8], new: &[u8]
 mod tests {
     use super::*;
     use crate::commands::sync::{b64decode, guard_local_vault, login_account};
+    use crate::commands::test_support::{
+        new_device, opens_with, save, second_device, sign_in, EMAIL, NEW, OLD,
+    };
     use crate::crypto::{self, Envelope, KdfParams};
     use crate::storage;
-    use crate::sync::fake_server::{Account, FakeServer};
+    use crate::sync::fake_server::FakeServer;
     use crate::sync::SyncClient;
-    use crate::vault::{ItemMeta, ItemPayload};
-
-    const EMAIL: &str = "owner@example.com";
-    const OLD: &[u8] = b"correct horse battery staple";
-    const NEW: &[u8] = b"a brand new passphrase";
-
-    fn login_item(name: &str) -> ItemPayload {
-        ItemPayload::Login {
-            schema_version: crypto::SCHEMA_VERSION,
-            name: name.to_string(),
-            username: "user".to_string(),
-            password: "pw".to_string(),
-            urls: Vec::new(),
-            notes: String::new(),
-            totp: String::new(),
-            meta: ItemMeta::default(),
-        }
-    }
-
-    /// What the server holds for a vault under a password.
-    fn account_for(state: &AppState, password: &[u8]) -> Account {
-        let conn = state.db();
-        let params = vault::read_kdf_params(&conn).unwrap();
-        let wrapped = vault::read_wrapped_vault_key(&conn).unwrap();
-        let master = crypto::derive_master_key(password, &params).unwrap();
-        Account {
-            email: EMAIL.to_string(),
-            auth_key: sync::encode_auth_key(&crypto::derive_auth_key(&master).unwrap()),
-            kdf_params: serde_json::to_value(&params).unwrap(),
-            wrapped_vault_key: b64encode(&wrapped.ciphertext),
-            wrapped_nonce: b64encode(&wrapped.nonce),
-        }
-    }
-
-    /// Makes this device's vault the account's, the way registering does, and signs it in.
-    fn sign_in(state: &AppState, server: &FakeServer) {
-        server.create_account(account_for(state, OLD));
-        let conn = state.db();
-        let session = state.vault();
-        sync::store_account(
-            &conn,
-            session.vault_key().unwrap(),
-            &server.url,
-            EMAIL,
-            "device-1",
-            &server.refresh_token(),
-        )
-        .unwrap();
-    }
-
-    fn new_device() -> AppState {
-        let conn = storage::open_in_memory().unwrap();
-        vault::create(&conn, OLD).unwrap();
-        let state = AppState::new(conn).unwrap();
-        vault::unlock(&state.db(), &mut state.vault(), OLD).unwrap();
-        state
-    }
-
-    /// A second device with the same vault, as signing in on it would have made.
-    fn second_device(first: &AppState) -> AppState {
-        let conn = storage::open_in_memory().unwrap();
-        {
-            let source = first.db();
-            vault::write_vault_material(
-                &conn,
-                &vault::read_kdf_params(&source).unwrap(),
-                &vault::read_wrapped_vault_key(&source).unwrap(),
-            )
-            .unwrap();
-            for record in storage::list_items(&source, true).unwrap() {
-                storage::upsert_item(&conn, &record).unwrap();
-            }
-        }
-        let state = AppState::new(conn).unwrap();
-        vault::unlock(&state.db(), &mut state.vault(), OLD).unwrap();
-        state
-    }
-
-    fn save(state: &AppState, name: &str) -> String {
-        vault::save_item(&state.db(), &state.vault(), None, &login_item(name)).unwrap()
-    }
-
-    fn opens_with(state: &AppState, password: &[u8]) -> bool {
-        vault::unlock(&state.db(), &mut vault::VaultSession::default(), password).is_ok()
-    }
 
     fn password_requests(server: &FakeServer) -> usize {
         server
