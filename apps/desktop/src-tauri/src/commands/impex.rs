@@ -54,7 +54,7 @@ pub fn vault_import(
             let pass = passphrase.ok_or(AppError::InvalidInput)?;
             impex::import_encrypted(&content, pass.as_bytes())?
         }
-        "bitwarden" => impex::without_ids(impex::import_bitwarden_json(&content)?),
+        "bitwarden" => impex::import_bitwarden_json(&content)?,
         "1password" => impex::without_ids(impex::import_1password_csv(&content)?),
         _ => return Err(AppError::InvalidInput),
     };

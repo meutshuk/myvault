@@ -46,6 +46,7 @@ describe("ImpexPanel", () => {
       folders: 0,
       logins: 2,
       notes: 1,
+      cards: 0,
       ssh_keys: 0,
       ssh_hosts: 0,
     });
@@ -63,7 +64,7 @@ describe("ImpexPanel", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /import items/i }));
 
-    expect(await screen.findByText(/imported 3 items/i)).toBeInTheDocument();
+    expect(await screen.findByText(/imported 3 items/i)).toHaveTextContent(/0 cards/);
     expect(fakeApi.vaultImport).toHaveBeenCalledWith("bitwarden", '{"items":[]}', undefined);
     expect(onImported).toHaveBeenCalled();
   });
@@ -74,6 +75,7 @@ describe("ImpexPanel", () => {
       folders: 2,
       logins: 1,
       notes: 0,
+      cards: 0,
       ssh_keys: 0,
       ssh_hosts: 0,
     });

@@ -1,3 +1,4 @@
+mod card;
 mod clipboard;
 mod commands;
 mod crypto;

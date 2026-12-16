@@ -160,6 +160,7 @@ export type ImportSummary = {
   folders: number;
   logins: number;
   notes: number;
+  cards: number;
   ssh_keys: number;
   ssh_hosts: number;
 };

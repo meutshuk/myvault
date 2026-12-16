@@ -4,6 +4,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::card;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
 use crate::storage::{self, ItemRecord};
@@ -17,6 +18,7 @@ pub const ITEM_TYPE_NOTE: &str = "note";
 pub const ITEM_TYPE_SSH_KEY: &str = "ssh_key";
 pub const ITEM_TYPE_SSH_HOST: &str = "ssh_host";
 pub const ITEM_TYPE_FOLDER: &str = "folder";
+pub const ITEM_TYPE_CARD: &str = "card";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "method", rename_all = "snake_case")]
@@ -95,6 +97,29 @@ pub enum ItemPayload {
         #[serde(flatten, default)]
         meta: ItemMeta,
     },
+    /// A payment card. The number is kept as digits only and the expiry as a
+    /// two digit month and a four digit year; `normalize` sees to that on save.
+    Card {
+        #[serde(default = "default_schema_version")]
+        schema_version: u32,
+        name: String,
+        #[serde(default)]
+        cardholder_name: String,
+        #[serde(default)]
+        number: String,
+        #[serde(default)]
+        exp_month: String,
+        #[serde(default)]
+        exp_year: String,
+        #[serde(default)]
+        code: String,
+        #[serde(default)]
+        pin: String,
+        #[serde(default)]
+        notes: String,
+        #[serde(flatten, default)]
+        meta: ItemMeta,
+    },
     /// A folder that items are filed in. Items point at it with `folder_id`. It is
     /// not shown in the item list and has no favorite or folder of its own.
     Folder {
@@ -125,6 +150,7 @@ impl ItemPayload {
             ItemPayload::Note { .. } => ITEM_TYPE_NOTE,
             ItemPayload::SshKey { .. } => ITEM_TYPE_SSH_KEY,
             ItemPayload::SshHost { .. } => ITEM_TYPE_SSH_HOST,
+            ItemPayload::Card { .. } => ITEM_TYPE_CARD,
             ItemPayload::Folder { .. } => ITEM_TYPE_FOLDER,
         }
     }
@@ -135,6 +161,7 @@ impl ItemPayload {
             | ItemPayload::Note { name, .. }
             | ItemPayload::SshKey { name, .. }
             | ItemPayload::SshHost { name, .. }
+            | ItemPayload::Card { name, .. }
             | ItemPayload::Folder { name, .. } => name,
         }
     }
@@ -144,7 +171,8 @@ impl ItemPayload {
             ItemPayload::Login { meta, .. }
             | ItemPayload::Note { meta, .. }
             | ItemPayload::SshKey { meta, .. }
-            | ItemPayload::SshHost { meta, .. } => meta,
+            | ItemPayload::SshHost { meta, .. }
+            | ItemPayload::Card { meta, .. } => meta,
             ItemPayload::Folder { .. } => &NO_META,
         }
     }
@@ -155,7 +183,8 @@ impl ItemPayload {
             ItemPayload::Login { meta, .. }
             | ItemPayload::Note { meta, .. }
             | ItemPayload::SshKey { meta, .. }
-            | ItemPayload::SshHost { meta, .. } => Some(meta),
+            | ItemPayload::SshHost { meta, .. }
+            | ItemPayload::Card { meta, .. } => Some(meta),
             ItemPayload::Folder { .. } => None,
         }
     }
@@ -174,6 +203,7 @@ impl ItemPayload {
             | ItemPayload::Note { schema_version, .. }
             | ItemPayload::SshKey { schema_version, .. }
             | ItemPayload::SshHost { schema_version, .. }
+            | ItemPayload::Card { schema_version, .. }
             | ItemPayload::Folder { schema_version, .. } => *schema_version,
         }
     }
@@ -184,6 +214,15 @@ impl ItemPayload {
             (ItemPayload::Login { password, .. }, "password") => Some(password),
             (ItemPayload::Note { content, .. }, "content") => Some(content),
             (ItemPayload::SshKey { public_key, .. }, "public_key") => Some(public_key),
+            (ItemPayload::Card { number, .. }, "number") => Some(number),
+            (ItemPayload::Card { code, .. }, "code") => Some(code),
+            (ItemPayload::Card { pin, .. }, "pin") => Some(pin),
+            (
+                ItemPayload::Card {
+                    cardholder_name, ..
+                },
+                "cardholder_name",
+            ) => Some(cardholder_name),
             _ => None,
         }
     }
@@ -195,6 +234,7 @@ impl ItemPayload {
             | ItemPayload::Note { name, .. }
             | ItemPayload::SshKey { name, .. }
             | ItemPayload::SshHost { name, .. }
+            | ItemPayload::Card { name, .. }
             | ItemPayload::Folder { name, .. } => {
                 *name = format!("{name}{suffix}");
             }
@@ -212,6 +252,7 @@ impl ItemPayload {
                 }
             }
             ItemPayload::Note { .. } | ItemPayload::Folder { .. } => None,
+            ItemPayload::Card { number, .. } => card::subtitle(number),
             ItemPayload::SshKey { key_type, .. } => Some(format!("{key_type} key")),
             ItemPayload::SshHost {
                 username,
@@ -225,6 +266,28 @@ impl ItemPayload {
                     Some(format!("{username}@{hostname}:{port}"))
                 }
             }
+        }
+    }
+
+    /// Puts values in the form they are stored in. Card numbers lose their spaces and
+    /// dashes, and a short month or year is filled out. Run before `validate`.
+    pub fn normalize(&mut self) {
+        if let ItemPayload::Card {
+            cardholder_name,
+            number,
+            exp_month,
+            exp_year,
+            code,
+            pin,
+            ..
+        } = self
+        {
+            *cardholder_name = cardholder_name.trim().to_string();
+            *number = card::normalize_number(number);
+            *exp_month = card::normalize_month(exp_month);
+            *exp_year = card::normalize_year(exp_year);
+            *code = code.trim().to_string();
+            *pin = pin.trim().to_string();
         }
     }
 
@@ -261,6 +324,23 @@ impl ItemPayload {
                     SshAuth::Password { login_item_id } => login_item_id,
                 };
                 if reference.trim().is_empty() {
+                    return Err(AppError::InvalidInput);
+                }
+            }
+            ItemPayload::Card {
+                number,
+                exp_month,
+                exp_year,
+                code,
+                pin,
+                ..
+            } => {
+                if !card::valid_number(number)
+                    || !card::valid_month(exp_month)
+                    || !card::valid_year(exp_year)
+                    || !card::valid_code(code)
+                    || !card::valid_pin(pin)
+                {
                     return Err(AppError::InvalidInput);
                 }
             }
@@ -601,6 +681,8 @@ pub fn save_item(
     payload: &ItemPayload,
 ) -> Result<String> {
     let key = session.key()?;
+    let mut payload = payload.clone();
+    payload.normalize();
     payload.validate()?;
 
     let (id, version, created_at, synced_version) = match id {
@@ -618,7 +700,7 @@ pub fn save_item(
 
     let item_type = payload.type_str();
     let aad = crypto::item_aad(&id, item_type, SCHEMA_VERSION);
-    let plaintext = Zeroizing::new(serde_json::to_vec(payload)?);
+    let plaintext = Zeroizing::new(serde_json::to_vec(&payload)?);
     let envelope = crypto::encrypt(key, &plaintext, &aad)?;
     let now = storage::now(conn)?;
 
@@ -1436,6 +1518,230 @@ mod tests {
         assert!(matches!(
             get_item(&conn, &session, &id),
             Err(AppError::Decryption)
+        ));
+    }
+
+    fn card(name: &str) -> ItemPayload {
+        ItemPayload::Card {
+            schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
+            name: name.to_string(),
+            cardholder_name: "Alex Doe".to_string(),
+            number: "4111111111111111".to_string(),
+            exp_month: "09".to_string(),
+            exp_year: "2030".to_string(),
+            code: "123".to_string(),
+            pin: "4321".to_string(),
+            notes: "Travel card".to_string(),
+        }
+    }
+
+    fn with_card<F: FnOnce(&mut ItemPayload)>(change: F) -> ItemPayload {
+        let mut payload = card("Visa");
+        change(&mut payload);
+        payload
+    }
+
+    #[test]
+    fn a_card_roundtrips_through_the_vault() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &card("Visa")).unwrap();
+
+        assert_eq!(get_item(&conn, &session, &id).unwrap(), card("Visa"));
+        let index = list_items(&conn, &session).unwrap();
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].item_type, "card");
+        assert_eq!(index[0].name, "Visa");
+        assert_eq!(index[0].username, None);
+    }
+
+    #[test]
+    fn a_card_is_stored_as_flat_json_of_its_own_type() {
+        let mut payload = card("Visa");
+        payload.meta_mut().unwrap().favorite = true;
+        let value = serde_json::to_value(&payload).unwrap();
+        assert_eq!(value["type"], "card");
+        assert_eq!(value["number"], "4111111111111111");
+        assert_eq!(value["exp_year"], "2030");
+        assert_eq!(value["favorite"], true);
+        assert!(value.get("meta").is_none());
+    }
+
+    #[test]
+    fn a_card_with_only_a_name_is_valid_and_fields_default_to_empty() {
+        let payload: ItemPayload =
+            serde_json::from_str(r#"{"type":"card","name":"Blank"}"#).unwrap();
+        assert!(payload.validate().is_ok());
+        assert_eq!(payload.field("number"), Some(""));
+        assert_eq!(payload.subtitle(), None);
+    }
+
+    #[test]
+    fn saving_a_card_cleans_up_its_number_and_expiry() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let messy = with_card(|payload| {
+            if let ItemPayload::Card {
+                number,
+                exp_month,
+                exp_year,
+                code,
+                cardholder_name,
+                ..
+            } = payload
+            {
+                *number = "4111 1111-1111 1111".to_string();
+                *exp_month = "9".to_string();
+                *exp_year = "30".to_string();
+                *code = " 123 ".to_string();
+                *cardholder_name = "  Alex Doe ".to_string();
+            }
+        });
+
+        let id = save_item(&conn, &session, None, &messy).unwrap();
+        assert_eq!(get_item(&conn, &session, &id).unwrap(), card("Visa"));
+    }
+
+    #[test]
+    fn a_card_with_a_bad_part_is_rejected_and_nothing_is_saved() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let bad = [
+            with_card(|p| set_card_field(p, "number", "4111")),
+            with_card(|p| set_card_field(p, "number", "4111x11111111111")),
+            with_card(|p| set_card_field(p, "code", "12")),
+            with_card(|p| set_card_field(p, "code", "12345")),
+            with_card(|p| set_card_field(p, "pin", "123")),
+            with_card(|p| set_card_field(p, "exp_month", "13")),
+            with_card(|p| set_card_field(p, "exp_month", "00")),
+            with_card(|p| set_card_field(p, "exp_year", "203")),
+            with_card(|p| set_card_field(p, "name", "  ")),
+        ];
+        for payload in &bad {
+            assert!(
+                matches!(
+                    save_item(&conn, &session, None, payload),
+                    Err(AppError::InvalidInput)
+                ),
+                "{payload:?} should be rejected"
+            );
+        }
+        assert!(storage::list_items(&conn, true).unwrap().is_empty());
+    }
+
+    fn set_card_field(payload: &mut ItemPayload, field: &str, value: &str) {
+        let ItemPayload::Card {
+            name,
+            number,
+            exp_month,
+            exp_year,
+            code,
+            pin,
+            ..
+        } = payload
+        else {
+            panic!("not a card");
+        };
+        let target = match field {
+            "name" => name,
+            "number" => number,
+            "exp_month" => exp_month,
+            "exp_year" => exp_year,
+            "code" => code,
+            "pin" => pin,
+            other => panic!("unknown field {other}"),
+        };
+        *target = value.to_string();
+    }
+
+    #[test]
+    fn the_card_subtitle_never_shows_more_than_the_last_four_digits() {
+        let subtitle = card("Visa").subtitle().unwrap();
+        assert_eq!(subtitle, "Visa •••• 1111");
+        assert!(!subtitle.contains("411111"));
+
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        save_item(&conn, &session, None, &card("Visa")).unwrap();
+        let listed = list_items(&conn, &session).unwrap();
+        assert_eq!(listed[0].subtitle.as_deref(), Some("Visa •••• 1111"));
+        let index_json = serde_json::to_string(&listed).unwrap();
+        assert!(!index_json.contains("4111111111111111"));
+        assert!(!index_json.contains("123"));
+        assert!(!index_json.contains("4321"));
+    }
+
+    #[test]
+    fn card_fields_can_be_copied_by_name() {
+        let payload = card("Visa");
+        assert_eq!(payload.field("number"), Some("4111111111111111"));
+        assert_eq!(payload.field("code"), Some("123"));
+        assert_eq!(payload.field("pin"), Some("4321"));
+        assert_eq!(payload.field("cardholder_name"), Some("Alex Doe"));
+        assert_eq!(payload.field("notes"), None);
+        assert_eq!(payload.field("password"), None);
+    }
+
+    #[test]
+    fn a_card_can_be_starred_filed_and_renamed() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &card("Visa")).unwrap();
+        let folder = save_folder(&conn, &session, None, "Money").unwrap();
+
+        set_favorite(&conn, &session, &id, true).unwrap();
+        set_folder(&conn, &session, &id, Some(folder.clone())).unwrap();
+
+        let stored = get_item(&conn, &session, &id).unwrap();
+        assert!(stored.meta().favorite);
+        assert_eq!(stored.meta().folder_id.as_deref(), Some(folder.as_str()));
+        assert_eq!(stored.with_name_suffix(" (copy)").name(), "Visa (copy)");
+    }
+
+    #[test]
+    fn card_secrets_are_not_in_the_stored_ciphertext() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &card("Visa")).unwrap();
+        let record = storage::get_item(&conn, &id).unwrap().unwrap();
+        let haystack = String::from_utf8_lossy(&record.ciphertext).to_string();
+        assert!(!haystack.contains("4111111111111111"));
+        assert!(!haystack.contains("Alex Doe"));
+    }
+
+    #[test]
+    fn an_imported_card_is_cleaned_up_and_keeps_its_folder() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let mut payload = with_card(|p| set_card_field(p, "number", "4111 1111 1111 1111"));
+        payload.meta_mut().unwrap().folder_id = Some("old-folder".to_string());
+
+        import_items(
+            &conn,
+            &session,
+            vec![
+                entry(Some("old-folder"), folder_payload("Money")),
+                entry(None, payload),
+            ],
+        )
+        .unwrap();
+
+        let index = list_items(&conn, &session).unwrap();
+        assert_eq!(index.len(), 1);
+        let stored = get_item(&conn, &session, &index[0].id).unwrap();
+        assert_eq!(stored.field("number"), Some("4111111111111111"));
+        let folders = list_folders(&conn, &session).unwrap();
+        assert_eq!(index[0].folder_id.as_deref(), Some(folders[0].id.as_str()));
+    }
+
+    #[test]
+    fn a_locked_vault_denies_cards() {
+        let conn = storage::open_in_memory().unwrap();
+        let locked = VaultSession::default();
+        assert!(matches!(
+            save_item(&conn, &locked, None, &card("Visa")),
+            Err(AppError::Locked)
         ));
     }
 }
