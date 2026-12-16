@@ -69,6 +69,7 @@ function renderDetail(
     onConnect?: (id: string) => void;
     onSelect?: (id: string) => void;
     onChanged?: () => void;
+    folders?: { id: string; name: string }[];
   } = {},
 ) {
   return render(
@@ -76,6 +77,7 @@ function renderDetail(
       id={overrides.id ?? "1"}
       copyClearSecs={45}
       items={index}
+      folders={overrides.folders}
       onEdit={overrides.onEdit ?? (() => {})}
       onDeleted={overrides.onDeleted ?? (() => {})}
       onConnect={overrides.onConnect ?? (() => {})}
@@ -118,6 +120,21 @@ describe("ItemDetail", () => {
       "true",
     );
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("shows the folder an item is filed in", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, folder_id: "f1" });
+    renderDetail({ folders: [{ id: "f1", name: "Work" }] });
+
+    expect(await screen.findByText("Work")).toBeInTheDocument();
+  });
+
+  it("shows no folder for an item outside every folder", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, folder_id: "gone" });
+    renderDetail({ folders: [{ id: "f1", name: "Work" }] });
+
+    await screen.findByText("GitHub");
+    expect(screen.queryByText("Work")).not.toBeInTheDocument();
   });
 
   it("removes the star from a favorite", async () => {

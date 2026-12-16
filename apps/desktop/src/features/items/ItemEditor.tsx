@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
-import { api, toMessage, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
+import { api, toMessage, type FolderEntry, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
 import { AttachmentsCard, EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
 import "./editor.css";
 
@@ -9,6 +9,7 @@ type Props = {
   id: string | null;
   item: ItemPayload | null;
   initialType?: "login" | "note";
+  folders?: FolderEntry[];
   onSave: (id: string | null, payload: ItemPayload) => Promise<void>;
   onCancel: () => void;
 };
@@ -70,11 +71,12 @@ function GeneratorOptions({ options, onChange }: GeneratorProps) {
   );
 }
 
-export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }: Props) {
+export function ItemEditor({ id, item, initialType = "login", folders = [], onSave, onCancel }: Props) {
   const editing = item !== null;
   const type: "login" | "note" = item && (item.type === "login" || item.type === "note") ? item.type : initialType;
   const [name, setName] = useState(item?.name ?? "");
   const [favorite, setFavorite] = useState(item?.favorite ?? false);
+  const [folderId, setFolderId] = useState<string | null>(item?.folder_id ?? null);
   const [username, setUsername] = useState(item?.type === "login" ? item.username : "");
   const [password, setPassword] = useState(item?.type === "login" ? item.password : "");
   const [showPassword, setShowPassword] = useState(false);
@@ -93,8 +95,7 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
   const noun = kind.toLowerCase();
 
   function buildPayload(): ItemPayload {
-    // Keep the folder from the saved item: this form edits it without moving it.
-    const meta = { favorite, folder_id: item?.folder_id ?? null };
+    const meta = { favorite, folder_id: folderId };
     if (type === "note") {
       return { type: "note", name: name.trim(), content, ...meta };
     }
@@ -169,7 +170,7 @@ export function ItemEditor({ id, item, initialType = "login", onSave, onCancel }
       )}
 
       <TitleCard id="item-name" kind={kind} value={name} onChange={setName} autoFocus />
-      <FolderCard />
+      <FolderCard folders={folders} value={folderId} onChange={setFolderId} />
 
       {type === "login" ? (
         <>

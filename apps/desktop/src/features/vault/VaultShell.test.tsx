@@ -174,6 +174,91 @@ describe("VaultShell layout", () => {
     expect(await screen.findByRole("button", { name: /^favorites, 1$/i })).toBeInTheDocument();
   });
 
+  it("shows a folder's items when it is chosen and goes back to All items", async () => {
+    fakeApi.itemList.mockResolvedValue([{ ...items[0], folder_id: "f1" }, items[1]]);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const work = await screen.findByRole("button", { name: "Work, 1" });
+    fireEvent.click(work);
+
+    expect(work).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Work (1)")).toBeInTheDocument();
+    expect(screen.getByText("prod-web-01")).toBeInTheDocument();
+    expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^all items, 2$/i }));
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    expect(work).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("creates a folder from the sidebar and shows it", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    fakeApi.folderSave.mockResolvedValue("f9");
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fakeApi.folderList.mockResolvedValue([{ id: "f9", name: "Work" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await vi.waitFor(() => expect(fakeApi.folderSave).toHaveBeenCalledWith(null, "Work"));
+    expect(await screen.findByRole("button", { name: "Work, 0" })).toBeInTheDocument();
+  });
+
+  it("deletes the open folder from the manager and falls back to All items", async () => {
+    fakeApi.itemList.mockResolvedValue([{ ...items[0], folder_id: "f1" }, items[1]]);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    fakeApi.folderDelete.mockResolvedValue(undefined);
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Work, 1" }));
+    expect(screen.getByText("Work (1)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage folders" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Work" }));
+    // After the delete, the item is out of the folder and the folder is gone.
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.folderList.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+
+    await vi.waitFor(() => expect(fakeApi.folderDelete).toHaveBeenCalledWith("f1"));
+    expect(await screen.findByText("All items (2)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("renames a folder from the manager", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    fakeApi.folderSave.mockResolvedValue("f1");
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    await screen.findByRole("button", { name: "Work, 0" });
+    fireEvent.click(screen.getByRole("button", { name: "Manage folders" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rename Work" }));
+    fireEvent.change(screen.getByLabelText("New name for Work"), { target: { value: "Office" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => expect(fakeApi.folderSave).toHaveBeenCalledWith("f1", "Office"));
+  });
+
+  it("offers the folders when creating an item", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    act(() => menuHandler?.("new-login"));
+    expect(await screen.findByRole("option", { name: "Work" })).toBeInTheDocument();
+  });
+
   it("lists the most recently updated items first", async () => {
     fakeApi.itemList.mockResolvedValue([
       { ...items[1], updated_at: "2026-01-01T00:00:00Z" },

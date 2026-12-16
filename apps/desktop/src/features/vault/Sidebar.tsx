@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Icon, type IconName } from "../../components/Icon";
 import { formatDuration, formatElapsed, formatRelative } from "../../lib/format";
+import { toMessage, type FolderEntry } from "../../lib/ipc";
 import { shortcutLabel } from "../../lib/platform";
 import { useNow } from "../../lib/useNow";
 import type { SyncState } from "../sync/useSyncStatus";
@@ -25,9 +26,17 @@ const SECTIONS: Section[] = [
 
 type Props = {
   counts: Record<Filter, number>;
-  /** The highlighted filter, or null while a session or settings is in front. */
+  /** The highlighted filter, or null while a folder, a session or settings is in front. */
   filter: Filter | null;
   onFilter: (filter: Filter) => void;
+  folders: FolderEntry[];
+  /** How many items are in each folder, by folder id. */
+  folderCounts: Record<string, number>;
+  /** The folder being shown, or null. */
+  activeFolderId: string | null;
+  onFolder: (id: string) => void;
+  onCreateFolder: (name: string) => Promise<void>;
+  onManageFolders: () => void;
   sessions: TerminalSession[];
   activeSessionId: string | null;
   onOpenSession: (id: string) => void;
@@ -173,6 +182,12 @@ export function Sidebar({
   counts,
   filter,
   onFilter,
+  folders,
+  folderCounts,
+  activeFolderId,
+  onFolder,
+  onCreateFolder,
+  onManageFolders,
   sessions,
   activeSessionId,
   onOpenSession,
@@ -186,6 +201,31 @@ export function Sidebar({
 }: Props) {
   const now = useNow(15_000);
   const [sectionsOpen, setSectionsOpen] = useState(true);
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [folderName, setFolderName] = useState("");
+  const [folderError, setFolderError] = useState<string | null>(null);
+
+  function stopAddingFolder() {
+    setAddingFolder(false);
+    setFolderName("");
+    setFolderError(null);
+  }
+
+  async function submitFolder(event: FormEvent) {
+    event.preventDefault();
+    const name = folderName.trim();
+    if (!name) return;
+    try {
+      await onCreateFolder(name);
+      stopAddingFolder();
+    } catch (err) {
+      setFolderError(toMessage(err));
+    }
+  }
+
+  function folderKeys(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") stopAddingFolder();
+  }
 
   return (
     <nav className="sidebar" aria-label="Vault">
@@ -253,17 +293,72 @@ export function Sidebar({
             <span className="nav-section-title">
               <Icon name="folder" />
               Folders
-              <span className="soon">Soon</span>
             </span>
             <span className="nav-section-actions">
-              <button type="button" className="icon-btn is-small" disabled aria-label="Add folder, coming soon">
+              <button
+                type="button"
+                className="icon-btn is-small"
+                aria-label="Add folder"
+                title="Add folder"
+                onClick={() => setAddingFolder(true)}
+              >
                 <Icon name="folderAdd" />
               </button>
-              <button type="button" className="icon-btn is-small" disabled aria-label="Manage folders, coming soon">
+              <button
+                type="button"
+                className="icon-btn is-small"
+                aria-label="Manage folders"
+                title="Manage folders"
+                disabled={folders.length === 0}
+                onClick={onManageFolders}
+              >
                 <Icon name="tune" size={16} />
               </button>
             </span>
           </div>
+
+          {addingFolder && (
+            <form className="folder-add" onSubmit={(event) => void submitFolder(event)}>
+              <input
+                className="input"
+                aria-label="Folder name"
+                placeholder="Folder name"
+                value={folderName}
+                autoFocus
+                onChange={(event) => setFolderName(event.target.value)}
+                onKeyDown={folderKeys}
+              />
+              <button type="submit" className="btn btn-small btn-primary" disabled={!folderName.trim()}>
+                Add
+              </button>
+              {folderError && (
+                <p className="error-text folder-add-error" role="alert">
+                  {folderError}
+                </p>
+              )}
+            </form>
+          )}
+
+          {folders.length > 0 ? (
+            <div className="nav-children" role="group" aria-label="Folders">
+              {folders.map((folder) => (
+                <button
+                  key={folder.id}
+                  type="button"
+                  className="nav-item"
+                  aria-pressed={activeFolderId === folder.id}
+                  aria-label={`${folder.name}, ${folderCounts[folder.id] ?? 0}`}
+                  onClick={() => onFolder(folder.id)}
+                >
+                  <Icon name="folder" />
+                  <span className="nav-label">{folder.name}</span>
+                  <span className="nav-count">{folderCounts[folder.id] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            !addingFolder && <p className="nav-empty">No folders yet</p>
+          )}
         </div>
 
         {sessions.length > 0 && (

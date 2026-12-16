@@ -5,12 +5,14 @@ import {
   api,
   onMenu,
   toMessage,
+  type FolderEntry,
   type ItemIndexEntry,
   type ItemPayload,
   type Settings,
   type SshHostItem,
   type SshKeyItem,
 } from "../../lib/ipc";
+import { FolderManager } from "../folders/FolderManager";
 import { ItemDetail } from "../items/ItemDetail";
 import { ItemEditor } from "../items/ItemEditor";
 import { ItemList } from "../items/ItemList";
@@ -71,6 +73,10 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
   const [requestedId, setRequestedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [folders, setFolders] = useState<FolderEntry[]>([]);
+  /** A folder shown in place of a section, or null. */
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [managingFolders, setManagingFolders] = useState(false);
   const [view, setView] = useState<View>({ mode: "detail" });
   const [screen, setScreen] = useState<Screen>({ kind: "vault" });
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +88,9 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
 
   const loadItems = useCallback(async () => {
     try {
-      setItems(await api.itemList());
+      const [loadedItems, loadedFolders] = await Promise.all([api.itemList(), api.folderList()]);
+      setItems(loadedItems);
+      setFolders(loadedFolders);
     } catch (err) {
       setError(toMessage(err));
     }
@@ -102,10 +110,11 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
 
   useEffect(() => {
     let active = true;
-    api
-      .itemList()
-      .then((loaded) => {
-        if (active) setItems(loaded);
+    Promise.all([api.itemList(), api.folderList()])
+      .then(([loadedItems, loadedFolders]) => {
+        if (!active) return;
+        setItems(loadedItems);
+        setFolders(loadedFolders);
       })
       .catch((err) => {
         if (active) setError(toMessage(err));
@@ -142,12 +151,25 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
     };
   }, [items]);
 
+  const folderCounts = useMemo(() => {
+    const byFolder: Record<string, number> = {};
+    for (const item of items) {
+      if (item.folder_id) byFolder[item.folder_id] = (byFolder[item.folder_id] ?? 0) + 1;
+    }
+    return byFolder;
+  }, [items]);
+
+  // A folder that was deleted, here or on another device, falls back to All items.
+  const activeFolder = folders.find((folder) => folder.id === folderId) ?? null;
+
   const visibleItems = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return items
-      .filter((item) =>
-        filter === "all" ? true : filter === "favorites" ? item.favorite === true : item.item_type === filter,
-      )
+      .filter((item) => {
+        if (activeFolder) return item.folder_id === activeFolder.id;
+        if (filter === "all") return true;
+        return filter === "favorites" ? item.favorite === true : item.item_type === filter;
+      })
       .filter((item) => {
         if (!needle) return true;
         return (
@@ -162,7 +184,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           b.updated_at.localeCompare(a.updated_at) ||
           a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
       );
-  }, [items, filter, query]);
+  }, [items, filter, activeFolder, query]);
 
   // Show the first visible item when nothing is selected yet.
   const shownId = selectedId ?? visibleItems[0]?.id ?? null;
@@ -184,6 +206,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
     const unlisten = onMenu((action) => {
       if (action in MENU_FILTERS) {
         setFilter(MENU_FILTERS[action]);
+        setFolderId(null);
         showVault({ mode: "detail" });
         return;
       }
@@ -237,6 +260,25 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
 
   async function saveItem(id: string | null, payload: ItemPayload) {
     await afterSave(await api.itemSave(id, payload));
+  }
+
+  async function createFolder(name: string) {
+    await api.folderSave(null, name);
+    await loadItems();
+    requestSync();
+  }
+
+  async function renameFolder(id: string, name: string) {
+    await api.folderSave(id, name);
+    await loadItems();
+    requestSync();
+  }
+
+  async function deleteFolder(id: string) {
+    await api.folderDelete(id);
+    if (folderId === id) setFolderId(null);
+    await loadItems();
+    requestSync();
   }
 
   async function connectToHost(hostId: string) {
@@ -354,6 +396,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           id={view.id}
           item={view.item}
           initialType={view.initialType}
+          folders={folders}
           onSave={saveItem}
           onCancel={() => setView({ mode: "detail" })}
         />
@@ -364,6 +407,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
         <KeyForm
           id={view.id}
           item={view.item}
+          folders={folders}
           onCreated={(id) => void afterSave(id)}
           onSave={saveItem}
           onCancel={() => setView({ mode: "detail" })}
@@ -376,6 +420,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           id={view.id}
           item={view.item}
           items={items}
+          folders={folders}
           onSave={saveItem}
           onCancel={() => setView({ mode: "detail" })}
         />
@@ -405,6 +450,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
         id={shownId}
         copyClearSecs={effectiveSettings.clipboard_clear_secs}
         items={items}
+        folders={folders}
         onEdit={editPayload}
         onConnect={(id) => void connectToHost(id)}
         onSelect={selectItem}
@@ -441,11 +487,21 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
       >
         <Sidebar
           counts={counts}
-          filter={screen.kind === "vault" ? filter : null}
+          filter={screen.kind === "vault" && !activeFolder ? filter : null}
           onFilter={(next) => {
             setFilter(next);
+            setFolderId(null);
             showVault({ mode: "detail" });
           }}
+          folders={folders}
+          folderCounts={folderCounts}
+          activeFolderId={screen.kind === "vault" ? (activeFolder?.id ?? null) : null}
+          onFolder={(id) => {
+            setFolderId(id);
+            showVault({ mode: "detail" });
+          }}
+          onCreateFolder={createFolder}
+          onManageFolders={() => setManagingFolders(true)}
           sessions={sessions.sessions}
           activeSessionId={showingSession ? sessions.activeId : null}
           onOpenSession={(id) => {
@@ -465,11 +521,11 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           <ItemList
             items={visibleItems}
             selectedId={shownId}
-            heading={FILTER_HEADINGS[filter]}
+            heading={activeFolder ? activeFolder.name : FILTER_HEADINGS[filter]}
             query={query}
             onClearQuery={() => setQuery("")}
             onSelect={selectItem}
-            totalCount={filter === "all" ? items.length : counts[filter]}
+            totalCount={activeFolder ? (folderCounts[activeFolder.id] ?? 0) : filter === "all" ? items.length : counts[filter]}
           />
         )}
 
@@ -534,6 +590,16 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
             )}
           </section>
         </main>
+
+        {managingFolders && (
+          <FolderManager
+            folders={folders}
+            counts={folderCounts}
+            onRename={renameFolder}
+            onDelete={deleteFolder}
+            onClose={() => setManagingFolders(false)}
+          />
+        )}
 
         {sessions.hostKeyPrompt && (
           <HostKeyDialog

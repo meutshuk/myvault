@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Icon } from "../../components/Icon";
+import type { FolderEntry } from "../../lib/ipc";
 import "./parts.css";
 
 /** The star in an editor bar or an item's header. Filled when the item is a favorite. */
@@ -105,16 +106,35 @@ export function TitleCard({ id, kind, value, onChange, autoFocus = false }: Titl
   );
 }
 
-/** Folders are not in the vault yet; the card shows where they will go. */
-export function FolderCard() {
+type FolderCardProps = {
+  folders: FolderEntry[];
+  /** The folder the item is in, or null for none. */
+  value: string | null;
+  onChange: (folderId: string | null) => void;
+};
+
+/** Picks the folder an item is filed in. A folder that no longer exists reads as "No folder". */
+export function FolderCard({ folders, value, onChange }: FolderCardProps) {
+  const known = value !== null && folders.some((folder) => folder.id === value);
   return (
-    <FieldCard className="is-soon">
-      <div className="field-cell field-cell-row">
-        <div className="field-cell-main">
-          <span className="cell-label">Folder</span>
-          <span className="cell-value">No folder</span>
-        </div>
-        <span className="soon">Soon</span>
+    <FieldCard>
+      <div className="field-cell">
+        <label htmlFor="item-folder" className="cell-label">
+          Folder
+        </label>
+        <select
+          id="item-folder"
+          className="cell-input cell-select"
+          value={known ? value : ""}
+          onChange={(event) => onChange(event.target.value || null)}
+        >
+          <option value="">No folder</option>
+          {folders.map((folder) => (
+            <option key={folder.id} value={folder.id}>
+              {folder.name}
+            </option>
+          ))}
+        </select>
       </div>
     </FieldCard>
   );

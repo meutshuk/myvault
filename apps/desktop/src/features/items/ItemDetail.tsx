@@ -5,13 +5,14 @@ import { Icon } from "../../components/Icon";
 import { ItemGlyph } from "../../components/ItemGlyph";
 import { publicKeyFingerprint } from "../../lib/fingerprint";
 import { formatDate } from "../../lib/format";
-import { api, toMessage, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
+import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
 import { AttachmentsCard, FavoriteButton, FieldCard, ValueRow } from "./ItemParts";
 
 type Props = {
   id: string;
   copyClearSecs: number;
   items: ItemIndexEntry[];
+  folders?: FolderEntry[];
   onEdit: (payload: ItemPayload) => void;
   onDeleted: () => void;
   onConnect: (id: string) => void;
@@ -179,7 +180,17 @@ function NoteBlock({ text }: { text: string }) {
   );
 }
 
-export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConnect, onChanged, onSelect }: Props) {
+export function ItemDetail({
+  id,
+  copyClearSecs,
+  items,
+  folders = [],
+  onEdit,
+  onDeleted,
+  onConnect,
+  onChanged,
+  onSelect,
+}: Props) {
   const [payload, setPayload] = useState<ItemPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -272,6 +283,7 @@ export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConn
   }
 
   const kind = KIND_LABEL[payload.type];
+  const folderName = folders.find((folder) => folder.id === payload.folder_id)?.name ?? null;
 
   return (
     <article className="pane detail">
@@ -286,7 +298,15 @@ export function ItemDetail({ id, copyClearSecs, items, onEdit, onDeleted, onConn
         <div className="detail-identity">
           <ItemGlyph type={payload.type} size="large" />
           <div className="detail-heading">
-            <span className="detail-kind">{kind}</span>
+            <span className="detail-kind">
+              {kind}
+              {folderName && (
+                <span className="detail-folder">
+                  <Icon name="folder" size={14} />
+                  {folderName}
+                </span>
+              )}
+            </span>
             <h1 className="detail-title">{payload.name}</h1>
           </div>
         </div>

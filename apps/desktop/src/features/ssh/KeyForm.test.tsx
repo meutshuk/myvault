@@ -54,6 +54,34 @@ describe("KeyForm", () => {
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
   });
 
+  it("files a generated key in the chosen folder after it is created", async () => {
+    fakeApi.sshKeyGenerate.mockResolvedValue({
+      id: "key-1",
+      key_type: "ssh-ed25519",
+      public_key: "ssh-ed25519 AAAA",
+    });
+    fakeApi.itemSetFolder.mockResolvedValue(undefined);
+    const onCreated = vi.fn();
+
+    render(
+      <KeyForm
+        id={null}
+        item={null}
+        folders={[{ id: "f1", name: "Work" }]}
+        onCreated={onCreated}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
+    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "f1" } });
+    fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFolder).toHaveBeenCalledWith("key-1", "f1"));
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
+  });
+
   it("does not touch the favorite flag of a key that was not starred", async () => {
     fakeApi.sshKeyGenerate.mockResolvedValue({
       id: "key-1",

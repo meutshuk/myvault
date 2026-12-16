@@ -119,6 +119,60 @@ describe("ItemEditor", () => {
     );
   });
 
+  it("files a new item in the chosen folder", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const folders = [
+      { id: "f1", name: "Work" },
+      { id: "f2", name: "Home" },
+    ];
+    render(<ItemEditor id={null} item={null} folders={folders} onSave={onSave} onCancel={() => {}} />);
+
+    const picker = screen.getByLabelText("Folder");
+    expect(picker).toHaveValue("");
+    fireEvent.change(picker, { target: { value: "f2" } });
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(null, expect.objectContaining({ type: "login", folder_id: "f2" })),
+    );
+  });
+
+  it("moves an item back out of its folder", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const item = {
+      type: "note" as const,
+      name: "Memo",
+      content: "text",
+      folder_id: "f1",
+    };
+    render(
+      <ItemEditor
+        id="n1"
+        item={item}
+        folders={[{ id: "f1", name: "Work" }]}
+        onSave={onSave}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(screen.getByLabelText("Folder")).toHaveValue("f1");
+    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith("n1", expect.objectContaining({ type: "note", folder_id: null })),
+    );
+  });
+
+  it("shows a deleted folder as No folder", () => {
+    const item = { type: "note" as const, name: "Memo", content: "text", folder_id: "gone" };
+    render(
+      <ItemEditor id="n1" item={item} folders={[{ id: "f1", name: "Work" }]} onSave={vi.fn()} onCancel={() => {}} />,
+    );
+    expect(screen.getByLabelText("Folder")).toHaveValue("");
+  });
+
   it("keeps the favorite flag and folder of the item being edited", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     const item = {
