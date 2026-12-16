@@ -357,12 +357,17 @@ pub fn save_item(
     let key = session.key()?;
     payload.validate()?;
 
-    let (id, version, created_at) = match id {
+    let (id, version, created_at, synced_version) = match id {
         Some(existing_id) => {
             let record = storage::get_item(conn, &existing_id)?.ok_or(AppError::ItemNotFound)?;
-            (existing_id, record.version + 1, record.created_at)
+            (
+                existing_id,
+                record.version + 1,
+                record.created_at,
+                record.synced_version,
+            )
         }
-        None => (uuid::Uuid::new_v4().to_string(), 1, storage::now(conn)?),
+        None => (uuid::Uuid::new_v4().to_string(), 1, storage::now(conn)?, 0),
     };
 
     let item_type = payload.type_str();
@@ -379,7 +384,7 @@ pub fn save_item(
         version,
         deleted: false,
         dirty: true,
-        synced_version: 0,
+        synced_version,
         created_at,
         updated_at: now,
     };
@@ -589,6 +594,24 @@ mod tests {
             save_item(&conn, &session, None, &login("   ")),
             Err(AppError::InvalidInput)
         ));
+    }
+
+    #[test]
+    fn editing_a_synced_item_keeps_its_synced_version() {
+        // The push sends `synced_version` as the base version. If an edit reset
+        // it to 0, the server would answer 409 and every edit of a synced item
+        // would turn into a conflict copy.
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        storage::mark_synced(&conn, &id, 3, "2026-01-01T00:00:00.000Z").unwrap();
+
+        save_item(&conn, &session, Some(id.clone()), &login("GitHub work")).unwrap();
+
+        let record = storage::get_item(&conn, &id).unwrap().unwrap();
+        assert_eq!(record.synced_version, 3);
+        assert_eq!(record.version, 4);
+        assert!(record.dirty);
     }
 
     #[test]
