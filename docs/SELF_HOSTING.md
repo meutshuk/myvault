@@ -131,6 +131,25 @@ Applied automatically on container start. To run manually:
 docker compose exec api alembic upgrade head
 ```
 
+## Attachments
+
+Files attached to items are stored encrypted in the same PostgreSQL database
+(`attachments` table), so `pg_dump` and your database disk grow with them. The
+server cannot read them. Two limits apply, both set in `.env`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB) | Largest file one attachment may hold |
+| `ATTACHMENT_QUOTA_BYTES` | `104857600` (100 MiB) | Everything one account may store |
+
+A file over the limit, or an upload that would pass the quota, is refused with
+`413` (`attachment_too_large` or `quota_exceeded`). Raising a limit takes effect on
+restart. Lowering the quota does not delete anything an account already holds.
+
+If you put your own reverse proxy in front of the API, let request bodies reach at
+least the file limit: nginx stops at 1 MB unless you set `client_max_body_size 11m;`.
+Cloudflare Tunnel allows far more than this.
+
 ## Rate limits
 
 The API limits requests per client IP in a 60-second window: 15 for the

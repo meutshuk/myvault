@@ -74,6 +74,22 @@ class Device(Base):
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class Attachment(Base):
+    """An encrypted file. The server never sees a name, type or plaintext, only a blob."""
+
+    __tablename__ = "attachments"
+
+    id: Mapped[str] = mapped_column(String(36))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (PrimaryKeyConstraint("user_id", "id"),)
+
+
 class Item(Base):
     __tablename__ = "items"
 

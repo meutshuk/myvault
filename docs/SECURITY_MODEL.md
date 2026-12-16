@@ -92,7 +92,22 @@ document. Encrypted payload formats are never changed casually.
 - Terminal session data of any kind
 
 Account email, KDF params, the wrapped Vault Key, an optional password hint, and
-item ciphertext are the permitted server-side data.
+item ciphertext are the permitted server-side data. Attachment blobs (below) are
+ciphertext too.
+
+### Attachments (Phase 5)
+
+Each file is encrypted on the device before upload, as one blob:
+`nonce(12) || AES-256-GCM(vault key, file)`, with AAD
+`"myvault:attachment:v1:" + attachment_id` so a blob cannot be passed off under
+another id. The item payload holds only the metadata (`id`, file name, size, type).
+
+What the server can see: an opaque id, the blob size (the file size plus 28
+bytes), the upload time, and how many blobs and how many bytes an account holds.
+It cannot see the file name or type, and it cannot tell which item a blob belongs
+to, because that link is inside the encrypted item. A blob's size does reveal the
+approximate size of the file; that is accepted so the server can enforce a quota.
+Blobs are immutable: a changed file is a new blob.
 
 ## Account recovery, hints, and email verification
 

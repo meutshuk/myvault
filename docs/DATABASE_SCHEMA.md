@@ -76,6 +76,19 @@ CREATE TABLE items (
   PRIMARY KEY (user_id, id)
 );
 CREATE INDEX idx_items_user_updated ON items (user_id, updated_at);
+
+-- Phase 5: encrypted attachments. One immutable blob per file, never edited in
+-- place. `data` is nonce(12) || AES-256-GCM ciphertext+tag, made on the device.
+-- The file name, type and the item it belongs to are inside the encrypted item
+-- payload, so the server cannot see them.
+CREATE TABLE attachments (
+  id         UUID NOT NULL,
+  user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  size       INTEGER NOT NULL,         -- bytes of `data`; used for the quota
+  data       BLOB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
+);
 ```
 
 ## Sync invariants
