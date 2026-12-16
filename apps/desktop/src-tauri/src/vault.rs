@@ -4,6 +4,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::attachments::{self, AttachmentRef};
 use crate::card;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
@@ -35,15 +36,19 @@ pub struct SshHostKey {
     pub added_at: String,
 }
 
-/// Organisation data every item carries. It is flattened into the payload JSON, so
-/// `favorite` and `folder_id` sit next to `name`, and payloads written before these
-/// existed still decode (both fall back to their defaults).
+/// Data every item carries besides its own fields: where it is filed and which files it
+/// holds. It is flattened into the payload JSON, so `favorite`, `folder_id` and
+/// `attachments` sit next to `name`, and payloads written before these existed still
+/// decode (each falls back to its default).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ItemMeta {
     #[serde(default)]
     pub favorite: bool,
     #[serde(default)]
     pub folder_id: Option<String>,
+    /// The files attached to the item. Only the attachment commands change this.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<AttachmentRef>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -137,6 +142,7 @@ pub enum ItemPayload {
 static NO_META: ItemMeta = ItemMeta {
     favorite: false,
     folder_id: None,
+    attachments: Vec::new(),
 };
 
 fn default_schema_version() -> u32 {
@@ -670,6 +676,8 @@ pub fn import_items(
                 .folder_id
                 .take()
                 .and_then(|old| new_ids.get(&old).cloned());
+            // Files are not part of an import, so their references would point nowhere.
+            meta.attachments.clear();
         }
         if let ItemPayload::SshHost { auth, .. } = &mut payload {
             let reference = match auth {
@@ -695,6 +703,29 @@ pub fn get_item(conn: &Connection, session: &VaultSession, id: &str) -> Result<I
         .filter(|record| !record.deleted)
         .ok_or(AppError::ItemNotFound)?;
     decrypt_payload(key, &record)
+}
+
+/// Saves an item the person edited. The files of an item are not part of editing, only
+/// the attachment commands change them, so whatever list the editor sent back is
+/// replaced by the stored one (none, for a new item).
+pub fn save_edited_item(
+    conn: &Connection,
+    session: &VaultSession,
+    id: Option<String>,
+    payload: &ItemPayload,
+) -> Result<String> {
+    let mut payload = payload.clone();
+    let kept = match &id {
+        Some(existing) => get_item(conn, session, existing)?
+            .meta()
+            .attachments
+            .clone(),
+        None => Vec::new(),
+    };
+    if let Some(meta) = payload.meta_mut() {
+        meta.attachments = kept;
+    }
+    save_item(conn, session, id, &payload)
 }
 
 pub fn save_item(
@@ -760,6 +791,12 @@ pub fn delete_item(conn: &Connection, session: &VaultSession, id: &str) -> Resul
     tombstone.dirty = true;
     tombstone.updated_at = storage::now(conn)?;
     storage::upsert_item(conn, &tombstone)?;
+    // The item's files may be free to go. If that cannot be worked out (a record that
+    // will not decrypt), the blobs stay and a later sweep deals with them; the delete
+    // itself must not fail over it.
+    if attachments::sweep(conn, session).is_err() {
+        crate::logging::event("attachment-sweep-skipped");
+    }
     Ok(())
 }
 
@@ -777,13 +814,18 @@ fn index_entry(key: &Key, record: &ItemRecord) -> Result<ItemIndexEntry> {
     })
 }
 
-fn decrypt_payload(key: &Key, record: &ItemRecord) -> Result<ItemPayload> {
+/// The decrypted JSON of a record, whatever type it is.
+pub(crate) fn decrypt_plaintext(key: &Key, record: &ItemRecord) -> Result<Zeroizing<Vec<u8>>> {
     let aad = crypto::item_aad(&record.id, &record.item_type, SCHEMA_VERSION);
     let envelope = Envelope {
         nonce: record.nonce.clone(),
         ciphertext: record.ciphertext.clone(),
     };
-    let plaintext = crypto::decrypt(key, &envelope, &aad)?;
+    crypto::decrypt(key, &envelope, &aad)
+}
+
+fn decrypt_payload(key: &Key, record: &ItemRecord) -> Result<ItemPayload> {
+    let plaintext = decrypt_plaintext(key, record)?;
     let payload: ItemPayload = serde_json::from_slice(&plaintext)?;
     if payload.schema_version() != SCHEMA_VERSION {
         return Err(AppError::Crypto);

@@ -132,6 +132,7 @@ mod tests {
         *login.meta_mut().unwrap() = ItemMeta {
             favorite: true,
             folder_id: Some(folder.clone()),
+            ..ItemMeta::default()
         };
         let login_id = vault::save_item(&conn, &session, None, &login).unwrap();
         let host = ItemPayload::SshHost {

@@ -180,9 +180,100 @@ pub fn item_aad(item_id: &str, item_type: &str, schema_version: u32) -> Vec<u8> 
     format!("myvault:item:v{schema_version}:{item_type}:{item_id}").into_bytes()
 }
 
+/// Bytes an attachment grows by when sealed: the nonce in front, the GCM tag behind.
+pub const ATTACHMENT_OVERHEAD: usize = NONCE_LEN + 16;
+
+fn attachment_aad(attachment_id: &str) -> Vec<u8> {
+    format!("myvault:attachment:v1:{attachment_id}").into_bytes()
+}
+
+/// Encrypts a file into the blob that is stored and uploaded: `nonce || ciphertext+tag`.
+/// The attachment id is bound in as AAD, so a blob only opens under its own id.
+pub fn seal_attachment(
+    key: &[u8; KEY_LEN],
+    attachment_id: &str,
+    plaintext: &[u8],
+) -> Result<Vec<u8>> {
+    let envelope = encrypt(key, plaintext, &attachment_aad(attachment_id))?;
+    let mut blob = Vec::with_capacity(envelope.nonce.len() + envelope.ciphertext.len());
+    blob.extend_from_slice(&envelope.nonce);
+    blob.extend_from_slice(&envelope.ciphertext);
+    Ok(blob)
+}
+
+pub fn open_attachment(
+    key: &[u8; KEY_LEN],
+    attachment_id: &str,
+    blob: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
+    if blob.len() < ATTACHMENT_OVERHEAD {
+        return Err(AppError::Decryption);
+    }
+    let (nonce, ciphertext) = blob.split_at(NONCE_LEN);
+    let envelope = Envelope {
+        nonce: nonce.to_vec(),
+        ciphertext: ciphertext.to_vec(),
+    };
+    decrypt(key, &envelope, &attachment_aad(attachment_id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_attachment_roundtrips_and_grows_by_exactly_the_overhead() {
+        let key = generate_key().unwrap();
+        for plaintext in [&b""[..], b"x", &[7u8; 5000]] {
+            let blob = seal_attachment(&key, "att-1", plaintext).unwrap();
+            assert_eq!(blob.len(), plaintext.len() + ATTACHMENT_OVERHEAD);
+            let opened = open_attachment(&key, "att-1", &blob).unwrap();
+            assert_eq!(&opened[..], plaintext);
+        }
+    }
+
+    #[test]
+    fn an_attachment_blob_does_not_open_under_another_id_or_key() {
+        let key = generate_key().unwrap();
+        let blob = seal_attachment(&key, "att-1", b"secret file").unwrap();
+
+        assert!(matches!(
+            open_attachment(&key, "att-2", &blob),
+            Err(AppError::Decryption)
+        ));
+        let other = generate_key().unwrap();
+        assert!(matches!(
+            open_attachment(&other, "att-1", &blob),
+            Err(AppError::Decryption)
+        ));
+    }
+
+    #[test]
+    fn a_tampered_or_short_attachment_blob_is_rejected() {
+        let key = generate_key().unwrap();
+        let blob = seal_attachment(&key, "att-1", b"secret file").unwrap();
+
+        for index in [0, NONCE_LEN, blob.len() - 1] {
+            let mut bad = blob.clone();
+            bad[index] ^= 0x01;
+            assert!(
+                open_attachment(&key, "att-1", &bad).is_err(),
+                "byte {index}"
+            );
+        }
+        assert!(open_attachment(&key, "att-1", &blob[..blob.len() - 1]).is_err());
+        assert!(open_attachment(&key, "att-1", &blob[..ATTACHMENT_OVERHEAD - 1]).is_err());
+        assert!(open_attachment(&key, "att-1", &[]).is_err());
+    }
+
+    #[test]
+    fn two_seals_of_the_same_file_use_different_nonces() {
+        let key = generate_key().unwrap();
+        let first = seal_attachment(&key, "att-1", b"same").unwrap();
+        let second = seal_attachment(&key, "att-1", b"same").unwrap();
+        assert_ne!(first[..NONCE_LEN], second[..NONCE_LEN]);
+        assert_ne!(first, second);
+    }
 
     #[test]
     fn encrypt_decrypt_roundtrip_with_aad() {
