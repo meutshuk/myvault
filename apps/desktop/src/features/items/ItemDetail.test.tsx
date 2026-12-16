@@ -100,6 +100,42 @@ function renderDetail(
   );
 }
 
+describe("ItemDetail one-time codes", () => {
+  const withTotp = { ...login, totp: "JBSWY3DPEHPK3PXP" };
+
+  it("shows the current code with a copy button for a login that has a secret", async () => {
+    fakeApi.itemGet.mockResolvedValue(withTotp);
+    fakeApi.itemTotp.mockResolvedValue({ code: "287082", period: 30, remaining_secs: 20 });
+    fakeApi.itemCopyField.mockResolvedValue(undefined);
+    renderDetail();
+
+    expect(await screen.findByText("287 082")).toBeInTheDocument();
+    expect(fakeApi.itemTotp).toHaveBeenCalledWith("1");
+    // The secret is never shown.
+    expect(screen.queryByText(/JBSWY3DPEHPK3PXP/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy one-time code" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "totp"));
+    expect(await screen.findByRole("status")).toHaveTextContent(/one-time code copied/i);
+  });
+
+  it("shows nothing about codes for a login without a secret", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, totp: "" });
+    renderDetail();
+    await screen.findByText("GitHub");
+
+    expect(screen.queryByText(/2fa code/i)).not.toBeInTheDocument();
+    expect(fakeApi.itemTotp).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for codes for a login saved before codes existed", async () => {
+    fakeApi.itemGet.mockResolvedValue(login);
+    renderDetail();
+    await screen.findByText("GitHub");
+    expect(fakeApi.itemTotp).not.toHaveBeenCalled();
+  });
+});
+
 describe("ItemDetail for a credit card", () => {
   it("shows the number as its last four digits and hides the code and PIN", async () => {
     fakeApi.itemGet.mockResolvedValue(cardItem);

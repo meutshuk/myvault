@@ -443,3 +443,50 @@
   padding-top: var(--space-2);
   text-align: center;
 }
+
+/* One-time code: the digits and a ring that runs down to the next code */
+
+.totp {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.totp-code {
+  font-size: var(--text-title);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.totp-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--on-surface-variant);
+  font-size: var(--text-sm);
+}
+
+.totp-timer.is-low {
+  color: var(--error);
+}
+
+.totp-ring-track,
+.totp-ring-left {
+  fill: none;
+  stroke-width: 3;
+}
+
+.totp-ring-track {
+  stroke: var(--outline-variant);
+}
+
+.totp-ring-left {
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .totp-ring-left {
+    transition: stroke-dashoffset 1s linear;
+  }
+}

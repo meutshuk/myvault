@@ -7,6 +7,7 @@ import { publicKeyFingerprint } from "../../lib/fingerprint";
 import { formatDate } from "../../lib/format";
 import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
 import { formatExpiry, groupNumber, maskNumber } from "./cardFields";
+import { OneTimeCode } from "./OneTimeCode";
 import { AttachmentsCard, FavoriteButton, FieldCard, ValueRow } from "./ItemParts";
 
 type Props = {
@@ -23,7 +24,16 @@ type Props = {
   onSelect?: (id: string) => void;
 };
 
-type CopyField = "username" | "password" | "content" | "public_key" | "cardholder_name" | "number" | "code" | "pin";
+type CopyField =
+  | "username"
+  | "password"
+  | "content"
+  | "public_key"
+  | "cardholder_name"
+  | "number"
+  | "code"
+  | "pin"
+  | "totp";
 
 /** The card values that stay hidden until asked for. */
 type CardSecret = "number" | "code" | "pin";
@@ -45,6 +55,7 @@ const COPY_LABEL: Record<CopyField, string> = {
   number: "Card number",
   code: "Security code",
   pin: "PIN",
+  totp: "One-time code",
 };
 
 /** Shows digits and symbols in their own colours so similar characters are easy to tell apart. */
@@ -441,13 +452,7 @@ export function ItemDetail({
                 </span>
               )}
             </ValueRow>
-            <div className="value-row is-soon">
-              <div className="value-main">
-                <span className="cell-label">2FA code (TOTP)</span>
-                <span className="value-text muted">One-time codes are coming soon</span>
-              </div>
-              <span className="soon">Soon</span>
-            </div>
+            {payload.totp?.trim() && <OneTimeCode id={id} actions={copyButton("totp", "one-time code")} />}
           </FieldCard>
 
           <FieldCard>
