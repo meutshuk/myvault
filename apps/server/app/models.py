@@ -42,6 +42,14 @@ class User(Base):
     wrapped_vault_key: Mapped[bytes] = mapped_column(LargeBinary)
     wrapped_nonce: Mapped[bytes] = mapped_column(LargeBinary)
     hint: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The recovery kit. The key itself is never stored: only a hash of a key derived from it,
+    # and the Vault Key wrapped under another key derived from it. All NULL until one is set.
+    recovery_auth_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    recovery_wrapped_vault_key: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    recovery_wrapped_nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    recovery_created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
