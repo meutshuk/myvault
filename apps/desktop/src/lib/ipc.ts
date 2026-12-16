@@ -171,6 +171,8 @@ export type SyncStatus = {
   device_id: string | null;
   /** Local changes not pushed yet. Signing out discards them. */
   pending_changes: number;
+  /** Files saved on this device that the server does not have yet. Signing out discards them. */
+  pending_uploads: number;
 };
 
 export type AccountConnectResult = {
@@ -187,6 +189,10 @@ export type SyncReport = {
   pushed: number;
   pulled: number;
   conflicts: number;
+  /** Files that could not be uploaded this time (too big, account full, offline). Retried next sync. */
+  attachments_blocked: number;
+  /** Files that items refer to but this device does not have yet. */
+  attachments_missing: number;
 };
 
 export type SyncDevice = {

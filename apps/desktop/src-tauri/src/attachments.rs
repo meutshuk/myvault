@@ -288,7 +288,10 @@ fn referenced_ids(conn: &Connection, session: &VaultSession) -> Result<HashSet<S
 
 /// Releases every blob that no live item refers to. Returns how many were released.
 pub fn sweep(conn: &Connection, session: &VaultSession) -> Result<usize> {
-    let referenced = referenced_ids(conn, session)?;
+    release_unreferenced(conn, &referenced_ids(conn, session)?)
+}
+
+fn release_unreferenced(conn: &Connection, referenced: &HashSet<String>) -> Result<usize> {
     let mut released = 0;
     for (id, state) in storage::list_attachment_states(conn)? {
         if state != ATTACHMENT_PENDING_DELETE && !referenced.contains(&id) {
@@ -297,6 +300,106 @@ pub fn sweep(conn: &Connection, session: &VaultSession) -> Result<usize> {
         }
     }
     Ok(released)
+}
+
+// What a sync needs. The network calls are made by the caller; these only look at and
+// change local state, so they can be tested without a server.
+
+/// Blobs saved here that the server does not have yet.
+pub fn pending_uploads(conn: &Connection) -> Result<Vec<String>> {
+    storage::list_attachment_ids_in_state(conn, ATTACHMENT_PENDING_UPLOAD)
+}
+
+/// How many files are waiting to upload. Signing out would lose them.
+pub fn pending_upload_count(conn: &Connection) -> Result<usize> {
+    storage::count_attachments_in_state(conn, ATTACHMENT_PENDING_UPLOAD)
+}
+
+/// The blob to upload, unless the file was removed since the list was made.
+pub fn blob_to_upload(conn: &Connection, id: &str) -> Result<Option<Vec<u8>>> {
+    Ok(storage::get_attachment(conn, id)?
+        .filter(|row| row.state == ATTACHMENT_PENDING_UPLOAD)
+        .map(|row| row.data))
+}
+
+/// The server has the blob.
+pub fn mark_uploaded(conn: &Connection, id: &str) -> Result<()> {
+    storage::mark_attachment_uploaded(conn, id)
+}
+
+/// A copy of an item shares its files with the original. Another device may have deleted
+/// the original's blobs from the server since, so the copy's are sent again; the server
+/// says "already there" if they are still there.
+pub fn mark_for_reupload(conn: &Connection, payload: &ItemPayload) -> Result<()> {
+    for reference in refs_of(payload) {
+        storage::mark_attachment_for_upload(conn, &reference.id)?;
+    }
+    Ok(())
+}
+
+/// What to do about attachments once the items have been pulled.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct AfterPull {
+    /// Referred to by a live item, not on this device.
+    pub to_download: Vec<String>,
+    /// Nothing refers to them any more: the server can drop them.
+    pub to_delete: Vec<String>,
+}
+
+/// Releases what pulled items no longer refer to, then lists what to fetch and what to
+/// delete. A blob that is both released and referred to again is fetched, not deleted.
+pub fn plan_after_pull(conn: &Connection, session: &VaultSession) -> Result<AfterPull> {
+    let referenced = referenced_ids(conn, session)?;
+    release_unreferenced(conn, &referenced)?;
+
+    let states = storage::list_attachment_states(conn)?;
+    let held: HashSet<&str> = states
+        .iter()
+        .filter(|(_, state)| state != ATTACHMENT_PENDING_DELETE)
+        .map(|(id, _)| id.as_str())
+        .collect();
+    let mut to_download: Vec<String> = referenced
+        .iter()
+        .filter(|id| !held.contains(id.as_str()))
+        .cloned()
+        .collect();
+    to_download.sort();
+    let to_delete = states
+        .iter()
+        .filter(|(id, state)| state == ATTACHMENT_PENDING_DELETE && !referenced.contains(id))
+        .map(|(id, _)| id.clone())
+        .collect();
+    Ok(AfterPull {
+        to_download,
+        to_delete,
+    })
+}
+
+/// Keeps a blob fetched from the server, but only if it opens under its id with this
+/// vault's key. A blob that does not (corrupted, or swapped by the server) is dropped and
+/// `false` is returned. A file this device already holds is never overwritten.
+pub fn store_downloaded(
+    conn: &Connection,
+    session: &VaultSession,
+    id: &str,
+    blob: &[u8],
+) -> Result<bool> {
+    let key = session.vault_key()?;
+    if crypto::open_attachment(key, id, blob).is_err() {
+        return Ok(false);
+    }
+    match storage::get_attachment(conn, id)? {
+        Some(row) if row.state != ATTACHMENT_PENDING_DELETE => Ok(true),
+        _ => {
+            storage::put_attachment(conn, id, blob, ATTACHMENT_SYNCED)?;
+            Ok(true)
+        }
+    }
+}
+
+/// The server has been told to delete the blob.
+pub fn finish_delete(conn: &Connection, id: &str) -> Result<()> {
+    storage::finish_attachment_delete(conn, id)
 }
 
 #[cfg(test)]
@@ -968,5 +1071,213 @@ mod tests {
         assert_eq!(storage::list_attachment_states(&conn).unwrap().len(), 1);
         storage::reset(&conn).unwrap();
         assert!(storage::list_attachment_states(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_removed_while_it_was_uploading_is_not_marked_synced() {
+        let (conn, session, id) = setup();
+        let reference = add_bytes(&conn, &session, &id, "a.txt", b"x").unwrap();
+        // The upload started; meanwhile the file was removed from the item.
+        assert!(blob_to_upload(&conn, &reference.id).unwrap().is_some());
+        remove(&conn, &session, &id, &reference.id).unwrap();
+
+        mark_uploaded(&conn, &reference.id).unwrap();
+
+        assert_eq!(
+            state_in_db(&conn, &reference.id).as_deref(),
+            Some(ATTACHMENT_PENDING_DELETE),
+            "still to be deleted from the server"
+        );
+        assert!(blob_to_upload(&conn, &reference.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn only_files_waiting_to_upload_are_listed_and_counted() {
+        let (conn, session, id) = setup();
+        let first = add_bytes(&conn, &session, &id, "a.txt", b"a").unwrap();
+        let second = add_bytes(&conn, &session, &id, "b.txt", b"b").unwrap();
+        assert_eq!(pending_upload_count(&conn).unwrap(), 2);
+
+        mark_uploaded(&conn, &first.id).unwrap();
+        assert_eq!(pending_uploads(&conn).unwrap(), vec![second.id.clone()]);
+        assert_eq!(pending_upload_count(&conn).unwrap(), 1);
+        assert!(blob_to_upload(&conn, &first.id).unwrap().is_none());
+        assert!(blob_to_upload(&conn, "unknown").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_plan_after_a_pull_lists_what_to_fetch_and_what_to_delete() {
+        let (conn, session, id) = setup();
+        let held = add_bytes(&conn, &session, &id, "held.txt", b"held").unwrap();
+        mark_uploaded(&conn, &held.id).unwrap();
+        // An item pulled from another device refers to a file this device lacks.
+        let mut payload = vault::get_item(&conn, &session, &id).unwrap();
+        payload.meta_mut().unwrap().attachments.push(AttachmentRef {
+            id: "b-remote".to_string(),
+            file_name: "remote.pdf".to_string(),
+            size: 10,
+            mime: String::new(),
+        });
+        payload.meta_mut().unwrap().attachments.push(AttachmentRef {
+            id: "a-remote".to_string(),
+            file_name: "another.pdf".to_string(),
+            size: 10,
+            mime: String::new(),
+        });
+        vault::save_item(&conn, &session, Some(id.clone()), &payload).unwrap();
+        // A file nothing refers to, and one already let go and waiting for the server.
+        storage::put_attachment(&conn, "stray", b"stray", ATTACHMENT_SYNCED).unwrap();
+        storage::put_attachment(&conn, "gone", b"", ATTACHMENT_PENDING_DELETE).unwrap();
+
+        let plan = plan_after_pull(&conn, &session).unwrap();
+
+        assert_eq!(
+            plan.to_download,
+            vec!["a-remote".to_string(), "b-remote".to_string()]
+        );
+        let mut to_delete = plan.to_delete.clone();
+        to_delete.sort();
+        assert_eq!(to_delete, vec!["gone".to_string(), "stray".to_string()]);
+        // Planning let go of the stray file.
+        assert_eq!(
+            state_in_db(&conn, "stray").as_deref(),
+            Some(ATTACHMENT_PENDING_DELETE)
+        );
+        assert_eq!(
+            state_in_db(&conn, &held.id).as_deref(),
+            Some(ATTACHMENT_SYNCED)
+        );
+    }
+
+    #[test]
+    fn a_plan_with_nothing_to_do_is_empty() {
+        let (conn, session, _id) = setup();
+        assert_eq!(
+            plan_after_pull(&conn, &session).unwrap(),
+            AfterPull::default()
+        );
+    }
+
+    #[test]
+    fn a_released_file_that_is_referred_to_again_is_fetched_and_not_deleted() {
+        let (conn, session, id) = setup();
+        let reference = add_bytes(&conn, &session, &id, "a.txt", b"x").unwrap();
+        storage::release_attachment(&conn, &reference.id).unwrap();
+
+        let plan = plan_after_pull(&conn, &session).unwrap();
+        assert_eq!(plan.to_download, vec![reference.id.clone()]);
+        assert!(plan.to_delete.is_empty());
+    }
+
+    #[test]
+    fn a_downloaded_blob_is_kept_only_if_it_opens_under_its_own_id() {
+        let (conn, session, id) = setup();
+        let reference = add_bytes(&conn, &session, &id, "a.txt", b"contents").unwrap();
+        let blob = storage::get_attachment(&conn, &reference.id)
+            .unwrap()
+            .unwrap()
+            .data;
+        // As if it had not been downloaded yet.
+        storage::delete_attachment_for_test(&conn, &reference.id);
+
+        assert!(!store_downloaded(&conn, &session, &reference.id, &[1u8; 64]).unwrap());
+        assert!(!store_downloaded(&conn, &session, "another-id", &blob).unwrap());
+        assert!(state_in_db(&conn, &reference.id).is_none());
+        assert!(state_in_db(&conn, "another-id").is_none());
+
+        assert!(store_downloaded(&conn, &session, &reference.id, &blob).unwrap());
+        assert_eq!(
+            state_in_db(&conn, &reference.id).as_deref(),
+            Some(ATTACHMENT_SYNCED)
+        );
+        assert_eq!(
+            &open_bytes(&conn, &session, &id, &reference.id).unwrap()[..],
+            b"contents"
+        );
+    }
+
+    #[test]
+    fn a_download_never_overwrites_a_file_this_device_already_holds() {
+        let (conn, session, id) = setup();
+        let reference = add_bytes(&conn, &session, &id, "a.txt", b"contents").unwrap();
+        let original = storage::get_attachment(&conn, &reference.id)
+            .unwrap()
+            .unwrap()
+            .data;
+        // A second blob that also opens under this id (sealed again, other nonce).
+        let key = session.vault_key().unwrap();
+        let other_seal = crypto::seal_attachment(key, &reference.id, b"contents").unwrap();
+        assert_ne!(original, other_seal);
+
+        assert!(store_downloaded(&conn, &session, &reference.id, &other_seal).unwrap());
+        let row = storage::get_attachment(&conn, &reference.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.data, original);
+        assert_eq!(row.state, ATTACHMENT_PENDING_UPLOAD);
+    }
+
+    #[test]
+    fn a_file_let_go_can_be_downloaded_again() {
+        let (conn, session, id) = setup();
+        let reference = add_bytes(&conn, &session, &id, "a.txt", b"contents").unwrap();
+        let blob = storage::get_attachment(&conn, &reference.id)
+            .unwrap()
+            .unwrap()
+            .data;
+        storage::release_attachment(&conn, &reference.id).unwrap();
+
+        assert!(store_downloaded(&conn, &session, &reference.id, &blob).unwrap());
+        let row = storage::get_attachment(&conn, &reference.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.state, ATTACHMENT_SYNCED);
+        assert_eq!(row.data, blob);
+    }
+
+    #[test]
+    fn finishing_a_delete_removes_only_a_row_still_waiting_for_it() {
+        let (conn, session, id) = setup();
+        let reference = add_bytes(&conn, &session, &id, "a.txt", b"x").unwrap();
+        mark_uploaded(&conn, &reference.id).unwrap();
+
+        // Brought back to life before the server was told: the row stays.
+        finish_delete(&conn, &reference.id).unwrap();
+        assert_eq!(
+            state_in_db(&conn, &reference.id).as_deref(),
+            Some(ATTACHMENT_SYNCED)
+        );
+
+        storage::release_attachment(&conn, &reference.id).unwrap();
+        finish_delete(&conn, &reference.id).unwrap();
+        assert!(state_in_db(&conn, &reference.id).is_none());
+    }
+
+    #[test]
+    fn a_copys_files_are_flagged_to_go_up_again_only_if_they_were_synced() {
+        let (conn, session, id) = setup();
+        let synced = add_bytes(&conn, &session, &id, "synced.txt", b"s").unwrap();
+        let waiting = add_bytes(&conn, &session, &id, "waiting.txt", b"w").unwrap();
+        mark_uploaded(&conn, &synced.id).unwrap();
+        let payload = vault::get_item(&conn, &session, &id).unwrap();
+
+        mark_for_reupload(&conn, &payload).unwrap();
+
+        assert_eq!(
+            state_in_db(&conn, &synced.id).as_deref(),
+            Some(ATTACHMENT_PENDING_UPLOAD)
+        );
+        assert_eq!(
+            state_in_db(&conn, &waiting.id).as_deref(),
+            Some(ATTACHMENT_PENDING_UPLOAD)
+        );
+
+        // A file this device never had, or already let go of, is left alone.
+        storage::release_attachment(&conn, &waiting.id).unwrap();
+        mark_for_reupload(&conn, &payload).unwrap();
+        assert_eq!(
+            state_in_db(&conn, &waiting.id).as_deref(),
+            Some(ATTACHMENT_PENDING_DELETE)
+        );
     }
 }

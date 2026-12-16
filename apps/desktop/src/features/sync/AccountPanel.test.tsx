@@ -16,6 +16,7 @@ const configured = {
   email: "user@example.com",
   device_id: "device-1",
   pending_changes: 0,
+  pending_uploads: 0,
 };
 
 beforeEach(() => {
@@ -26,6 +27,7 @@ beforeEach(() => {
     email: null,
     device_id: null,
     pending_changes: 0,
+    pending_uploads: 0,
   });
   fakeApi.syncDevices.mockResolvedValue([]);
 });
@@ -143,7 +145,7 @@ describe("AccountPanel", () => {
 
   it("syncs and reports the outcome", async () => {
     fakeApi.syncStatus.mockResolvedValue(configured);
-    fakeApi.syncNow.mockResolvedValue({ pushed: 2, pulled: 1, conflicts: 1 });
+    fakeApi.syncNow.mockResolvedValue({ pushed: 2, pulled: 1, conflicts: 1, attachments_blocked: 0, attachments_missing: 0 });
     render(<AccountPanel />);
 
     fireEvent.click(await screen.findByRole("button", { name: /sync now/i }));

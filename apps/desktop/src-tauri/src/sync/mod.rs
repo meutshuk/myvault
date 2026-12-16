@@ -24,6 +24,14 @@ pub fn server_url() -> &'static str {
 
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
 
+/// The most a downloaded attachment may be: the largest file plus its nonce and tag. The
+/// server's own limit may be higher, but this app never attaches more.
+const ATTACHMENT_BLOB_LIMIT: usize =
+    crate::attachments::MAX_FILE_BYTES + crypto::ATTACHMENT_OVERHEAD;
+/// Attachments are far bigger than the JSON calls, so they get longer than the 30 seconds
+/// the other requests have.
+const ATTACHMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthResponse {
     pub access_token: String,
@@ -219,6 +227,35 @@ pub fn register_error(status: StatusCode) -> Option<AppError> {
     }
 }
 
+/// How the server answered an attachment upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UploadOutcome {
+    /// Stored now.
+    Stored,
+    /// The server already has this id. Blobs never change, so this is as good as stored.
+    AlreadyThere,
+    /// Refused for size: the file is over the server's limit or the account's quota is
+    /// full. It will not work until something changes, but it is not an error.
+    Blocked,
+}
+
+pub fn plan_upload_response(status: StatusCode) -> Result<UploadOutcome> {
+    match status {
+        StatusCode::CREATED | StatusCode::OK => Ok(UploadOutcome::Stored),
+        StatusCode::CONFLICT => Ok(UploadOutcome::AlreadyThere),
+        StatusCode::PAYLOAD_TOO_LARGE => Ok(UploadOutcome::Blocked),
+        StatusCode::UNAUTHORIZED => Err(AppError::AuthInvalid),
+        _ => Err(AppError::Server),
+    }
+}
+
+/// How much of the account's attachment space is used.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+pub struct AttachmentUsage {
+    pub used_bytes: u64,
+    pub quota_bytes: u64,
+}
+
 pub struct SyncClient {
     http: reqwest::Client,
     base: String,
@@ -368,6 +405,84 @@ impl SyncClient {
         ensure_success(response).await.map(|_| ())
     }
 
+    pub async fn upload_attachment(
+        &self,
+        access_token: &str,
+        id: &str,
+        blob: Vec<u8>,
+    ) -> Result<UploadOutcome> {
+        let response = self
+            .http
+            .put(format!("{}/api/v1/attachments/{id}", self.base))
+            .bearer_auth(access_token)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .timeout(ATTACHMENT_TIMEOUT)
+            .body(blob)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        plan_upload_response(response.status())
+    }
+
+    /// The blob, or `None` if the server does not have it. A body bigger than any file
+    /// this app can attach is refused without being read to the end.
+    pub async fn download_attachment(
+        &self,
+        access_token: &str,
+        id: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        let mut response = self
+            .http
+            .get(format!("{}/api/v1/attachments/{id}", self.base))
+            .bearer_auth(access_token)
+            .timeout(ATTACHMENT_TIMEOUT)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        ensure_success_status(response.status())?;
+        if response
+            .content_length()
+            .is_some_and(|length| length > ATTACHMENT_BLOB_LIMIT as u64)
+        {
+            return Err(AppError::Server);
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| AppError::Network)? {
+            if body.len() + chunk.len() > ATTACHMENT_BLOB_LIMIT {
+                return Err(AppError::Server);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(Some(body))
+    }
+
+    /// What the account has stored, so a file that cannot fit is not sent at all.
+    pub async fn attachment_usage(&self, access_token: &str) -> Result<AttachmentUsage> {
+        let response = self
+            .http
+            .get(format!("{}/api/v1/attachments", self.base))
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        decode(response).await
+    }
+
+    /// Asks the server to delete a blob. It answers the same whether or not it had it.
+    pub async fn delete_attachment(&self, access_token: &str, id: &str) -> Result<()> {
+        let response = self
+            .http
+            .delete(format!("{}/api/v1/attachments/{id}", self.base))
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        ensure_success(response).await.map(|_| ())
+    }
+
     pub async fn pull(&self, access_token: &str, cursor: Option<&str>) -> Result<PullResponse> {
         let mut request = self
             .http
@@ -429,11 +544,16 @@ fn status_error(status: StatusCode) -> Option<AppError> {
     }
 }
 
-async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response> {
-    match status_error(response.status()) {
-        None => Ok(response),
+fn ensure_success_status(status: StatusCode) -> Result<()> {
+    match status_error(status) {
+        None => Ok(()),
         Some(error) => Err(error),
     }
+}
+
+async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response> {
+    ensure_success_status(response.status())?;
+    Ok(response)
 }
 
 async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
@@ -515,6 +635,9 @@ pub fn load_cursor(conn: &Connection) -> Result<Option<String>> {
 pub fn store_cursor(conn: &Connection, cursor: &str) -> Result<()> {
     storage::set_meta(conn, META_CURSOR, cursor)
 }
+
+#[cfg(test)]
+pub mod fake_server;
 
 #[cfg(test)]
 mod tests {
@@ -666,5 +789,314 @@ mod tests {
         let name = detect_device_name();
         assert!(!name.trim().is_empty());
         assert!(name.contains('(') && name.contains(')'));
+    }
+
+    // The attachment client against a stand-in server, over a real socket.
+
+    use super::fake_server::{FakeServer, TOKEN};
+
+    fn client(server: &FakeServer) -> SyncClient {
+        SyncClient::new(&server.url).unwrap()
+    }
+
+    fn blob(size: usize) -> Vec<u8> {
+        (0..size).map(|index| (index % 251) as u8).collect()
+    }
+
+    #[test]
+    fn upload_statuses_are_told_apart() {
+        for ok in [StatusCode::CREATED, StatusCode::OK] {
+            assert_eq!(plan_upload_response(ok).unwrap(), UploadOutcome::Stored);
+        }
+        assert_eq!(
+            plan_upload_response(StatusCode::CONFLICT).unwrap(),
+            UploadOutcome::AlreadyThere
+        );
+        assert_eq!(
+            plan_upload_response(StatusCode::PAYLOAD_TOO_LARGE).unwrap(),
+            UploadOutcome::Blocked
+        );
+        assert!(matches!(
+            plan_upload_response(StatusCode::UNAUTHORIZED),
+            Err(AppError::AuthInvalid)
+        ));
+        for bad in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
+            assert!(matches!(plan_upload_response(bad), Err(AppError::Server)));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_goes_out_as_raw_octet_stream_with_the_token() {
+        let server = FakeServer::start();
+        let data = blob(5000);
+        let outcome = client(&server)
+            .upload_attachment(TOKEN, "att-1", data.clone())
+            .await
+            .unwrap();
+        assert_eq!(outcome, UploadOutcome::Stored);
+        assert_eq!(server.blob("att-1"), Some(data), "stored verbatim");
+
+        let puts = server.requests_for("PUT");
+        assert_eq!(puts.len(), 1);
+        assert_eq!(puts[0].path, "/api/v1/attachments/att-1");
+        assert_eq!(
+            puts[0].header("content-type"),
+            Some("application/octet-stream")
+        );
+        assert_eq!(
+            puts[0].header("authorization"),
+            Some("Bearer test-access-token")
+        );
+        assert_eq!(puts[0].body_len, 5000);
+    }
+
+    #[tokio::test]
+    async fn uploading_the_same_blob_again_is_already_there() {
+        let server = FakeServer::start();
+        let client = client(&server);
+        client
+            .upload_attachment(TOKEN, "att-1", blob(100))
+            .await
+            .unwrap();
+        let again = client
+            .upload_attachment(TOKEN, "att-1", blob(100))
+            .await
+            .unwrap();
+        assert_eq!(again, UploadOutcome::AlreadyThere);
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_is_too_big_or_over_quota_is_blocked_not_an_error() {
+        let server = FakeServer::start();
+        server.set_limits(100, 300);
+        let client = client(&server);
+
+        let too_big = client
+            .upload_attachment(TOKEN, "big", blob(100 + 28 + 1))
+            .await
+            .unwrap();
+        assert_eq!(too_big, UploadOutcome::Blocked);
+
+        for id in ["a", "b"] {
+            let stored = client
+                .upload_attachment(TOKEN, id, blob(128))
+                .await
+                .unwrap();
+            assert_eq!(stored, UploadOutcome::Stored);
+        }
+        let full = client
+            .upload_attachment(TOKEN, "c", blob(128))
+            .await
+            .unwrap();
+        assert_eq!(full, UploadOutcome::Blocked);
+        assert_eq!(server.ids(), vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_failing_server_and_a_bad_token_are_errors() {
+        let server = FakeServer::start();
+        server.break_id("broken");
+        let client = client(&server);
+        assert!(matches!(
+            client.upload_attachment(TOKEN, "broken", blob(100)).await,
+            Err(AppError::Server)
+        ));
+        assert!(matches!(
+            client.upload_attachment("wrong", "att", blob(100)).await,
+            Err(AppError::AuthInvalid)
+        ));
+        assert!(matches!(
+            client.download_attachment("wrong", "att").await,
+            Err(AppError::AuthInvalid)
+        ));
+        assert!(matches!(
+            client.delete_attachment("wrong", "att").await,
+            Err(AppError::AuthInvalid)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_download_returns_the_bytes_and_none_when_there_is_no_such_blob() {
+        let server = FakeServer::start();
+        let data = blob(100_000);
+        server.seed("att-1", data.clone());
+        let client = client(&server);
+
+        assert_eq!(
+            client.download_attachment(TOKEN, "att-1").await.unwrap(),
+            Some(data)
+        );
+        assert_eq!(
+            client.download_attachment(TOKEN, "nope").await.unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn a_download_bigger_than_any_file_this_app_attaches_is_refused() {
+        let server = FakeServer::start();
+        let limit = crate::attachments::MAX_FILE_BYTES + crypto::ATTACHMENT_OVERHEAD;
+        server.seed("exact", blob(limit));
+        server.seed("over", blob(limit + 1));
+        let client = client(&server);
+
+        assert_eq!(
+            client
+                .download_attachment(TOKEN, "exact")
+                .await
+                .unwrap()
+                .map(|bytes| bytes.len()),
+            Some(limit)
+        );
+        assert!(matches!(
+            client.download_attachment(TOKEN, "over").await,
+            Err(AppError::Server)
+        ));
+    }
+
+    #[tokio::test]
+    async fn deleting_a_blob_removes_it_and_a_missing_one_is_fine() {
+        let server = FakeServer::start();
+        server.seed("att-1", blob(100));
+        let client = client(&server);
+
+        client.delete_attachment(TOKEN, "att-1").await.unwrap();
+        assert!(server.ids().is_empty());
+        client.delete_attachment(TOKEN, "att-1").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn usage_reports_what_is_stored_and_the_quota() {
+        let server = FakeServer::start();
+        server.set_limits(1000, 5000);
+        server.seed("a", blob(300));
+        server.seed("b", blob(200));
+        let usage = client(&server).attachment_usage(TOKEN).await.unwrap();
+        assert_eq!(
+            usage,
+            AttachmentUsage {
+                used_bytes: 500,
+                quota_bytes: 5000
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_is_a_network_error() {
+        // Nothing listens on a port that was just released.
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let client = SyncClient::new(&format!("http://127.0.0.1:{port}")).unwrap();
+        assert!(matches!(
+            client.upload_attachment(TOKEN, "a", blob(100)).await,
+            Err(AppError::Network)
+        ));
+        assert!(matches!(
+            client.download_attachment(TOKEN, "a").await,
+            Err(AppError::Network)
+        ));
+        assert!(matches!(
+            client.delete_attachment(TOKEN, "a").await,
+            Err(AppError::Network)
+        ));
+        assert!(matches!(
+            client.attachment_usage(TOKEN).await,
+            Err(AppError::Network)
+        ));
+    }
+
+    /// The attachment client against the real FastAPI server, to catch the stand-in above
+    /// drifting from it. Needs a server with e-mail verification off and a throwaway
+    /// database. From `apps/server`:
+    ///
+    ///   DATABASE_URL=sqlite+aiosqlite:///./e2e.db REQUIRE_EMAIL_VERIFICATION=false \
+    ///     uv run alembic upgrade head && \
+    ///   DATABASE_URL=sqlite+aiosqlite:///./e2e.db REQUIRE_EMAIL_VERIFICATION=false \
+    ///     uv run uvicorn app.main:app --port 8793
+    ///
+    /// then, from `apps/desktop/src-tauri`:
+    ///
+    ///   MYVAULT_TEST_SERVER=http://127.0.0.1:8793 cargo test real_server -- --ignored
+    #[tokio::test]
+    #[ignore = "needs a running sync server, see the doc comment"]
+    async fn the_attachment_client_works_against_the_real_server() {
+        let base = std::env::var("MYVAULT_TEST_SERVER").expect("set MYVAULT_TEST_SERVER");
+        let client = SyncClient::new(&base).unwrap();
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let auth = client
+            .register(&RegisterBody {
+                email: format!("e2e-{}@example.com", uuid::Uuid::new_v4()),
+                auth_key: b64.encode([7u8; 32]),
+                kdf_params: serde_json::json!({ "version": 1, "algorithm": "argon2id" }),
+                wrapped_vault_key: b64.encode([1u8; 48]),
+                wrapped_nonce: b64.encode([2u8; 12]),
+                device_name: "e2e".to_string(),
+                token: None,
+                hint: None,
+            })
+            .await
+            .expect("register");
+        let token = auth.access_token.as_str();
+        let id = uuid::Uuid::new_v4().to_string();
+        let data = blob(5000);
+
+        let empty = client.attachment_usage(token).await.unwrap();
+        assert_eq!(empty.used_bytes, 0);
+        assert_eq!(empty.quota_bytes, 100 * 1024 * 1024);
+
+        assert_eq!(
+            client
+                .upload_attachment(token, &id, data.clone())
+                .await
+                .unwrap(),
+            UploadOutcome::Stored
+        );
+        assert_eq!(
+            client
+                .upload_attachment(token, &id, data.clone())
+                .await
+                .unwrap(),
+            UploadOutcome::AlreadyThere
+        );
+        assert_eq!(
+            client.attachment_usage(token).await.unwrap().used_bytes,
+            5000
+        );
+        assert_eq!(
+            client.download_attachment(token, &id).await.unwrap(),
+            Some(data)
+        );
+
+        // Over the file limit: refused for size, not an error.
+        let too_big = blob(10 * 1024 * 1024 + 28 + 1);
+        assert_eq!(
+            client
+                .upload_attachment(token, &uuid::Uuid::new_v4().to_string(), too_big)
+                .await
+                .unwrap(),
+            UploadOutcome::Blocked
+        );
+        // Shorter than a nonce and a tag: not something this app made.
+        assert!(matches!(
+            client
+                .upload_attachment(token, &uuid::Uuid::new_v4().to_string(), blob(10))
+                .await,
+            Err(AppError::Server)
+        ));
+
+        client.delete_attachment(token, &id).await.unwrap();
+        assert_eq!(client.download_attachment(token, &id).await.unwrap(), None);
+        client.delete_attachment(token, &id).await.unwrap();
+        assert_eq!(client.attachment_usage(token).await.unwrap().used_bytes, 0);
+        assert!(matches!(
+            client.download_attachment("bad-token", &id).await,
+            Err(AppError::AuthInvalid)
+        ));
     }
 }

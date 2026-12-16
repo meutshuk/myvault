@@ -144,6 +144,7 @@ export function AccountPanel({ onChanged }: Props) {
         email: null,
         device_id: null,
         pending_changes: 0,
+        pending_uploads: 0,
       });
       setDevices([]);
       onChanged?.();

@@ -135,6 +135,18 @@ xterm.js ◀─ terminal-output events ── session task
 - Deletes are tombstones (`deleted=true` + newer version) so they propagate.
 - Pull is cursor-based (`GET /items?since=…`); the cursor lives in local `meta`.
 - The server enforces per-user isolation, blob size limits, and rate limits.
+- **Attachments** ride along with every sync, after the item steps are ordered so
+  that a reference never reaches another device before its file: (1) upload files
+  waiting to go up, (2) push items, (3) pull items, (4) fetch files that pulled
+  items refer to and this device lacks, (5) tell the server to delete files that no
+  live item refers to any more. A file is never re-sent while the account is full
+  (the client asks `GET /attachments` for the quota first). Trouble with a single
+  file, such as too big, quota used up, or not yet uploaded by the other device,
+  never stops the items from syncing: it is counted in the sync report
+  (`attachments_blocked`, `attachments_missing`) and tried again next time. A blob
+  is only kept if it opens under the vault key with its own id, so a wrong or
+  damaged download is dropped. When a conflict copy is made, its files are queued to
+  upload again, because another device may already have deleted the shared blob.
 
 ## Tech stack
 

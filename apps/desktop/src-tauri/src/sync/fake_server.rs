@@ -1,0 +1,414 @@
+//! A stand-in for the sync server's item and attachment routes, for tests. It keeps both
+//! in memory and answers the way `apps/server` does (see its `tests/test_items.py` and
+//! `tests/test_attachments.py`), over a real socket, so the client's requests are tested
+//! as they go out on the wire.
+
+use std::collections::{BTreeMap, HashSet};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use crate::crypto::ATTACHMENT_OVERHEAD;
+
+pub const TOKEN: &str = "test-access-token";
+
+/// One request the server saw.
+#[derive(Debug, Clone)]
+pub struct Recorded {
+    pub method: String,
+    pub path: String,
+    headers: Vec<(String, String)>,
+    pub body_len: usize,
+}
+
+impl Recorded {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+struct StoredItem {
+    item_type: String,
+    ciphertext: String,
+    nonce: String,
+    version: i64,
+    deleted: bool,
+    updated_at: String,
+}
+
+struct Inner {
+    items: BTreeMap<String, StoredItem>,
+    clock: u64,
+    blobs: BTreeMap<String, Vec<u8>>,
+    requests: Vec<Recorded>,
+    max_file: usize,
+    quota: usize,
+    broken: HashSet<String>,
+}
+
+pub struct FakeServer {
+    pub url: String,
+    inner: Arc<Mutex<Inner>>,
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl FakeServer {
+    /// 10 MiB a file and 100 MiB an account, like the real defaults.
+    pub fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let url = format!("http://{}", listener.local_addr().expect("addr"));
+        let inner = Arc::new(Mutex::new(Inner {
+            items: BTreeMap::new(),
+            clock: 0,
+            blobs: BTreeMap::new(),
+            requests: Vec::new(),
+            max_file: 10 * 1024 * 1024,
+            quota: 100 * 1024 * 1024,
+            broken: HashSet::new(),
+        }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let handle = {
+            let (inner, stop) = (inner.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            let inner = inner.clone();
+                            // Not joined: a client that stops reading a big reply while
+                            // its runtime is blocked must not be able to hang the test.
+                            std::thread::spawn(move || serve(stream, &inner));
+                        }
+                        Err(_) => std::thread::sleep(Duration::from_millis(2)),
+                    }
+                }
+            })
+        };
+        Self {
+            url,
+            inner,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn set_limits(&self, max_file: usize, quota: usize) {
+        let mut inner = self.lock();
+        inner.max_file = max_file;
+        inner.quota = quota;
+    }
+
+    /// The version the server holds of an item.
+    pub fn item_version(&self, id: &str) -> Option<i64> {
+        self.lock().items.get(id).map(|item| item.version)
+    }
+
+    pub fn blob(&self, id: &str) -> Option<Vec<u8>> {
+        self.lock().blobs.get(id).cloned()
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.lock().blobs.keys().cloned().collect()
+    }
+
+    /// Puts a blob there without a request, as another device would have.
+    pub fn seed(&self, id: &str, bytes: Vec<u8>) {
+        self.lock().blobs.insert(id.to_string(), bytes);
+    }
+
+    /// Every request for this id fails with a 500.
+    pub fn break_id(&self, id: &str) {
+        self.lock().broken.insert(id.to_string());
+    }
+
+    pub fn requests(&self) -> Vec<Recorded> {
+        self.lock().requests.clone()
+    }
+
+    pub fn requests_for(&self, method: &str) -> Vec<Recorded> {
+        self.requests()
+            .into_iter()
+            .filter(|request| request.method == method)
+            .collect()
+    }
+}
+
+impl Drop for FakeServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn serve(mut stream: TcpStream, inner: &Mutex<Inner>) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    let header_end = loop {
+        if let Some(position) = find(&buffer, b"\r\n\r\n") {
+            break position + 4;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+        }
+    };
+
+    let head = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+    let mut lines = head.split("\r\n");
+    let mut request_line = lines.next().unwrap_or_default().split(' ');
+    let method = request_line.next().unwrap_or_default().to_string();
+    let path = request_line.next().unwrap_or_default().to_string();
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|line| line.split_once(':'))
+        .map(|(key, value)| (key.trim().to_string(), value.trim().to_string()))
+        .collect();
+    let length: usize = headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.parse().ok())
+        .unwrap_or(0);
+    while buffer.len() < header_end + length {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+        }
+    }
+    let body = buffer[header_end..header_end + length].to_vec();
+
+    let recorded = Recorded {
+        method: method.clone(),
+        path: path.clone(),
+        headers,
+        body_len: body.len(),
+    };
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reply = route(&mut state, &recorded, body);
+    state.requests.push(recorded);
+    drop(state);
+
+    let (status, reason, content_type, payload) = reply;
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(&payload);
+    let _ = stream.flush();
+}
+
+type Reply = (u16, &'static str, &'static str, Vec<u8>);
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(value) = u8::from_str_radix(&text[index + 1..index + 3], 16) {
+                out.push(value);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn item_json(id: &str, item: &StoredItem) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "item_type": item.item_type,
+        "ciphertext": item.ciphertext,
+        "nonce": item.nonce,
+        "version": item.version,
+        "deleted": item.deleted,
+        "updated_at": item.updated_at,
+    })
+}
+
+const EPOCH: &str = "2026-01-01T00:00:00.000000Z";
+
+fn items_route(
+    state: &mut Inner,
+    request: &Recorded,
+    rest: &str,
+    query: &str,
+    body: &[u8],
+) -> Reply {
+    if rest.is_empty() && request.method == "GET" {
+        let since = query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("since="))
+            .map(percent_decode)
+            .unwrap_or_default();
+        let newer: Vec<(&String, &StoredItem)> = state
+            .items
+            .iter()
+            .filter(|(_, item)| item.updated_at > since)
+            .collect();
+        let mut sorted = newer;
+        sorted.sort_by(|a, b| a.1.updated_at.cmp(&b.1.updated_at));
+        let cursor = sorted
+            .last()
+            .map(|(_, item)| item.updated_at.clone())
+            .or_else(|| (!since.is_empty()).then(|| since.clone()))
+            .unwrap_or_else(|| EPOCH.to_string());
+        return json(
+            200,
+            "OK",
+            serde_json::json!({
+                "items": sorted.iter().map(|(id, item)| item_json(id, item)).collect::<Vec<_>>(),
+                "cursor": cursor,
+            }),
+        );
+    }
+
+    let id = rest.trim_start_matches('/').to_string();
+    if request.method != "PUT" || id.is_empty() {
+        return detail(405, "Method Not Allowed", "method not allowed");
+    }
+    let value: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let base = value["base_version"].as_i64().unwrap_or(0);
+    let current_version = state.items.get(&id).map_or(0, |item| item.version);
+    if base != current_version {
+        let current = state
+            .items
+            .get(&id)
+            .map(|item| item_json(&id, item))
+            .unwrap_or(serde_json::Value::Null);
+        return json(
+            409,
+            "Conflict",
+            serde_json::json!({ "detail": { "reason": "version_conflict", "current": current } }),
+        );
+    }
+    state.clock += 1;
+    let item = StoredItem {
+        item_type: value["item_type"].as_str().unwrap_or_default().to_string(),
+        ciphertext: value["ciphertext"].as_str().unwrap_or_default().to_string(),
+        nonce: value["nonce"].as_str().unwrap_or_default().to_string(),
+        version: current_version + 1,
+        deleted: value["deleted"].as_bool().unwrap_or(false),
+        updated_at: format!("2026-01-01T00:00:00.{:06}Z", state.clock),
+    };
+    let reply = json(200, "OK", item_json(&id, &item));
+    state.items.insert(id, item);
+    reply
+}
+
+fn json(status: u16, reason: &'static str, value: serde_json::Value) -> Reply {
+    (
+        status,
+        reason,
+        "application/json",
+        value.to_string().into_bytes(),
+    )
+}
+
+fn detail(status: u16, reason: &'static str, text: &str) -> Reply {
+    json(status, reason, serde_json::json!({ "detail": text }))
+}
+
+fn route(state: &mut Inner, request: &Recorded, body: Vec<u8>) -> Reply {
+    if request.header("authorization") != Some(&format!("Bearer {TOKEN}")) {
+        return detail(401, "Unauthorized", "invalid token");
+    }
+    let (path, query) = request
+        .path
+        .split_once('?')
+        .unwrap_or((request.path.as_str(), ""));
+    if let Some(rest) = path.strip_prefix("/api/v1/items") {
+        return items_route(state, request, rest, query, &body);
+    }
+    let Some(rest) = path.strip_prefix("/api/v1/attachments") else {
+        return detail(404, "Not Found", "not found");
+    };
+
+    if rest.is_empty() {
+        let used: usize = state.blobs.values().map(Vec::len).sum();
+        return json(
+            200,
+            "OK",
+            serde_json::json!({
+                "items": state.blobs.iter().map(|(id, blob)| serde_json::json!({
+                    "id": id, "size": blob.len(), "created_at": "2026-01-01T00:00:00Z"
+                })).collect::<Vec<_>>(),
+                "used_bytes": used,
+                "quota_bytes": state.quota,
+            }),
+        );
+    }
+    let id = rest.trim_start_matches('/').to_string();
+    if state.broken.contains(&id) {
+        return detail(500, "Internal Server Error", "broken");
+    }
+
+    match request.method.as_str() {
+        "PUT" => {
+            if request.header("content-type") != Some("application/octet-stream") {
+                return detail(
+                    415,
+                    "Unsupported Media Type",
+                    "expected application/octet-stream",
+                );
+            }
+            if state.blobs.contains_key(&id) {
+                return detail(409, "Conflict", "attachment_exists");
+            }
+            if body.len() > state.max_file + ATTACHMENT_OVERHEAD {
+                return detail(413, "Payload Too Large", "attachment_too_large");
+            }
+            if body.len() < ATTACHMENT_OVERHEAD {
+                return detail(400, "Bad Request", "invalid attachment");
+            }
+            let used: usize = state.blobs.values().map(Vec::len).sum();
+            if used + body.len() > state.quota {
+                return detail(413, "Payload Too Large", "quota_exceeded");
+            }
+            let size = body.len();
+            state.blobs.insert(id.clone(), body);
+            json(
+                201,
+                "Created",
+                serde_json::json!({ "id": id, "size": size, "created_at": "2026-01-01T00:00:00Z" }),
+            )
+        }
+        "GET" => match state.blobs.get(&id) {
+            Some(blob) => (200, "OK", "application/octet-stream", blob.clone()),
+            None => detail(404, "Not Found", "not found"),
+        },
+        "DELETE" => {
+            state.blobs.remove(&id);
+            (204, "No Content", "application/octet-stream", Vec::new())
+        }
+        _ => detail(405, "Method Not Allowed", "method not allowed"),
+    }
+}

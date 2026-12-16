@@ -17,6 +17,7 @@ const connected = {
     email: "user@example.com",
     device_id: "device-1",
     pending_changes: 0,
+    pending_uploads: 0,
   },
   created: true,
   verification_required: false,

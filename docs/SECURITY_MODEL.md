@@ -109,6 +109,12 @@ to, because that link is inside the encrypted item. A blob's size does reveal th
 approximate size of the file; that is accepted so the server can enforce a quota.
 Blobs are immutable: a changed file is a new blob.
 
+On download the client keeps a blob only if it authenticates under the vault key
+with its own attachment id, so the server cannot hand a device another file's blob
+or a damaged one and have it stored as the real thing. A device never overwrites a
+blob it already holds with a downloaded one. The server is told to delete a blob
+only when no live item on this device refers to it.
+
 ## Account recovery, hints, and email verification
 
 - There is **no password reset**: the server holds only the wrapped Vault Key and

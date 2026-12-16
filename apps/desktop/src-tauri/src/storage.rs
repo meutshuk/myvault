@@ -305,6 +305,63 @@ pub fn list_attachment_states(conn: &Connection) -> Result<Vec<(String, String)>
 
 /// Nothing refers to this blob any more: drop its bytes now and remember to tell the
 /// server. The row stays (as `pending_delete`) until that is done.
+pub fn list_attachment_ids_in_state(conn: &Connection, state: &str) -> Result<Vec<String>> {
+    let mut statement =
+        conn.prepare("SELECT id FROM attachments WHERE state = ?1 ORDER BY created_at, id")?;
+    let rows = statement.query_map(params![state], |row| row.get(0))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(row?);
+    }
+    Ok(ids)
+}
+
+pub fn count_attachments_in_state(conn: &Connection, state: &str) -> Result<usize> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM attachments WHERE state = ?1",
+        params![state],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
+/// The server has the blob. Only a blob still waiting to upload becomes `synced`: if it
+/// was released while the upload was in flight, it stays `pending_delete` so the server
+/// copy is removed too.
+pub fn mark_attachment_uploaded(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE attachments SET state = ?2 WHERE id = ?1 AND state = ?3",
+        params![id, ATTACHMENT_SYNCED, ATTACHMENT_PENDING_UPLOAD],
+    )?;
+    Ok(())
+}
+
+/// A blob the server may no longer have (another device deleted it) goes up again.
+pub fn mark_attachment_for_upload(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE attachments SET state = ?2 WHERE id = ?1 AND state = ?3",
+        params![id, ATTACHMENT_PENDING_UPLOAD, ATTACHMENT_SYNCED],
+    )?;
+    Ok(())
+}
+
+/// The server has been told to delete the blob. A row that was brought back to life in
+/// the meantime (downloaded again, say) is left alone.
+pub fn finish_attachment_delete(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM attachments WHERE id = ?1 AND state = ?2",
+        params![id, ATTACHMENT_PENDING_DELETE],
+    )?;
+    Ok(())
+}
+
+/// Forgets a blob outright, as if it had never been stored or downloaded.
+#[cfg(test)]
+pub fn delete_attachment_for_test(conn: &Connection, id: &str) {
+    conn.execute("DELETE FROM attachments WHERE id = ?1", params![id])
+        .unwrap();
+}
+
 pub fn release_attachment(conn: &Connection, id: &str) -> Result<()> {
     conn.execute(
         "UPDATE attachments SET data = x'', state = ?2 WHERE id = ?1",

@@ -14,6 +14,7 @@ pub mod attachments;
 pub mod impex;
 pub mod ssh;
 pub mod sync;
+mod sync_attachments;
 
 #[tauri::command]
 pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {
