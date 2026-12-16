@@ -50,6 +50,7 @@ docker-compose.yml  operator backend (api; external PostgreSQL)
 Master Password ──Argon2id(salt, versioned params)──▶ Master Key (in Rust memory only)
 Master Key ──AES-256-GCM key wrap──▶ wrapped Vault Key blob (stored locally + on server)
 Vault Key (random 256-bit) ──AES-256-GCM──▶ each item ciphertext
+Recovery Key (random 160-bit, held by the user) ──HKDF──▶ wrap key ──▶ recovery-wrapped Vault Key (server only)
 ```
 
 - `Master Key` never leaves Rust memory; zeroized on lock.
@@ -57,6 +58,9 @@ Vault Key (random 256-bit) ──AES-256-GCM──▶ each item ciphertext
 - Server-side auth uses a **derived auth key** (HKDF from Master Key, distinct
   purpose) — the master password itself is never transmitted.
 - Master password change re-wraps the Vault Key; items are not re-encrypted.
+- The recovery key is the last resort for a forgotten master password. The server
+  holds the Vault Key wrapped under a key derived from it and cannot open it.
+  Using it resets the master password and issues a new key.
 
 Details and parameters: `SECURITY_MODEL.md`.
 
@@ -135,6 +139,13 @@ xterm.js ◀─ terminal-output events ── session task
 - Deletes are tombstones (`deleted=true` + newer version) so they propagate.
 - Pull is cursor-based (`GET /items?since=…`); the cursor lives in local `meta`.
 - The server enforces per-user isolation, blob size limits, and rate limits.
+- **Password and recovery** (all under `/auth/`, so on the `auth` rate limit):
+  `POST /auth/password` (change the password; signs out other devices),
+  `PUT /auth/recovery` (set or replace the recovery key), `GET /auth/recovery`
+  (whether there is one, and its date), `POST /auth/recover/start` and
+  `POST /auth/recover/complete` (reset a forgotten master password with the key).
+  The desktop only changes its local copy after the server agrees, so a change
+  made offline is refused.
 - **Attachments** ride along with every sync, after the item steps are ordered so
   that a reference never reaches another device before its file: (1) upload files
   waiting to go up, (2) push items, (3) pull items, (4) fetch files that pulled

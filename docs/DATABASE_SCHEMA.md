@@ -68,8 +68,16 @@ CREATE TABLE users (
   wrapped_vault_key BLOB NOT NULL,     -- envelope encrypts the Vault Key
   wrapped_nonce    BLOB NOT NULL,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-  disabled         BOOLEAN NOT NULL DEFAULT false
+  disabled         BOOLEAN NOT NULL DEFAULT false,
+  -- Phase 5 (migration 0006): the recovery kit. All four are NULL until a
+  -- recovery key is set, and are replaced together when it is replaced.
+  recovery_auth_hash         TEXT,        -- argon2id of the Recovery Auth Key
+  recovery_wrapped_vault_key BLOB,        -- the Vault Key under the Recovery Wrap Key
+  recovery_wrapped_nonce     BLOB,
+  recovery_created_at        TIMESTAMPTZ
 );
+-- The recovery key itself, and the key derived from it that wraps the Vault
+-- Key, are never stored. See SECURITY_MODEL.md, "Recovery key".
 
 CREATE TABLE devices (
   id                 UUID PRIMARY KEY,
