@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::crypto::{self, Envelope, KdfParams, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
-use crate::vault::ItemPayload;
+use crate::vault::{ImportEntry, ItemPayload};
 
 const B64: base64::engine::general_purpose::GeneralPurpose =
     base64::engine::general_purpose::STANDARD;
@@ -27,11 +27,18 @@ struct BackupPayload {
     version: u32,
     created_at: String,
     items: Vec<ItemPayload>,
+    /// The id each item had, in the same order as `items`. Folders and SSH hosts
+    /// point at other items by id, so a restore needs them. Backups made before
+    /// folders existed have none.
+    #[serde(default)]
+    ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ImportSummary {
+    /// Items imported; folders are counted separately.
     pub total: usize,
+    pub folders: usize,
     pub logins: usize,
     pub notes: usize,
     pub ssh_keys: usize,
@@ -39,24 +46,27 @@ pub struct ImportSummary {
 }
 
 impl ImportSummary {
-    pub fn from_items(items: &[ItemPayload]) -> Self {
-        let mut summary = Self {
-            total: items.len(),
-            ..Default::default()
-        };
-        for item in items {
-            match item {
+    pub fn from_entries(entries: &[ImportEntry]) -> Self {
+        let mut summary = Self::default();
+        for entry in entries {
+            match &entry.payload {
+                ItemPayload::Folder { .. } => {
+                    summary.folders += 1;
+                    continue;
+                }
                 ItemPayload::Login { .. } => summary.logins += 1,
                 ItemPayload::Note { .. } => summary.notes += 1,
                 ItemPayload::SshKey { .. } => summary.ssh_keys += 1,
                 ItemPayload::SshHost { .. } => summary.ssh_hosts += 1,
             }
+            summary.total += 1;
         }
         summary
     }
 }
 
-pub fn export_encrypted(items: &[ItemPayload], passphrase: &[u8]) -> Result<String> {
+/// Encrypts a backup of `(id, item)` pairs under a passphrase.
+pub fn export_encrypted(items: &[(String, ItemPayload)], passphrase: &[u8]) -> Result<String> {
     if passphrase.is_empty() {
         return Err(AppError::InvalidInput);
     }
@@ -67,7 +77,8 @@ pub fn export_encrypted(items: &[ItemPayload], passphrase: &[u8]) -> Result<Stri
         format: BACKUP_FORMAT.to_string(),
         version: BACKUP_VERSION,
         created_at: "now".to_string(),
-        items: items.to_vec(),
+        items: items.iter().map(|(_, item)| item.clone()).collect(),
+        ids: items.iter().map(|(id, _)| id.clone()).collect(),
     };
     let plaintext = serde_json::to_vec(&payload)?;
     let envelope = crypto::encrypt(&key, &plaintext, BACKUP_AAD)?;
@@ -83,7 +94,7 @@ pub fn export_encrypted(items: &[ItemPayload], passphrase: &[u8]) -> Result<Stri
     Ok(serde_json::to_string_pretty(&backup_file)?)
 }
 
-pub fn import_encrypted(json_str: &str, passphrase: &[u8]) -> Result<Vec<ItemPayload>> {
+pub fn import_encrypted(json_str: &str, passphrase: &[u8]) -> Result<Vec<ImportEntry>> {
     if passphrase.is_empty() {
         return Err(AppError::InvalidInput);
     }
@@ -111,7 +122,26 @@ pub fn import_encrypted(json_str: &str, passphrase: &[u8]) -> Result<Vec<ItemPay
         return Err(AppError::InvalidInput);
     }
 
-    Ok(payload.items)
+    let mut ids = payload.ids.into_iter();
+    Ok(payload
+        .items
+        .into_iter()
+        .map(|payload| ImportEntry {
+            source_id: ids.next(),
+            payload,
+        })
+        .collect())
+}
+
+/// Wraps items from a source that has no ids of its own.
+pub fn without_ids(items: Vec<ItemPayload>) -> Vec<ImportEntry> {
+    items
+        .into_iter()
+        .map(|payload| ImportEntry {
+            source_id: None,
+            payload,
+        })
+        .collect()
 }
 
 fn escape_csv_field(val: &str) -> String {
@@ -127,6 +157,8 @@ pub fn export_csv(items: &[ItemPayload]) -> Result<String> {
         String::from("type,name,username,password,urls,notes,hostname,port,key_type,public_key\n");
     for item in items {
         match item {
+            // Folders are not rows; the plain CSV has no folder column.
+            ItemPayload::Folder { .. } => {}
             ItemPayload::Login {
                 name,
                 username,
@@ -464,7 +496,10 @@ mod tests {
 
     #[test]
     fn encrypted_backup_roundtrip() {
-        let items = vec![sample_login("GitHub"), sample_note("Recovery Codes")];
+        let items = vec![
+            ("id-1".to_string(), sample_login("GitHub")),
+            ("id-2".to_string(), sample_note("Recovery Codes")),
+        ];
         let passphrase = b"correct-horse-battery-staple";
 
         let exported = export_encrypted(&items, passphrase).expect("export should succeed");
@@ -472,13 +507,57 @@ mod tests {
 
         let imported = import_encrypted(&exported, passphrase).expect("import should succeed");
         assert_eq!(imported.len(), 2);
-        assert_eq!(imported[0].name(), "GitHub");
-        assert_eq!(imported[1].name(), "Recovery Codes");
+        assert_eq!(imported[0].payload.name(), "GitHub");
+        assert_eq!(imported[0].source_id.as_deref(), Some("id-1"));
+        assert_eq!(imported[1].payload.name(), "Recovery Codes");
+        assert_eq!(imported[1].source_id.as_deref(), Some("id-2"));
+    }
+
+    #[test]
+    fn a_backup_made_before_ids_were_recorded_still_imports() {
+        // The same encrypted payload as a version-1 backup, without the `ids` field.
+        let kdf = KdfParams::recommended().unwrap();
+        let key = crypto::derive_master_key(b"old-backup-pass", &kdf).unwrap();
+        let plaintext = serde_json::json!({
+            "format": BACKUP_FORMAT,
+            "version": BACKUP_VERSION,
+            "created_at": "now",
+            "items": [serde_json::to_value(sample_login("Old")).unwrap()],
+        })
+        .to_string();
+        let envelope = crypto::encrypt(&key, plaintext.as_bytes(), BACKUP_AAD).unwrap();
+        let file = BackupFile {
+            format: BACKUP_FORMAT.to_string(),
+            version: BACKUP_VERSION,
+            kdf,
+            nonce: B64.encode(&envelope.nonce),
+            ciphertext: B64.encode(&envelope.ciphertext),
+        };
+
+        let imported =
+            import_encrypted(&serde_json::to_string(&file).unwrap(), b"old-backup-pass").unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].payload.name(), "Old");
+        assert_eq!(imported[0].source_id, None);
+    }
+
+    #[test]
+    fn the_summary_counts_folders_apart_from_items() {
+        let folder = ItemPayload::Folder {
+            schema_version: SCHEMA_VERSION,
+            name: "Work".to_string(),
+        };
+        let entries = without_ids(vec![folder, sample_login("GitHub"), sample_note("Memo")]);
+        let summary = ImportSummary::from_entries(&entries);
+        assert_eq!(summary.folders, 1);
+        assert_eq!(summary.total, 2);
+        assert_eq!(summary.logins, 1);
+        assert_eq!(summary.notes, 1);
     }
 
     #[test]
     fn encrypted_backup_rejects_wrong_passphrase() {
-        let items = vec![sample_login("GitHub")];
+        let items = vec![("id-1".to_string(), sample_login("GitHub"))];
         let exported = export_encrypted(&items, b"right-password").unwrap();
 
         let err = import_encrypted(&exported, b"wrong-password");
@@ -487,7 +566,7 @@ mod tests {
 
     #[test]
     fn encrypted_backup_rejects_empty_passphrase() {
-        let items = vec![sample_login("GitHub")];
+        let items = vec![("id-1".to_string(), sample_login("GitHub"))];
         assert!(matches!(
             export_encrypted(&items, b""),
             Err(AppError::InvalidInput)

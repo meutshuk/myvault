@@ -11,6 +11,9 @@ export const fakeApi = {
   itemDelete: vi.fn(),
   itemSetFavorite: vi.fn(),
   itemSetFolder: vi.fn(),
+  folderList: vi.fn(),
+  folderSave: vi.fn(),
+  folderDelete: vi.fn(),
   itemCopyField: vi.fn(),
   generatePassword: vi.fn(),
   sshKeyGenerate: vi.fn(),
@@ -52,5 +55,6 @@ export function resetFakeApi() {
   fakeApi.syncNow.mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, tombstoned: 0 });
   fakeApi.syncStatus.mockResolvedValue(unconfiguredSync);
   fakeApi.syncDevices.mockResolvedValue([]);
+  fakeApi.folderList.mockResolvedValue([]);
   fakeApi.settingsSet.mockResolvedValue(undefined);
 }

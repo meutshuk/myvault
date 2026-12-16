@@ -72,6 +72,11 @@ export type ItemIndexEntry = {
   updated_at: string;
 };
 
+export type FolderEntry = {
+  id: string;
+  name: string;
+};
+
 export type VaultStatus = {
   exists: boolean;
   unlocked: boolean;
@@ -150,7 +155,9 @@ export type SyncDevice = {
 };
 
 export type ImportSummary = {
+  /** Items imported; folders are counted separately. */
   total: number;
+  folders: number;
   logins: number;
   notes: number;
   ssh_keys: number;
@@ -177,6 +184,11 @@ export const api = {
     invoke<void>("item_set_favorite", { id, favorite }),
   itemSetFolder: (id: string, folderId: string | null) =>
     invoke<void>("item_set_folder", { id, folderId }),
+  folderList: () => invoke<FolderEntry[]>("folder_list"),
+  /** Creates a folder, or renames the one with this id. Returns its id. */
+  folderSave: (id: string | null, name: string) => invoke<string>("folder_save", { id, name }),
+  /** Deletes a folder. Its items stay and move to "No folder". */
+  folderDelete: (id: string) => invoke<void>("folder_delete", { id }),
   itemCopyField: (id: string, field: string) =>
     invoke<void>("item_copy_field", { id, field }),
 

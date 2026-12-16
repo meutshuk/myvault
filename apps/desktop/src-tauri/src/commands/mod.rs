@@ -7,7 +7,7 @@ use crate::clipboard;
 use crate::error::{AppError, Result};
 use crate::generator::{self, PasswordOptions};
 use crate::state::{persist_settings, AppState, Settings};
-use crate::vault::{self, ItemIndexEntry, ItemPayload, VaultStatus};
+use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 
 pub mod impex;
 pub mod ssh;
@@ -102,6 +102,30 @@ pub fn item_set_folder(
     let conn = state.db();
     let session = state.vault();
     vault::set_folder(&conn, &session, &id, folder_id)
+}
+
+#[tauri::command]
+pub fn folder_list(state: State<AppState>) -> Result<Vec<FolderEntry>> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::list_folders(&conn, &session)
+}
+
+#[tauri::command]
+pub fn folder_save(state: State<AppState>, id: Option<String>, name: String) -> Result<String> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::save_folder(&conn, &session, id, &name)
+}
+
+#[tauri::command]
+pub fn folder_delete(state: State<AppState>, id: String) -> Result<()> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::delete_folder(&conn, &session, &id)
 }
 
 #[tauri::command]
