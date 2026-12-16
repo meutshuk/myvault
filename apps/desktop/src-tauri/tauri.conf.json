@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "MyVault",
-        "width": 1100,
-        "height": 750,
+        "width": 1280,
+        "height": 820,
         "minWidth": 900,
         "minHeight": 600
       }
