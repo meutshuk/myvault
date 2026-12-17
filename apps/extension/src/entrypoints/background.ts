@@ -13,7 +13,26 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message, sender) =>
     ready.then(() => router.handle(message, sender)),
   );
-  browser.tabs.onRemoved.addListener((tabId) => router.captures.delete(tabId));
+  browser.tabs.onRemoved.addListener((tabId) => void router.prompts.clear(tabId));
+
+  // Fill from the keyboard or the right-click menu: the login for this page, if there is one.
+  async function fillActiveTab(tab?: { id?: number; url?: string }) {
+    await ready;
+    if (!tab?.id || !tab.url) return;
+    const result = await router.autofillBest(tab.id, tab.url);
+    if (result === "choose" || result === "locked") await browser.action.openPopup?.().catch(() => {});
+  }
+  browser.commands?.onCommand.addListener(async (command) => {
+    if (command !== "fill-login") return;
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    await fillActiveTab(tab);
+  });
+  browser.runtime.onInstalled.addListener(() => {
+    browser.contextMenus.create({ id: "fill-login", title: "Fill with MyVault", contexts: ["page", "editable"] });
+  });
+  browser.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === "fill-login") void fillActiveTab(tab);
+  });
 
   browser.alarms.onAlarm.addListener((alarm) => {
     void ready.then(() => {

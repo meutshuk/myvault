@@ -18,3 +18,16 @@ export function hostOf(url: string): string {
     return url;
   }
 }
+
+/** Fills the open tab with this login, then closes the popup. */
+export async function autofillActiveTab(send: (message: { type: "autofill_tab"; itemId: string; tabId: number }) => Promise<unknown>, itemId: string): Promise<boolean> {
+  try {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id === undefined) return false;
+    await send({ type: "autofill_tab", itemId, tabId: tab.id });
+    window.close();
+    return true;
+  } catch {
+    return false;
+  }
+}

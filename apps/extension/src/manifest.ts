@@ -20,6 +20,17 @@ export function buildManifest({ browser, syncUrl }: Options): UserManifest {
     // Only the sync server. Pages are reached by the content script, not by fetch.
     host_permissions: [syncHostPattern(syncUrl)],
     action: { default_title: "MyVault" },
+    commands: {
+      "fill-login": {
+        suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" },
+        description: "Fill the login for this page",
+      },
+    },
+    // The inline menu is a page of ours shown in a frame inside web pages. A web page can
+    // embed it but cannot read it; the background only answers it for the page that opened it.
+    web_accessible_resources: [
+      { resources: ["inline-menu.html", "save-bar.html", "chunks/*", "assets/*"], matches: ["<all_urls>"] },
+    ],
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
     },

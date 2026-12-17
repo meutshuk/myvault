@@ -26,6 +26,15 @@ describe("manifest", () => {
     );
   });
 
+  it("lets web pages embed only the inline menu and its assets", () => {
+    const { web_accessible_resources } = buildManifest({ browser: "chrome", syncUrl: "http://127.0.0.1:8000" });
+    const resources = (web_accessible_resources as { resources: string[] }[]).flatMap((entry) => entry.resources);
+    expect(resources).toContain("inline-menu.html");
+    expect(resources).not.toContain("popup.html");
+    expect(resources).not.toContain("background.js");
+    expect(resources.some((r) => r.endsWith(".wasm") || r.startsWith("wasm"))).toBe(false);
+  });
+
   it("sets a Firefox add-on id only for Firefox", () => {
     const opts = { syncUrl: "http://127.0.0.1:8000" };
     expect(buildManifest({ browser: "firefox", ...opts }).browser_specific_settings?.gecko?.id).toBeTruthy();

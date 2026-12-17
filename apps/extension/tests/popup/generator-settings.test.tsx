@@ -71,7 +71,7 @@ describe("Generator", () => {
 describe("Settings", () => {
   const sync = { syncing: false, lastSyncedAt: null, pending: 0, offline: false };
   const status = { state: "unlocked" as const, email: "me@example.com", sync };
-  const SETTINGS = { autoLockMinutes: 15, lockOnSystemLock: true, matchMode: "base_domain" };
+  const SETTINGS = { autoLockMinutes: 15, lockOnSystemLock: true, matchMode: "base_domain", offerToSave: true, neverSave: ["shop.test"] };
 
   beforeEach(() => {
     send.mockImplementation(async (message: { type: string; settings?: object }) => {
@@ -98,6 +98,15 @@ describe("Settings", () => {
     await waitFor(() => expect(send).toHaveBeenCalledWith({ type: "set_settings", settings: { matchMode: "host" } }));
     fireEvent.click(screen.getByLabelText("Lock when the computer locks"));
     await waitFor(() => expect(send).toHaveBeenCalledWith({ type: "set_settings", settings: { lockOnSystemLock: false } }));
+  });
+
+  it("turns the save offer off and lets a site be removed from the never list", async () => {
+    render(<Settings status={status} onChange={() => {}} />);
+    await screen.findByText("shop.test");
+    fireEvent.click(screen.getByLabelText("Offer to save and update logins"));
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ type: "set_settings", settings: { offerToSave: false } }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ type: "set_settings", settings: { neverSave: [] } }));
   });
 
   it("syncs on request and says when it last did", async () => {

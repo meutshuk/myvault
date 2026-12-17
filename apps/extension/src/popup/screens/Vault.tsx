@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { Chip, Icon, IconButton, ListRow, TotpBadge } from "../../ui";
-import { activeTabUrl, hostOf } from "../activeTab";
+import { Button, Chip, Icon, IconButton, ListRow, TotpBadge } from "../../ui";
+import { activeTabUrl, autofillActiveTab, hostOf } from "../activeTab";
 import { copyText } from "../clipboard";
 import { useTotp } from "../hooks";
 import { send, type IndexEntry } from "../ipc";
@@ -116,6 +116,9 @@ function MatchCard({ entry, onOpen }: { entry: IndexEntry; onOpen: (id: string) 
   return (
     <div className="mv-card mv-match">
       <ListRow icon="login" title={entry.name} subtitle={entry.username ?? undefined} onClick={() => onOpen(entry.id)} />
+      <Button icon="autofill" onClick={() => void autofillActiveTab(send, entry.id)}>
+        Autofill
+      </Button>
       <div className="mv-chips">
         <Chip icon={copied === "username" ? "check" : "user"} label={copied === "username" ? "Copied" : "User"} title={`Copy username of ${entry.name}`} onClick={() => copy("username")} />
         <Chip icon={copied === "password" ? "check" : "key"} label={copied === "password" ? "Copied" : "Pass"} title={`Copy password of ${entry.name}`} onClick={() => copy("password")} />
