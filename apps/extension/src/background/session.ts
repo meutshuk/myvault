@@ -81,6 +81,7 @@ export class VaultSession {
   private account: AccountRecord | null = null;
   private refreshing: Promise<string> | null = null;
   private readonly onLockListeners = new Set<() => void>();
+  private readonly onUnlockListeners = new Set<() => void | Promise<void>>();
   private readonly onSignOutListeners = new Set<() => void | Promise<void>>();
 
   constructor(private readonly deps: Deps) {}
@@ -98,7 +99,9 @@ export class VaultSession {
       this.accessToken = unlock.accessToken;
     } catch {
       await browser.storage.session.remove(UNLOCK_KEY);
+      return;
     }
+    for (const listener of this.onUnlockListeners) await listener();
   }
 
   status(): SessionStatus {
@@ -112,6 +115,12 @@ export class VaultSession {
   unlocked(): VaultCore {
     if (!this.vault) throw new SessionError("locked");
     return this.vault;
+  }
+
+  /** Called whenever the vault becomes open: after sign-in, unlock, or a worker restart. */
+  onUnlock(listener: () => void | Promise<void>): () => void {
+    this.onUnlockListeners.add(listener);
+    return () => this.onUnlockListeners.delete(listener);
   }
 
   onLock(listener: () => void): () => void {
@@ -209,6 +218,7 @@ export class VaultSession {
     this.accessToken = accessToken;
     await this.persistUnlock();
     await this.touch();
+    for (const listener of this.onUnlockListeners) await listener();
   }
 
   private async persistUnlock(): Promise<void> {
