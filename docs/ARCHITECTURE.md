@@ -201,5 +201,10 @@ Set `MYVAULT_LOG=0` to silence it.
 | 5A    | Favorites, folders, credit cards         | done        |
 | 5B    | One-time codes (TOTP)                    | done        |
 | 5C    | Encrypted attachments + sync             | done        |
-| 5D    | Change password, recovery kit            | planned     |
-| 5E    | Touch ID unlock                          | planned     |
+| 5D    | Change password, recovery kit, reset     | done        |
+| 5E    | Touch ID unlock                          | blocked     |
+
+5E is blocked on its first task, a signing spike: Touch ID-protected Keychain items
+need an app signed with an Apple Developer team ID and a `keychain-access-groups`
+entitlement, and nothing else is built until that is shown to work. See
+`docs/PHASE5_PLAN.md`.
