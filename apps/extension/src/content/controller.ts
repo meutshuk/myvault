@@ -26,6 +26,13 @@ const KEY_PATH =
 const MENU_WIDTH = 300;
 const ICON_SIZE = 22;
 
+/** The element that has focus, looking inside open shadow roots. */
+function focusedElement(doc: Document): Element | null {
+  let element = doc.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element;
+}
+
 /** What menu a field gets, if any. A new-password field gets none: there is nothing saved for it. */
 export function menuKindFor(kind: FieldKind): MenuKind | null {
   if (kind === "username" || kind === "password") return "login";
@@ -54,7 +61,7 @@ export class AutofillController {
     };
     on("focusin", (event) => {
       if (event.target instanceof HTMLInputElement && event.target.type === "password") this.warmSiteIcon();
-      this.onFocus(event);
+      this.offerIcon(event.composedPath()[0]);
     });
     on("keydown", (event) => {
       if (event.key === "Escape" && (this.menu || this.icon)) this.closeMenu();
@@ -71,8 +78,14 @@ export class AutofillController {
     });
     on("click", (event) => {
       const target = event.composedPath()[0];
+      // A page that focused its field before this script started sends no focus event for it, and
+      // clicking a field that already has focus sends none either: a click is the second chance.
+      this.offerIcon(target);
       if (target instanceof Element && target.closest('button[type="submit"], input[type="submit"], button:not([type])')) this.onSubmit(target);
     });
+    // Many sign-in pages focus their first field themselves, before this script runs: no focus
+    // event will ever come for it, so look at what has focus now.
+    this.offerIcon(focusedElement(doc));
     // After a sign-in the next page loads fresh: show the bar there if something was captured.
     if (this.isTop()) void this.checkBar();
     // A page with a password box may be signed in to: have its icon ready, since the page may be
@@ -172,10 +185,11 @@ export class AutofillController {
 
   // --- icon -----------------------------------------------------------------------
 
-  private onFocus(event: FocusEvent): void {
-    const target = event.composedPath()[0];
+  /** Shows the icon in a field that can be filled, and takes it away from one that cannot. */
+  private offerIcon(target: EventTarget | null | undefined): void {
     if (!(target instanceof HTMLInputElement)) return;
     if (this.menu && target === this.menu.target) return;
+    if (this.icon && this.icon.target === target && this.icon.host.isConnected) return;
     const group = this.groupOf(target);
     const field = group?.fields.find((candidate) => candidate.element === target);
     const kind = field ? menuKindFor(field.kind) : null;

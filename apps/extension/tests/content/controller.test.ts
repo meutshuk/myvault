@@ -61,6 +61,41 @@ describe("the icon", () => {
     controller.stop();
   });
 
+  describe("for a field that already has focus", () => {
+    /** The page focused the field (as Google and GitHub do) before this script started, so no focus event will come. */
+    function startedAfterFocus(html: string, over: Partial<Env> = {}) {
+      document.body.innerHTML = html;
+      document.querySelector<HTMLInputElement>('input[name="email"]')!.focus();
+      const send = vi.fn(async (message: unknown) => ({ ok: true as const, data: message as unknown }));
+      const controller = new AutofillController({ doc: document, send, menuUrl: "x", barUrl: "y", confirm: () => true, isVisible: visible, readIcon: async () => null, ...over });
+      controller.start();
+      return controller;
+    }
+
+    it("appears as soon as the script starts", () => {
+      const controller = startedAfterFocus(LOGIN);
+      expect(icon()).toBeDefined();
+      controller.stop();
+    });
+
+    it("does not appear when the focused field has nothing to offer", () => {
+      document.body.innerHTML = '<input name="search" type="search">';
+      document.querySelector<HTMLInputElement>('input[name="search"]')!.focus();
+      const controller = new AutofillController({ doc: document, send: vi.fn(async () => undefined), menuUrl: "x", barUrl: "y", confirm: () => true, isVisible: visible, readIcon: async () => null });
+      controller.start();
+      expect(icon()).toBeUndefined();
+      controller.stop();
+    });
+
+    it("appears when a field is clicked even though no focus event came, as when it was already focused", () => {
+      const { controller } = setup(LOGIN);
+      expect(icon()).toBeUndefined();
+      document.querySelector('input[name="email"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+      expect(icon()).toBeDefined();
+      controller.stop();
+    });
+  });
+
   it("is built with elements, so a page's text cannot become markup in it", () => {
     const { controller } = setup('<form><input name="username" placeholder="<img src=x onerror=alert(1)>"><input type="password"></form>');
     focus('input[name="username"]');
