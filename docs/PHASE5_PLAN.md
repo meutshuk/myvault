@@ -8,21 +8,16 @@
 | 5B TOTP | `feature/totp` | done |
 | 5C attachments | `feature/attachments` | done |
 | 5D recovery kit | `feature/recovery-kit` | done (D0 to D5) |
-| 5E Touch ID | `feature/touch-id` | **blocked at E0** |
+| 5E Touch ID | none | **dropped** by the owner |
 
-The branches are stacked in that order on `feature/stitch-desktop-ui`, which is not yet
-in `develop`. Nothing is merged and there is no git remote.
+5A to 5D were merged into `develop`, one `--no-ff` merge per branch. There is no git remote.
 
-**E0 is blocked on the owner.** The machine this was built on has Touch ID hardware but no
-code-signing identity (`security find-identity -v -p codesigning` finds none), no
-provisioning profile, and no macOS entitlements in `tauri.conf.json`. A biometry-protected
-Keychain item needs an Apple Developer team ID, a signing certificate and a provisioning
-profile for the `keychain-access-groups` entitlement. As this plan says, nothing weaker is
-built in its place, and E1 and E2 wait for E0 to be shown to work with the owner's account.
-Until then the passkey button on the lock and sign-in screens stays a disabled "Soon"
-placeholder (`SoonButton` in `features/lock/AuthLayout.tsx`, with the `.soon` CSS in
-`styles/app.css` and `features/items/parts.css`), so the final cleanup that removes them
-belongs with E2.
+**5E was dropped.** Touch ID needs the app to be signed with an Apple Developer team ID
+and a provisioning profile for the `keychain-access-groups` entitlement, which the owner
+chose not to take on, and the plan ruled out a weaker in-process check. The passkey
+placeholder, `SoonButton`, and the `.soon` styles were removed, so nothing is left marked
+as "Soon". The 5E section below is kept only as a record of the design; do not build it
+without a signing identity. The Touch ID hooks mentioned in D3 and D5 never existed.
 
 ## Context
 
@@ -484,7 +479,9 @@ Both actions revoke all other devices, clear the password hint, email the accoun
 
 ---
 
-## 5E: Touch ID unlock — branch `feature/touch-id`
+## 5E: Touch ID unlock: DROPPED, kept for reference only
+
+> The owner dropped this. Nothing below was built.
 
 **Prerequisite / risk:** Touch ID-protected Keychain items need the data-protection
 keychain, and that needs an app signed with an Apple Developer team ID plus a

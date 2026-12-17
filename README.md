@@ -20,7 +20,7 @@ device.
 
 ## Status
 
-**Phases 0-4 and most of 5 are built:** the encrypted local vault (logins, credit
+**Phases 0-5 are built:** the encrypted local vault (logins, credit
 cards, notes, SSH keys, SSH hosts, with favorites and folders, one-time codes,
 and encrypted file attachments that sync), the generator, clipboard auto-clear,
 the integrated SSH terminal with host-key verification, the zero-knowledge sync
@@ -28,9 +28,10 @@ backend with multi-device encrypted synchronization, account-first onboarding,
 automatic background sync, and import/export (Bitwarden, 1Password, encrypted
 backup). You can change your master password, and every account has a
 **recovery kit**: a printable PDF with a key that resets a forgotten master
-password as a last resort. Touch ID unlock is the one part not built yet; it
-needs a signed app (see `docs/PHASE5_PLAN.md`). See `docs/ARCHITECTURE.md` for
-the roadmap and `docs/SELF_HOSTING.md` for operating the backend.
+password as a last resort. The master password is the only way to unlock the
+vault: Touch ID was considered and dropped (see `docs/PHASE5_PLAN.md`). See
+`docs/ARCHITECTURE.md` for the roadmap and `docs/SELF_HOSTING.md` for operating
+the backend.
 
 ## Stack
 

@@ -5,7 +5,7 @@ import { PasswordField } from "../../components/PasswordField";
 import { Complexity } from "../../components/PasswordComplexity";
 import { StepProgress } from "../../components/StepProgress";
 import { api, toMessage } from "../../lib/ipc";
-import { AuthLayout, RecoveryKeyLink, SoonButton } from "../lock/AuthLayout";
+import { AuthLayout, RecoveryKeyLink } from "../lock/AuthLayout";
 import { explainCreate } from "../recovery/explain";
 import { RecoveryFlow } from "../recovery/RecoveryFlow";
 import { RecoveryKitStep } from "../recovery/RecoveryKitStep";
@@ -532,50 +532,47 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
       )}
 
       {!creating && signinStep === "password" && (
-        <>
-          <form className="auth-form" onSubmit={handleSigninPasswordSubmit}>
-            <PasswordField
-              id="welcome-password"
-              label="Master password"
-              value={password}
-              onChange={setPassword}
-              autoComplete="current-password"
-              placeholder="Enter master password"
-              autoFocus
-              large
-              labelAction={<RecoveryKeyLink onClick={() => setRecovering(true)} />}
-            />
+        <form className="auth-form" onSubmit={handleSigninPasswordSubmit}>
+          <PasswordField
+            id="welcome-password"
+            label="Master password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="current-password"
+            placeholder="Enter master password"
+            autoFocus
+            large
+            labelAction={<RecoveryKeyLink onClick={() => setRecovering(true)} />}
+          />
 
-            <div className="auth-links">
-              <button type="button" className="btn-link" onClick={handleSendHint} disabled={busy !== null}>
-                Send my password hint
-              </button>
-              <button
-                type="button"
-                className="btn-link"
-                onClick={() => {
-                  setSigninStep("email");
-                  setPassword("");
-                  setError(null);
-                  setMessage(null);
-                }}
-              >
-                Switch account
-              </button>
-            </div>
-
-            {feedback}
-            <button
-              className="btn btn-primary btn-large auth-wide"
-              type="submit"
-              disabled={password.length === 0 || busy !== null}
-            >
-              <Icon name="unlock" />
-              {busy === "connect" ? "Unlocking…" : "Unlock vault"}
+          <div className="auth-links">
+            <button type="button" className="btn-link" onClick={handleSendHint} disabled={busy !== null}>
+              Send my password hint
             </button>
-          </form>
-          <SoonButton icon="fingerprint">Unlock with passkey</SoonButton>
-        </>
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => {
+                setSigninStep("email");
+                setPassword("");
+                setError(null);
+                setMessage(null);
+              }}
+            >
+              Switch account
+            </button>
+          </div>
+
+          {feedback}
+          <button
+            className="btn btn-primary btn-large auth-wide"
+            type="submit"
+            disabled={password.length === 0 || busy !== null}
+          >
+            <Icon name="unlock" />
+            {busy === "connect" ? "Unlocking…" : "Unlock vault"}
+          </button>
+        </form>
       )}
     </AuthLayout>
   );

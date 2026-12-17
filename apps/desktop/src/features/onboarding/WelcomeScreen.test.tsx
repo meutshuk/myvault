@@ -281,14 +281,15 @@ describe("WelcomeScreen", () => {
     expect(screen.getByText(/bits • strong/i)).toBeInTheDocument();
   });
 
-  it("shows passkey unlock as coming soon on the password step", async () => {
+  it("offers the master password and nothing marked as coming soon on the password step", async () => {
     fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
     render(<WelcomeScreen onUnlocked={() => {}} />);
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "user@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
 
     await screen.findByRole("heading", { name: /welcome back/i });
-    expect(screen.getByRole("button", { name: /unlock with passkey, coming soon/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /passkey|touch id|coming soon/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^soon$/i)).not.toBeInTheDocument();
   });
 
   it("offers the recovery flow from the password step, with the email carried over", async () => {
