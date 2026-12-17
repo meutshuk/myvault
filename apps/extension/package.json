@@ -18,7 +18,8 @@
     "lint": "eslint .",
     "typecheck": "pnpm wasm:ensure && wxt prepare && tsc --noEmit",
     "wasm:ensure": "test -f src/wasm/pkg/myvault_wasm_bg.wasm || pnpm wasm",
-    "pretest": "pnpm wasm:ensure"
+    "pretest": "pnpm wasm:ensure",
+    "lint:firefox": "web-ext lint -s .output/firefox-mv3 --self-hosted"
   },
   "dependencies": {
     "@fontsource/geist": "^5.3.1",
@@ -46,6 +47,7 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.70.0",
     "vitest": "^5.0.1",
+    "web-ext": "^10.10.0",
     "wxt": "^0.21.5"
   }
 }
