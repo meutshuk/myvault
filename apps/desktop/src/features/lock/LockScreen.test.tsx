@@ -19,6 +19,12 @@ describe("LockScreen", () => {
     expect(screen.getByRole("button", { name: /^unlock$/i })).toBeInTheDocument();
   });
 
+  it("shows passkey and recovery key unlock as coming soon", () => {
+    render(<LockScreen onUnlocked={() => {}} />);
+    expect(screen.getByRole("button", { name: /unlock with passkey, coming soon/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /use recovery key/i })).toBeDisabled();
+  });
+
   it("unlocks with the master password", async () => {
     fakeApi.vaultUnlock.mockResolvedValue(undefined);
     const onUnlocked = vi.fn();

@@ -1,27 +1,23 @@
 import type { ItemType } from "../lib/ipc";
 import { Icon, type IconName } from "./Icon";
 
-const ICONS: Record<Exclude<ItemType, "login">, IconName> = {
+const ITEM_ICONS: Record<ItemType, IconName> = {
+  login: "login",
   note: "note",
-  ssh_host: "server",
+  ssh_host: "terminal",
   ssh_key: "key",
 };
 
 type Props = {
   type: ItemType;
-  name: string;
   size?: "small" | "large";
 };
 
-/** The square tile that identifies an item: a monogram for logins, an icon otherwise. */
-export function ItemGlyph({ type, name, size = "small" }: Props) {
+/** The rounded tile that identifies an item type, in the type's own colours. */
+export function ItemGlyph({ type, size = "small" }: Props) {
   return (
-    <span className={`glyph glyph-${size}`} aria-hidden="true">
-      {type === "login" ? (
-        (name.trim().charAt(0) || "?").toUpperCase()
-      ) : (
-        <Icon name={ICONS[type]} size={size === "large" ? 22 : 16} strokeWidth={size === "large" ? 1.6 : 1.8} />
-      )}
+    <span className={`glyph glyph-${size} glyph-${type}`} aria-hidden="true">
+      <Icon name={ITEM_ICONS[type]} size={size === "large" ? 22 : 18} />
     </span>
   );
 }

@@ -8,7 +8,6 @@ const counts = { all: 5, login: 2, note: 1, ssh_host: 1, ssh_key: 1 };
 
 function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props: Parameters<typeof Sidebar>[0] = {
-    email: "user@example.com",
     counts,
     filter: "all",
     onFilter: vi.fn(),
@@ -55,6 +54,22 @@ describe("Sidebar", () => {
     expect(screen.getByRole("button", { name: /^all items, 5$/i })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: /^ssh keys, 1$/i }));
     expect(props.onFilter).toHaveBeenCalledWith("ssh_key");
+  });
+
+  it("shows favorites, credit cards and folders as coming soon", () => {
+    renderSidebar();
+    expect(screen.getByRole("button", { name: /favorites, coming soon/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /credit cards, coming soon/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /add folder, coming soon/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^ssh hosts, 1$/i })).toBeEnabled();
+  });
+
+  it("collapses and expands the sections under all items", () => {
+    renderSidebar();
+    fireEvent.click(screen.getByRole("button", { name: /hide sections/i }));
+    expect(screen.queryByRole("button", { name: /^logins, 2$/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /show sections/i }));
+    expect(screen.getByRole("button", { name: /^logins, 2$/i })).toBeInTheDocument();
   });
 
   it("shows open sessions with how long they have run", () => {

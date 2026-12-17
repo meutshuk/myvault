@@ -3,31 +3,31 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 
-const FONT_FAMILY = '"Atkinson Hyperlegible Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+const FONT_FAMILY = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
-/** Graphite ground, brass cursor; ANSI colours tuned to sit with the app palette. */
+/** Midnight ground and ice text from the dark Arctic Slate palette, in both appearances. */
 const THEME = {
-  background: "#121518",
-  foreground: "#e6e3dc",
-  cursor: "#d4a95b",
-  cursorAccent: "#121518",
-  selectionBackground: "rgba(212, 169, 91, 0.28)",
-  black: "#1b1f24",
-  red: "#ef6f67",
-  green: "#8cc28a",
-  yellow: "#e8c27e",
-  blue: "#7aa7d9",
-  magenta: "#c79bd6",
-  cyan: "#6db3a0",
-  white: "#d5d1c8",
-  brightBlack: "#5d6670",
-  brightRed: "#f5958f",
-  brightGreen: "#a9d6a6",
-  brightYellow: "#f0d49f",
-  brightBlue: "#9fc1e6",
-  brightMagenta: "#dab8e4",
-  brightCyan: "#93cbbb",
-  brightWhite: "#f4f1ea",
+  background: "#080e18",
+  foreground: "#dde2f1",
+  cursor: "#9acee3",
+  cursorAccent: "#080e18",
+  selectionBackground: "rgba(154, 206, 227, 0.28)",
+  black: "#1a202a",
+  red: "#ffb4ab",
+  green: "#86d19b",
+  yellow: "#f0b872",
+  blue: "#a1cafb",
+  magenta: "#d0b8f0",
+  cyan: "#9acee3",
+  white: "#c3c7cc",
+  brightBlack: "#73777c",
+  brightRed: "#ffdad5",
+  brightGreen: "#b2e8c0",
+  brightYellow: "#fbd9b0",
+  brightBlue: "#cfe4ff",
+  brightMagenta: "#e8dbff",
+  brightCyan: "#cdeefb",
+  brightWhite: "#ecf1ff",
 };
 
 type Props = {
@@ -53,8 +53,8 @@ export function TerminalView({
 
     const terminal = new Terminal({
       fontFamily: FONT_FAMILY,
-      fontSize: 13,
-      lineHeight: 1.3,
+      fontSize: 14,
+      lineHeight: 1.45,
       cursorBlink: true,
       theme: THEME,
     });
@@ -67,7 +67,7 @@ export function TerminalView({
     // mono face has loaded so the cell grid matches the glyphs.
     let disposed = false;
     document.fonts
-      ?.load(`13px ${FONT_FAMILY}`)
+      ?.load(`14px ${FONT_FAMILY}`)
       .then(() => {
         if (disposed) return;
         terminal.options.fontFamily = FONT_FAMILY;

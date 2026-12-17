@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { Icon } from "./Icon";
 
@@ -10,10 +10,26 @@ type Props = {
   autoComplete: "current-password" | "new-password";
   autoFocus?: boolean;
   large?: boolean;
+  /** The icon at the start of the input. */
+  icon?: "key" | "lock";
+  placeholder?: string;
+  /** A small action on the label's row, such as a recovery link. */
+  labelAction?: ReactNode;
 };
 
-/** A password input with Show/Hide and a Caps Lock warning. */
-export function PasswordField({ id, label, value, onChange, autoComplete, autoFocus, large = false }: Props) {
+/** A password input with a show/hide button and a Caps Lock warning. */
+export function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  autoComplete,
+  autoFocus,
+  large = false,
+  icon = "key",
+  placeholder,
+  labelAction,
+}: Props) {
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
 
@@ -21,16 +37,24 @@ export function PasswordField({ id, label, value, onChange, autoComplete, autoFo
     setCapsLock(event.getModifierState?.("CapsLock") ?? false);
   }
 
+  const toggleLabel = visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`;
+
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      <div className="field-label-row">
+        <label htmlFor={id}>{label}</label>
+        {labelAction}
+      </div>
       <div className={`input-group${large ? " input-group-large" : ""}`}>
+        <Icon name={icon} />
         <input
           id={id}
+          className="mono"
           type={visible ? "text" : "password"}
           autoComplete={autoComplete}
           autoFocus={autoFocus}
           spellCheck={false}
+          placeholder={placeholder}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={readCapsLock}
@@ -39,13 +63,13 @@ export function PasswordField({ id, label, value, onChange, autoComplete, autoFo
         />
         <button
           type="button"
-          className="btn btn-quiet"
+          className="icon-btn"
           aria-pressed={visible}
-          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          aria-label={toggleLabel}
+          title={toggleLabel}
           onClick={() => setVisible((current) => !current)}
         >
-          <Icon name={visible ? "eyeOff" : "eye"} size={14} />
-          {visible ? "Hide" : "Show"}
+          <Icon name={visible ? "eyeOff" : "eye"} />
         </button>
       </div>
       {capsLock && (

@@ -14,6 +14,25 @@ export function formatRelative(value: Date | string, now: Date = new Date()): st
   return formatDate(date);
 }
 
+/** Compact age for list rows: "just now", "5m ago", "2h ago", "3d ago", "2w ago", then "3 Dec". */
+export function formatAgo(value: Date | string, now: Date = new Date()): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return typeof value === "string" ? value : "";
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  if (days < 35) return `${Math.floor(days / 7)}w ago`;
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
 /** "3 Dec 2026" */
 export function formatDate(value: Date | string): string {
   const date = typeof value === "string" ? new Date(value) : value;

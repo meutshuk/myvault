@@ -130,16 +130,15 @@ describe("ItemDetail", () => {
     }
   });
 
-  it("offers the main action for the item type", async () => {
+  it("copies the username through Rust and says when the clipboard clears", async () => {
     fakeApi.itemGet.mockResolvedValue(login);
     fakeApi.itemCopyField.mockResolvedValue(undefined);
     renderDetail();
 
     await screen.findByText("GitHub");
-    const buttons = screen.getAllByRole("button", { name: /copy password/i });
-    expect(buttons[0]).toHaveClass("btn-primary");
-    fireEvent.click(buttons[0]);
-    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "password"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy username" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "username"));
+    expect(await screen.findByRole("status")).toHaveTextContent(/username copied/i);
   });
 
   it("shows when the item was last edited", async () => {

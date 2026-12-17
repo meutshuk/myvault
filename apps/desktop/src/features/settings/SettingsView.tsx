@@ -35,8 +35,8 @@ export function SettingsView({
   return (
     <div className="settings-screen">
       <header className="settings-head">
-        <button type="button" className="btn btn-quiet" onClick={onClose}>
-          <Icon name="back" />
+        <button type="button" className="btn btn-small" onClick={onClose}>
+          <Icon name="back" size={16} />
           Back to vault
         </button>
         <h1 className="settings-title">Settings</h1>

@@ -1,108 +1,74 @@
-import { useEffect, useRef } from "react";
-
 import { ItemGlyph } from "../../components/ItemGlyph";
-import { Icon } from "../../components/Icon";
+import { formatAgo } from "../../lib/format";
 import type { ItemIndexEntry } from "../../lib/ipc";
-import { hasCommandKey, shortcutLabel } from "../../lib/platform";
+import { useNow } from "../../lib/useNow";
 import "./items.css";
 
 type Props = {
   items: ItemIndexEntry[];
   selectedId: string | null;
+  /** The section name shown above the list, such as "All items". */
+  heading: string;
   query: string;
-  onQuery: (query: string) => void;
+  onClearQuery: () => void;
   onSelect: (id: string) => void;
-  onNewItem?: () => void;
   /** Items in the current section before searching, to tell "empty" from "no match". */
   totalCount?: number;
+};
+
+const FALLBACK_SUBTITLE: Record<ItemIndexEntry["item_type"], string> = {
+  login: "Login",
+  note: "Encrypted note",
+  ssh_key: "SSH key",
+  ssh_host: "SSH host",
 };
 
 export function ItemList({
   items,
   selectedId,
+  heading,
   query,
-  onQuery,
+  onClearQuery,
   onSelect,
-  onNewItem,
   totalCount = items.length,
 }: Props) {
-  const searchRef = useRef<HTMLInputElement>(null);
+  const now = useNow(60_000);
   const searching = query.trim().length > 0;
-
-  // Cmd/Ctrl+K and Cmd/Ctrl+F jump to search from anywhere in the vault.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const key = event.key.toLowerCase();
-      if (hasCommandKey(event) && !event.altKey && (key === "k" || key === "f")) {
-        event.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  const caption = searching
-    ? `${items.length} ${items.length === 1 ? "result" : "results"}`
-    : `${items.length} ${items.length === 1 ? "item" : "items"}, A to Z`;
 
   return (
     <section className="list" aria-label="Items">
       <div className="list-head">
-        <div className="search">
-          <Icon name="search" />
-          <input
-            ref={searchRef}
-            type="search"
-            aria-label="Search the vault"
-            placeholder="Search the vault"
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && query) {
-                event.preventDefault();
-                onQuery("");
-              }
-            }}
-          />
-          <kbd aria-hidden="true">{shortcutLabel("K")}</kbd>
-        </div>
-        {onNewItem && (
-          <button type="button" className="btn btn-primary btn-icon" aria-label="New item" onClick={onNewItem}>
-            <Icon name="plus" strokeWidth={2.2} />
-          </button>
-        )}
+        <span className="list-heading">
+          {heading} ({items.length})
+        </span>
+        <span className="list-sort">{searching ? "Search results" : "Sorted by updated"}</span>
       </div>
-      {items.length > 0 && <p className="list-caption">{caption}</p>}
 
       <div className="list-rows">
-        {items.map((item) => {
-          const sub = item.subtitle ?? item.username;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className="row"
-              aria-current={item.id === selectedId}
-              onClick={() => onSelect(item.id)}
-            >
-              <ItemGlyph type={item.item_type} name={item.name} />
-              <span className="row-text">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="row"
+            aria-current={item.id === selectedId}
+            onClick={() => onSelect(item.id)}
+          >
+            <ItemGlyph type={item.item_type} />
+            <span className="row-text">
+              <span className="row-top">
                 <span className="row-name">{item.name}</span>
-                {sub && (
-                  <span className={`row-sub${item.item_type === "ssh_host" ? " mono" : ""}`}>{sub}</span>
-                )}
+                <span className="row-time">{formatAgo(item.updated_at, new Date(now))}</span>
               </span>
-            </button>
-          );
-        })}
+              <span className="row-sub mono">{item.subtitle ?? item.username ?? FALLBACK_SUBTITLE[item.item_type]}</span>
+            </span>
+          </button>
+        ))}
 
         {items.length === 0 && searching && (
           <div className="list-empty" role="status">
             <p className="list-empty-title">Nothing matches “{query.trim()}”</p>
             <p className="hint">Search looks at names, usernames, websites and hostnames.</p>
-            <button type="button" className="btn" onClick={() => onQuery("")}>
+            <button type="button" className="btn btn-small" onClick={onClearQuery}>
               Clear search
             </button>
           </div>

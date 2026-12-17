@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Icon } from "../../components/Icon";
 import {
   api,
   onMenu,
@@ -18,11 +19,12 @@ import { HostForm } from "../ssh/HostForm";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { KeyForm } from "../ssh/KeyForm";
 import { useSyncStatus } from "../sync/useSyncStatus";
-import { SessionHeader, SessionStatusBar } from "../terminal/SessionChrome";
+import { SessionHeader, SessionStatusBar, TerminalChrome } from "../terminal/SessionChrome";
 import { TerminalView } from "../terminal/TerminalView";
 import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
 import { Sidebar, type Filter } from "./Sidebar";
+import { TopBar } from "./TopBar";
 import "./shell.css";
 
 type View =
@@ -45,6 +47,14 @@ const DEFAULT_SETTINGS: Settings = {
   auto_lock_secs: 300,
   clipboard_clear_secs: 45,
   auto_sync_secs: 60,
+};
+
+const FILTER_HEADINGS: Record<Filter, string> = {
+  all: "All items",
+  login: "Logins",
+  note: "Secure notes",
+  ssh_host: "SSH hosts",
+  ssh_key: "SSH keys",
 };
 
 const MENU_FILTERS: Record<string, Filter> = {
@@ -142,7 +152,12 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           (item.subtitle?.toLowerCase().includes(needle) ?? false)
         );
       })
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      // Most recently updated first, then by name.
+      .sort(
+        (a, b) =>
+          b.updated_at.localeCompare(a.updated_at) ||
+          a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+      );
   }, [items, filter, query]);
 
   // Show the first visible item when nothing is selected yet.
@@ -274,43 +289,58 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
   function renderVaultContent() {
     if (view.mode === "chooser") {
       return (
-        <div className="chooser">
-          <h1 className="page-title">New item</h1>
-          <p className="muted">What do you want to save?</p>
-          <div className="chooser-grid">
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "login" })}
-            >
-              Login
-              <span>Username and password for a website or app</span>
-            </button>
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "note" })}
-            >
-              Secure note
-              <span>Free-form text, like recovery codes</span>
-            </button>
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() => setView({ mode: "host", id: null, item: null })}
-            >
-              Server
-              <span>A machine you connect to over SSH</span>
-            </button>
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() => setView({ mode: "key", id: null, item: null })}
-            >
-              SSH key
-              <span>Generate a new key or import one</span>
-            </button>
-          </div>
+        <div className="pane">
+          <section className="card picker" aria-labelledby="picker-title">
+            <div className="picker-head">
+              <h1 className="page-title" id="picker-title">
+                Create a vault item
+              </h1>
+              <p className="muted">Choose what you want to store encrypted in MyVault.</p>
+            </div>
+            <div className="picker-options">
+              <button
+                type="button"
+                className="picker-option is-login"
+                onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "login" })}
+              >
+                <Icon name="login" size={20} />
+                <span className="picker-label">Create a login</span>
+                <Icon name="forward" />
+              </button>
+              <button type="button" className="picker-option is-card" disabled aria-label="Add a credit card, coming soon">
+                <Icon name="card" size={20} />
+                <span className="picker-label">Add a credit card</span>
+                <span className="soon">Soon</span>
+              </button>
+              <button
+                type="button"
+                className="picker-option is-key"
+                onClick={() => setView({ mode: "key", id: null, item: null })}
+              >
+                <Icon name="key" size={20} />
+                <span className="picker-label">Store an SSH key</span>
+                <Icon name="forward" />
+              </button>
+              <button
+                type="button"
+                className="picker-option is-host"
+                onClick={() => setView({ mode: "host", id: null, item: null })}
+              >
+                <Icon name="terminal" size={20} />
+                <span className="picker-label">Store an SSH host</span>
+                <Icon name="forward" />
+              </button>
+              <button
+                type="button"
+                className="picker-option is-note"
+                onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "note" })}
+              >
+                <Icon name="note" size={20} />
+                <span className="picker-label">Create a secure note</span>
+                <Icon name="forward" />
+              </button>
+            </div>
+          </section>
         </div>
       );
     }
@@ -351,7 +381,7 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
       return (
         <div className="empty">
           <h1 className="empty-title">Nothing saved yet</h1>
-          <p className="muted">Add a login, a secure note, a server or an SSH key to get started.</p>
+          <p className="muted">Add a login, a secure note, an SSH host or an SSH key to get started.</p>
           <button type="button" className="btn btn-primary" onClick={() => setView({ mode: "chooser" })}>
             Add your first item
           </button>
@@ -391,128 +421,138 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
   const showingSettings = screen.kind === "settings";
 
   return (
-    <div
-      className={`workbench${showingSession || showingSettings ? " is-wide" : ""}`}
-      data-screen={showingSession ? "session" : screen.kind === "settings" ? "settings" : "vault"}
-    >
-      <Sidebar
+    <div className="app-frame">
+      <TopBar
         email={sync.status?.email ?? null}
-        counts={counts}
-        filter={screen.kind === "vault" ? filter : null}
-        onFilter={(next) => {
-          setFilter(next);
-          showVault({ mode: "detail" });
-        }}
-        sessions={sessions.sessions}
-        activeSessionId={showingSession ? sessions.activeId : null}
-        onOpenSession={(id) => {
-          sessions.setActiveId(id);
-          setScreen({ kind: "session" });
-        }}
-        onReconnect={(id) => void reconnect(id)}
-        onDismissSession={dismissSession}
-        sync={sync}
-        autoLockSecs={effectiveSettings.auto_lock_secs}
-        settingsActive={showingSettings}
-        onSettings={() => setScreen({ kind: "settings", section: "security" })}
-        onLock={() => void lock()}
+        search={showingSession || showingSettings ? null : { query, onQuery: setQuery }}
+        onNewItem={() => showVault({ mode: "chooser" })}
       />
-
-      {!showingSession && !showingSettings && (
-        <ItemList
-          items={visibleItems}
-          selectedId={shownId}
-          query={query}
-          onQuery={setQuery}
-          onSelect={selectItem}
-          onNewItem={() => showVault({ mode: "chooser" })}
-          totalCount={filter === "all" ? items.length : counts[filter]}
+      <div
+        className={`workbench${showingSession || showingSettings ? " is-wide" : ""}`}
+        data-screen={showingSession ? "session" : screen.kind === "settings" ? "settings" : "vault"}
+      >
+        <Sidebar
+          counts={counts}
+          filter={screen.kind === "vault" ? filter : null}
+          onFilter={(next) => {
+            setFilter(next);
+            showVault({ mode: "detail" });
+          }}
+          sessions={sessions.sessions}
+          activeSessionId={showingSession ? sessions.activeId : null}
+          onOpenSession={(id) => {
+            sessions.setActiveId(id);
+            setScreen({ kind: "session" });
+          }}
+          onReconnect={(id) => void reconnect(id)}
+          onDismissSession={dismissSession}
+          sync={sync}
+          autoLockSecs={effectiveSettings.auto_lock_secs}
+          settingsActive={showingSettings}
+          onSettings={() => setScreen({ kind: "settings", section: "security" })}
+          onLock={() => void lock()}
         />
-      )}
 
-      <main className="content">
-        {error && (
-          <div className="banner" role="alert">
-            <p>{error}</p>
-            <button type="button" className="btn-link" onClick={() => setError(null)}>
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {showingSettings && (
-          <SettingsView
-            section={screen.section}
-            onSection={(section) => setScreen({ kind: "settings", section })}
-            settings={effectiveSettings}
-            onSaveSettings={saveSettings}
-            onImported={() => {
-              void loadItems();
-              requestSync();
-            }}
-            onAccountChanged={() => void sync.refreshStatus()}
-            onClose={() => setScreen({ kind: "vault" })}
+        {!showingSession && !showingSettings && (
+          <ItemList
+            items={visibleItems}
+            selectedId={shownId}
+            heading={FILTER_HEADINGS[filter]}
+            query={query}
+            onClearQuery={() => setQuery("")}
+            onSelect={selectItem}
+            totalCount={filter === "all" ? items.length : counts[filter]}
           />
         )}
 
-        <div className="content-body" hidden={showingSession || showingSettings}>
-          {renderVaultContent()}
-        </div>
-
-        {showingSession && activeSession && (
-          <SessionHeader
-            session={activeSession}
-            host={activeHost}
-            onShowHost={() => selectItem(activeSession.hostId)}
-            onDisconnect={() => sessions.disconnect(activeSession.id)}
-            onReconnect={() => void reconnect(activeSession.id)}
-          />
-        )}
-
-        <div className="terminal-stack" hidden={!showingSession}>
-          {sessions.sessions.map((session) => (
-            <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
-              <TerminalView
-                sessionId={session.id}
-                onData={sessions.write}
-                onResize={sessions.resize}
-                registerWriter={sessions.registerWriter}
-                unregisterWriter={sessions.unregisterWriter}
-              />
+        <main className={`content${showingSession ? " is-session" : ""}`}>
+          {error && (
+            <div className="banner" role="alert">
+              <p>{error}</p>
+              <button type="button" className="btn-link" onClick={() => setError(null)}>
+                Dismiss
+              </button>
             </div>
-          ))}
-        </div>
+          )}
 
-        {showingSession && activeSession && (
-          <SessionStatusBar session={activeSession} host={activeHost} items={items} />
-        )}
-      </main>
-
-      {sessions.hostKeyPrompt && (
-        <HostKeyDialog
-          key={sessions.hostKeyPrompt.prompt.session_id}
-          state={sessions.hostKeyPrompt}
-          hostId={promptSession?.hostId}
-          hostName={promptSession?.title}
-          onRespond={(accept, remember) => {
-            void sessions.respondHostKey(accept, remember).then(() => {
-              if (accept && remember) {
+          {showingSettings && (
+            <SettingsView
+              section={screen.section}
+              onSection={(section) => setScreen({ kind: "settings", section })}
+              settings={effectiveSettings}
+              onSaveSettings={saveSettings}
+              onImported={() => {
                 void loadItems();
                 requestSync();
-              }
-            });
-          }}
-          onDismiss={sessions.clearHostKeyPrompt}
-          onShowHost={
-            promptSession
-              ? () => {
-                  sessions.clearHostKeyPrompt();
-                  selectItem(promptSession.hostId);
+              }}
+              onAccountChanged={() => void sync.refreshStatus()}
+              onClose={() => setScreen({ kind: "vault" })}
+            />
+          )}
+
+          <div className="content-body" hidden={showingSession || showingSettings}>
+            {renderVaultContent()}
+          </div>
+
+          {showingSession && activeSession && (
+            <SessionHeader
+              session={activeSession}
+              host={activeHost}
+              items={items}
+              onBack={() => setScreen({ kind: "vault" })}
+              onShowHost={() => selectItem(activeSession.hostId)}
+              onDisconnect={() => sessions.disconnect(activeSession.id)}
+              onReconnect={() => void reconnect(activeSession.id)}
+            />
+          )}
+
+          <section className="terminal-window" aria-label="SSH terminal" hidden={!showingSession}>
+            {showingSession && activeSession && <TerminalChrome session={activeSession} host={activeHost} />}
+            <div className="terminal-stack">
+              {sessions.sessions.map((session) => (
+                <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
+                  <TerminalView
+                    sessionId={session.id}
+                    onData={sessions.write}
+                    onResize={sessions.resize}
+                    registerWriter={sessions.registerWriter}
+                    unregisterWriter={sessions.unregisterWriter}
+                  />
+                </div>
+              ))}
+            </div>
+            {showingSession && activeSession && (
+              <SessionStatusBar session={activeSession} host={activeHost} items={items} />
+            )}
+          </section>
+        </main>
+
+        {sessions.hostKeyPrompt && (
+          <HostKeyDialog
+            key={sessions.hostKeyPrompt.prompt.session_id}
+            state={sessions.hostKeyPrompt}
+            hostId={promptSession?.hostId}
+            hostName={promptSession?.title}
+            onRespond={(accept, remember) => {
+              void sessions.respondHostKey(accept, remember).then(() => {
+                if (accept && remember) {
+                  void loadItems();
+                  requestSync();
                 }
-              : undefined
-          }
-        />
-      )}
+              });
+            }}
+            onDismiss={sessions.clearHostKeyPrompt}
+            onShowHost={
+              promptSession
+                ? () => {
+                    sessions.clearHostKeyPrompt();
+                    selectItem(promptSession.hostId);
+                  }
+                : undefined
+            }
+          />
+        )}
+      </div>
     </div>
   );
 }

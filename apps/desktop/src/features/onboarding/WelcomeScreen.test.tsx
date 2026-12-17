@@ -43,7 +43,7 @@ describe("WelcomeScreen", () => {
     expect(create).toHaveAttribute("aria-pressed", "true");
     const steps = screen.getByRole("list", { name: /account setup/i });
     expect(steps).toHaveTextContent(/email.*code.*master password/i);
-    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent(/^1Email$/);
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent(/^email$/i);
   });
 
   it("sign-in progresses to password screen on prelogin and unlocks", async () => {
@@ -256,5 +256,36 @@ describe("WelcomeScreen", () => {
     const emailInput = screen.getByLabelText(/email/i) as HTMLInputElement;
     expect(emailInput.value).toBe("remembered@example.com");
     localStorage.removeItem("myvault:last_email");
+  });
+
+  it("ticks off the master password checklist as it is met", async () => {
+    fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+    fakeApi.accountVerifyOtp.mockResolvedValue(undefined);
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "valid@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: "111111" } });
+    await screen.findByRole("heading", { name: /set master password/i });
+
+    expect(screen.getByText("Passwords match")).toHaveTextContent(/not yet/);
+    fireEvent.change(screen.getByLabelText(/^master password$/i), { target: { value: "Arctic!Slate#2026" } });
+    fireEvent.change(screen.getByLabelText(/^confirm master password$/i), { target: { value: "Arctic!Slate#2026" } });
+    for (const label of ["12+ characters", "Upper & lowercase", "Number & symbol", "Passwords match"]) {
+      expect(screen.getByText(label)).toHaveTextContent(/done/);
+    }
+    expect(screen.getByText(/bits • strong/i)).toBeInTheDocument();
+  });
+
+  it("shows passkey unlock as coming soon on the password step", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "user@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    await screen.findByRole("heading", { name: /welcome back/i });
+    expect(screen.getByRole("button", { name: /unlock with passkey, coming soon/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /use recovery key/i })).toBeDisabled();
   });
 });
