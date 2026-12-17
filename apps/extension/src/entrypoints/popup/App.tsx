@@ -1,3 +1,12 @@
+import { useState } from "react";
+
+import { BottomNav, BrandHeader, PopupShell, type NavTab } from "../../ui";
+
 export function App() {
-  return <main aria-label="MyVault">MyVault</main>;
+  const [tab, setTab] = useState<NavTab>("vault");
+  return (
+    <PopupShell header={<BrandHeader />} footer={<BottomNav active={tab} onSelect={setTab} />}>
+      <p>MyVault</p>
+    </PopupShell>
+  );
 }
