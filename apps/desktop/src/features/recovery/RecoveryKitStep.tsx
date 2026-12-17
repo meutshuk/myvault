@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api } from "../../lib/ipc";
 import { explainActivation, explainSave, type ActivationProblem } from "./explain";
 import "./recovery.css";
@@ -148,9 +149,9 @@ export function RecoveryKitStep({
       </label>
 
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <div className="form-actions">

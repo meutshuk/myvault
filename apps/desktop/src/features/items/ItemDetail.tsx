@@ -4,6 +4,8 @@ import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
 import { ItemGlyph } from "../../components/ItemGlyph";
 import { Button, IconButton } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Tag } from "../../components/Tag";
 import { publicKeyFingerprint } from "../../lib/fingerprint";
 import { formatDate } from "../../lib/format";
 import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
@@ -342,7 +344,7 @@ export function ItemDetail({
   if (!payload) {
     return (
       <div className="pane detail">
-        {error ? <p className="error-text">{error}</p> : <p className="muted">Opening item…</p>}
+        {error ? <ErrorText>{error}</ErrorText> : <p className="muted">Opening item…</p>}
       </div>
     );
   }
@@ -366,10 +368,9 @@ export function ItemDetail({
             <div className="detail-meta">
               <span className="detail-kind">{kind}</span>
               {folderName && (
-                <span className="tag detail-folder" title={`Folder: ${folderName}`}>
-                  <Icon name="folder" size={14} />
+                <Tag icon="folder" className="detail-folder" title={`Folder: ${folderName}`}>
                   <span className="detail-folder-name">{folderName}</span>
-                </span>
+                </Tag>
               )}
             </div>
             <h1 className="detail-title">{payload.name}</h1>
@@ -406,7 +407,7 @@ export function ItemDetail({
         </div>
       )}
 
-      {error && <p className="error-text">{error}</p>}
+      {error && <ErrorText>{error}</ErrorText>}
 
       {payload.type === "login" && (
         <>
@@ -580,7 +581,7 @@ export function ItemDetail({
                   items={items}
                   onSelect={onSelect}
                 />
-                <span className="tag tag-trust">Stored in vault</span>
+                <Tag tone="trust">Stored in vault</Tag>
               </span>
             </ValueRow>
           </FieldCard>

@@ -4,6 +4,7 @@ import { api, toMessage } from "../../lib/ipc";
 import { useNow } from "../../lib/useNow";
 import { groupCode } from "./codeFormat";
 import { ValueRow } from "./ItemParts";
+import { ErrorText } from "../../components/ErrorText";
 
 type Props = {
   id: string;
@@ -88,9 +89,9 @@ export function OneTimeCode({ id, actions }: Props) {
   return (
     <ValueRow label="2FA code (one-time)" mono actions={current ? actions : undefined}>
       {error ? (
-        <span className="error-text" role="alert">
+        <ErrorText as="span">
           Couldn’t make a code: {error}
-        </span>
+        </ErrorText>
       ) : current ? (
         <span className="totp">
           <span className="totp-code secret">{groupCode(current.code)}</span>

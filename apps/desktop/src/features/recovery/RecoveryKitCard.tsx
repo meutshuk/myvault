@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api, toMessage, type RecoveryStatus } from "../../lib/ipc";
 import { explainCreate } from "./explain";
 import { RecoveryKitStep } from "./RecoveryKitStep";
@@ -162,9 +163,9 @@ export function RecoveryKitCard() {
             autoFocus
           />
           {error && (
-            <p className="error-text" role="alert">
+            <ErrorText>
               {error}
-            </p>
+            </ErrorText>
           )}
           <div className="form-actions">
             <Button variant="primary" type="submit" disabled={!password || busy}>

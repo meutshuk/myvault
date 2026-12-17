@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 
 import { IconButton } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { toMessage, type CardItem, type FolderEntry, type ItemPayload } from "../../lib/ipc";
 import { cardProblem, formatExpiry, groupNumber, parseExpiry } from "./cardFields";
 import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
@@ -118,9 +119,9 @@ export function CardForm({ id, item, folders = [], onSave, onCancel }: Props) {
         onToggleFavorite={() => setFavorite((current) => !current)}
       />
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <TitleCard id="item-name" kind="Credit Card" value={name} onChange={setName} autoFocus />

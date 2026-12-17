@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api, toMessage, type ImportSummary } from "../../lib/ipc";
 
 type Props = {
@@ -236,7 +237,7 @@ export function ImpexPanel({ onImported }: Props) {
             />
           </div>
 
-          {importError && <p className="error-text">{importError}</p>}
+          {importError && <ErrorText>{importError}</ErrorText>}
           {importResult && (
             <p className="success-text" role="status">
               Imported {importResult.total} item{importResult.total === 1 ? "" : "s"}:{" "}
@@ -291,7 +292,7 @@ export function ImpexPanel({ onImported }: Props) {
                 onChange={(e) => setExportConfirm(e.target.value)}
               />
             </div>
-            {exportError && <p className="error-text">{exportError}</p>}
+            {exportError && <ErrorText>{exportError}</ErrorText>}
             {exportSuccess && (
               <p className="success-text" role="status">
                 Encrypted backup downloaded.
@@ -321,7 +322,7 @@ export function ImpexPanel({ onImported }: Props) {
               <input type="checkbox" checked={csvConfirmed} onChange={(e) => setCsvConfirmed(e.target.checked)} />
               <span>I understand this file will contain unencrypted secrets.</span>
             </label>
-            {csvError && <p className="error-text">{csvError}</p>}
+            {csvError && <ErrorText>{csvError}</ErrorText>}
             {csvSuccess && (
               <p className="success-text" role="status">
                 CSV export downloaded.

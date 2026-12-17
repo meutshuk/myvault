@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { Button, IconButton } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { toMessage, type FolderEntry } from "../../lib/ipc";
 import "./folders.css";
 
@@ -160,9 +161,9 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
       )}
 
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
       <div className="dialog-actions">
         <Button variant="primary" ref={done} onClick={onClose}>

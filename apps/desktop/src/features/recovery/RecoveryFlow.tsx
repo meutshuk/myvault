@@ -5,6 +5,7 @@ import { Complexity } from "../../components/PasswordComplexity";
 import { PasswordField } from "../../components/PasswordField";
 import { StepProgress, type Step } from "../../components/StepProgress";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api } from "../../lib/ipc";
 import { AuthLayout } from "../lock/AuthLayout";
 import { explainRecoveryCheck, explainRecoveryComplete } from "./explain";
@@ -219,9 +220,9 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
             />
           </div>
           {error && (
-            <p className="error-text" role="alert">
+            <ErrorText>
               {error}
-            </p>
+            </ErrorText>
           )}
           <Button
             variant="primary"
@@ -273,9 +274,9 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
           {tooShort && <p className="hint">Use at least 8 characters.</p>}
           {mismatch && <p className="hint">Those passwords don’t match yet.</p>}
           {error && (
-            <p className="error-text" role="alert">
+            <ErrorText>
               {error}
-            </p>
+            </ErrorText>
           )}
           <Button
             variant="primary"

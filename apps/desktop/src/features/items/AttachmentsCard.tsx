@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Tag } from "../../components/Tag";
 import { formatBytes } from "../../lib/format";
 import { api, toMessage, type AttachmentInfo } from "../../lib/ipc";
 
@@ -128,7 +130,7 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
                   <span className="attachment-name">{file.file_name}</span>
                   <span className="attachment-meta">
                     <span className="attachment-size">{formatBytes(file.size)}</span>
-                    {label && <span className="tag">{label}</span>}
+                    {label && <Tag>{label}</Tag>}
                   </span>
                 </div>
                 {manage && !confirming && (
@@ -175,9 +177,9 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
       )}
 
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
       {notice && (
         <p className="hint" role="status">

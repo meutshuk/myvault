@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { formatDuration } from "../../lib/format";
 import { api, toMessage, type SyncStatus } from "../../lib/ipc";
 import { RecoveryFlow } from "../recovery/RecoveryFlow";
@@ -130,9 +131,9 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
             labelAction={<RecoveryKeyLink onClick={() => setRecovering(true)} />}
           />
           {error && (
-            <p className="error-text" role="alert">
+            <ErrorText>
               {error}
-            </p>
+            </ErrorText>
           )}
           <Button variant="primary" size="large" className="auth-wide" type="submit" disabled={!canSubmit}>
             <Icon name="unlock" />

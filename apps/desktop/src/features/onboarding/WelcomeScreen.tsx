@@ -5,6 +5,7 @@ import { PasswordField } from "../../components/PasswordField";
 import { Complexity } from "../../components/PasswordComplexity";
 import { StepProgress } from "../../components/StepProgress";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api, toMessage } from "../../lib/ipc";
 import { AuthLayout, RecoveryKeyLink } from "../lock/AuthLayout";
 import { explainCreate } from "../recovery/explain";
@@ -254,9 +255,9 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
         </p>
       )}
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
     </>
   );

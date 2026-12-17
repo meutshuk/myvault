@@ -3,6 +3,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { api, toMessage, type FolderEntry, type ItemPayload, type SshKeyItem } from "../../lib/ipc";
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
 import "../items/editor.css";
 
@@ -135,9 +136,9 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
           onToggleFavorite={() => setFavorite((current) => !current)}
         />
         {error && (
-          <p className="error-text" role="alert">
+          <ErrorText>
             {error}
-          </p>
+          </ErrorText>
         )}
 
         <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} />
@@ -199,9 +200,9 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
         onToggleFavorite={() => setFavorite((current) => !current)}
       />
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} autoFocus />

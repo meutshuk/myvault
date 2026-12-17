@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Tag } from "../../components/Tag";
 import { formatDate, formatRelative } from "../../lib/format";
 import { api, toMessage, type SyncDevice, type SyncStatus } from "../../lib/ipc";
 import { SignOutConfirm } from "./SignOutConfirm";
@@ -216,8 +218,8 @@ export function AccountPanel({ onChanged }: Props) {
                   <span className="device-text">
                     <span className="device-name">
                       {device.name}
-                      {isCurrent && <span className="tag tag-trust">This device</span>}
-                      {device.revoked && <span className="tag tag-danger">Revoked</span>}
+                      {isCurrent && <Tag tone="trust">This device</Tag>}
+                      {device.revoked && <Tag tone="danger">Revoked</Tag>}
                     </span>
                     <span className="settings-help">
                       Last active {formatRelative(device.last_seen_at)}. Added {formatDate(device.created_at)}
@@ -316,7 +318,7 @@ export function AccountPanel({ onChanged }: Props) {
           {message}
         </p>
       )}
-      {error && <p className="error-text">{error}</p>}
+      {error && <ErrorText>{error}</ErrorText>}
 
       {confirmingSignOut && (
         <SignOutConfirm

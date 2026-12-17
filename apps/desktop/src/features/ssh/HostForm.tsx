@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { formatDate } from "../../lib/format";
 import {
   toMessage,
@@ -115,9 +116,9 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
         onToggleFavorite={() => setFavorite((current) => !current)}
       />
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <TitleCard id="host-name" kind="SSH host" value={name} onChange={setName} autoFocus />

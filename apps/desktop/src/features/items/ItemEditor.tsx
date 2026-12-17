@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
 import { Button, IconButton } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api, toMessage, type FolderEntry, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
 import { AttachmentsCard } from "./AttachmentsCard";
 import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
@@ -179,9 +180,9 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
         onToggleFavorite={() => setFavorite((current) => !current)}
       />
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <TitleCard id="item-name" kind={kind} value={name} onChange={setName} autoFocus />
@@ -273,9 +274,9 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
                 />
               </div>
               {totpError && (
-                <p id="item-totp-error" className="error-text" role="alert">
+                <ErrorText id="item-totp-error">
                   {totpError}
-                </p>
+                </ErrorText>
               )}
             </div>
           </FieldCard>
