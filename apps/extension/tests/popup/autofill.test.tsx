@@ -2,19 +2,21 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Mock } from "vitest";
 import { browser } from "wxt/browser";
 
-import { autofillActiveTab } from "../../src/popup/activeTab";
+import { autofillActiveTab, injectIntoActiveTab } from "../../src/popup/activeTab";
 import { AutofillNotice } from "../../src/popup/autofill";
 import { IpcError } from "../../src/popup/ipc";
 
 const has = vi.fn();
 const request = vi.fn();
+const inject = vi.fn();
+vi.mock("../../src/background/delivery", () => ({ createDelivery: () => ({ deliver: vi.fn(), inject: (tabId: number) => inject(tabId) }) }));
 vi.mock("../../src/popup/siteAccess", () => ({
   hasHostAccess: () => has(),
   requestHostAccess: () => request(),
 }));
 
 // `tabs.query` is overloaded (callback and promise), which the mock typing cannot follow.
-const openTabs = (tabs: { id?: number }[]) => (vi.spyOn(browser.tabs, "query") as unknown as Mock).mockResolvedValue(tabs);
+const openTabs = (tabs: { id?: number; url?: string }[]) => (vi.spyOn(browser.tabs, "query") as unknown as Mock).mockResolvedValue(tabs);
 
 describe("autofillActiveTab", () => {
   beforeEach(() => {
@@ -48,6 +50,33 @@ describe("autofillActiveTab", () => {
     const post = vi.fn();
     expect(await autofillActiveTab(post, "i")).toEqual({ ok: false, reason: "failed" });
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("injectIntoActiveTab", () => {
+  beforeEach(() => inject.mockReset().mockResolvedValue(true));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("puts our script into the open web page", async () => {
+    openTabs([{ id: 5, url: "https://shop.example.test/login" }]);
+    expect(await injectIntoActiveTab()).toBe(true);
+    expect(inject).toHaveBeenCalledWith(5);
+  });
+
+  it("leaves browser pages and extension pages alone, and tabs it cannot read", async () => {
+    for (const tab of [{ id: 5, url: "about:addons" }, { id: 5, url: "moz-extension://x/popup.html" }, { id: 5 }, { url: "https://a.test/" }]) {
+      openTabs([tab]);
+      expect(await injectIntoActiveTab()).toBe(false);
+    }
+    openTabs([]);
+    expect(await injectIntoActiveTab()).toBe(false);
+    expect(inject).not.toHaveBeenCalled();
+  });
+
+  it("says no when the browser refuses", async () => {
+    openTabs([{ id: 5, url: "https://shop.example.test/" }]);
+    inject.mockResolvedValue(false);
+    expect(await injectIntoActiveTab()).toBe(false);
   });
 });
 

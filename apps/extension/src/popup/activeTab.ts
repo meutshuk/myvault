@@ -1,5 +1,6 @@
 import { browser } from "wxt/browser";
 
+import { createDelivery } from "../background/delivery";
 import { IpcError } from "./ipc";
 
 /** The address of the page the popup was opened on, if it is a web page. */
@@ -39,5 +40,20 @@ export async function autofillActiveTab(send: (message: { type: "autofill_tab"; 
   } catch (error) {
     const code = error instanceof IpcError ? error.code : "";
     return { ok: false, reason: code === "no_content_script" ? "unreachable" : code === "locked" ? "locked" : "failed" };
+  }
+}
+
+/**
+ * Runs our content script in the tab the popup was opened on. Firefox starts content scripts only
+ * on pages loaded after the person allows websites, so right after they do, the page in front of
+ * them would still have none. Running the script twice is harmless: it starts only once.
+ */
+export async function injectIntoActiveTab(): Promise<boolean> {
+  try {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id === undefined || !tab.url || !/^https?:\/\//.test(tab.url)) return false;
+    return await createDelivery().inject(tab.id);
+  } catch {
+    return false;
   }
 }
