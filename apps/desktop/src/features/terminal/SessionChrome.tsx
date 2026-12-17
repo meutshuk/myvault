@@ -4,6 +4,7 @@ import { Button, IconButton } from "../../components/Button";
 import { formatElapsed } from "../../lib/format";
 import type { ItemIndexEntry, SshHostItem } from "../../lib/ipc";
 import { useNow } from "../../lib/useNow";
+import { CopySshButton } from "./CopySshButton";
 import type { TerminalSession } from "./useSessions";
 import "./terminal.css";
 
@@ -67,6 +68,7 @@ export function SessionHeader({ session, host, items = [], onBack, onShowHost, o
           <span className="session-chip is-closed">{session.reason ? `Closed: ${session.reason}` : "Closed"}</span>
         )}
         <IconButton icon="info" label="Host details" bordered onClick={onShowHost} />
+        <CopySshButton hostId={session.hostId} />
         {session.status === "closed" ? (
           <Button variant="primary" size="small" onClick={onReconnect}>
             <Icon name="sync" size={16} />
@@ -93,7 +95,14 @@ export function TerminalChrome({ session, host }: { session: TerminalSession; ho
         <span />
       </span>
       <span className="terminal-chrome-title mono">ssh {host ? address(host) : session.title}</span>
-      <span className="terminal-chrome-end mono">UTF-8</span>
+      <span className="terminal-chrome-end mono">
+        <span>UTF-8</span>
+        {session.status === "open" && session.latencyMs !== undefined && (
+          <span className="terminal-latency" title="Round trip to the server">
+            {session.latencyMs}ms
+          </span>
+        )}
+      </span>
     </div>
   );
 }

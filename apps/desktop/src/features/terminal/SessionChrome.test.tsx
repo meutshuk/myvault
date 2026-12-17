@@ -1,9 +1,18 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../lib/ipc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/ipc")>();
+  const { fakeApi } = await import("../../test/fakeIpc");
+  return { ...actual, api: fakeApi };
+});
+
+import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
 import type { ItemIndexEntry, SshHostItem } from "../../lib/ipc";
 import { SessionHeader, SessionStatusBar, TerminalChrome } from "./SessionChrome";
 import type { TerminalSession } from "./useSessions";
+
+beforeEach(() => resetFakeApi());
 
 const host: SshHostItem = {
   type: "ssh_host",
@@ -69,6 +78,23 @@ describe("SessionHeader", () => {
   });
 });
 
+describe("Copy SSH", () => {
+  it("is on the context bar for an open session and for a closed one", () => {
+    header();
+    expect(screen.getByRole("button", { name: "Copy SSH" })).toBeInTheDocument();
+    cleanup();
+    header({ status: "closed", reason: "disconnected" });
+    expect(screen.getByRole("button", { name: "Copy SSH" })).toBeInTheDocument();
+  });
+
+  it("copies through the Rust core, by the id of the session's host", async () => {
+    fakeApi.itemCopyField.mockResolvedValue(undefined);
+    header();
+    fireEvent.click(screen.getByRole("button", { name: "Copy SSH" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("h1", "connect_command"));
+  });
+});
+
 describe("SessionStatusBar", () => {
   it("shows how long it has been connected, the signing key and the size", () => {
     render(<SessionStatusBar session={session()} host={host} items={items} />);
@@ -101,5 +127,25 @@ describe("session context bar and window", () => {
   it("titles the terminal window with the ssh address", () => {
     render(<TerminalChrome session={session()} host={host} />);
     expect(screen.getByText("ssh deploy@10.0.0.4:2222")).toBeInTheDocument();
+  });
+
+  it("shows the round trip to the server beside the encoding", () => {
+    render(<TerminalChrome session={session({ latencyMs: 14 })} host={host} />);
+    expect(screen.getByText("UTF-8")).toBeInTheDocument();
+    expect(screen.getByText("14ms")).toBeInTheDocument();
+    expect(screen.getByText("14ms")).toHaveAttribute("title", "Round trip to the server");
+  });
+
+  it("shows no latency before the first check, while connecting or once closed", () => {
+    for (const overrides of [
+      { latencyMs: undefined },
+      { status: "connecting" as const, latencyMs: 14 },
+      { status: "closed" as const, latencyMs: 14 },
+    ]) {
+      const { unmount } = render(<TerminalChrome session={session(overrides)} host={host} />);
+      expect(screen.queryByText(/ms$/)).not.toBeInTheDocument();
+      expect(screen.getByText("UTF-8")).toBeInTheDocument();
+      unmount();
+    }
   });
 });

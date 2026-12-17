@@ -23,6 +23,7 @@ import { HostForm } from "../ssh/HostForm";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { KeyForm } from "../ssh/KeyForm";
 import { useSyncStatus } from "../sync/useSyncStatus";
+import { QuickRun } from "../terminal/QuickRun";
 import { SessionHeader, SessionStatusBar, TerminalChrome } from "../terminal/SessionChrome";
 import { TerminalView } from "../terminal/TerminalView";
 import { useHostSummary } from "../terminal/useHostSummary";
@@ -598,6 +599,12 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
                 </div>
               ))}
             </div>
+            {showingSession && activeSession && (
+              <QuickRun
+                disabled={activeSession.status !== "open"}
+                onSend={(bytes) => sessions.write(activeSession.id, bytes)}
+              />
+            )}
             {showingSession && activeSession && (
               <SessionStatusBar session={activeSession} host={activeHost} items={items} />
             )}

@@ -15,6 +15,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     onSshOutput: noopListener,
     onSshClosed: noopListener,
     onSshConnected: noopListener,
+    onSshLatency: noopListener,
     onSyncFailed: noopListener,
     onSshHostKeyUnknown: noopListener,
     onSshHostKeyMismatch: noopListener,

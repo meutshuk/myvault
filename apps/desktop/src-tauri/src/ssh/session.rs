@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use russh::client::{Config, Handle};
@@ -23,6 +23,12 @@ pub const DEFAULT_COLS: u32 = 80;
 pub const DEFAULT_ROWS: u32 = 24;
 
 const HOST_KEY_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// An open session is checked soon after the shell starts, then every few seconds. A server that
+/// stays silent for `LATENCY_TIMEOUT` is skipped for that round.
+const LATENCY_FIRST_CHECK: Duration = Duration::from_millis(1500);
+const LATENCY_EVERY: Duration = Duration::from_secs(5);
+const LATENCY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub enum SessionInput {
@@ -73,6 +79,12 @@ struct SshConnectedPayload {
 struct SshClosedPayload {
     session_id: String,
     reason: String,
+}
+
+#[derive(Clone, Serialize)]
+struct SshLatencyPayload {
+    session_id: String,
+    millis: u32,
 }
 
 #[derive(Clone, Serialize)]
@@ -233,6 +245,53 @@ impl russh::client::Handler for ClientHandler {
     }
 }
 
+/// A round trip in whole milliseconds, never less than 1 so a fast link does not read "0ms".
+fn whole_millis(elapsed: Duration) -> u32 {
+    (elapsed.as_secs_f64() * 1000.0)
+        .round()
+        .clamp(1.0, f64::from(u32::MAX)) as u32
+}
+
+/// How long the server takes to answer one SSH keepalive, or `None` if it stays silent for
+/// `LATENCY_TIMEOUT` or the connection is gone.
+async fn measure_latency<H: russh::client::Handler>(handle: &Handle<H>) -> Option<u32> {
+    let started = Instant::now();
+    match tokio::time::timeout(LATENCY_TIMEOUT, handle.send_ping()).await {
+        Ok(Ok(())) => Some(whole_millis(started.elapsed())),
+        _ => None,
+    }
+}
+
+/// Tells the UI the round trip to the server every few seconds while a session is open. It
+/// stops when dropped, so no exit from the session can leave it running.
+struct LatencyReporter(tauri::async_runtime::JoinHandle<()>);
+
+impl LatencyReporter {
+    fn start(app: AppHandle, session_id: String, handle: Arc<Handle<ClientHandler>>) -> Self {
+        Self(tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(LATENCY_FIRST_CHECK).await;
+            loop {
+                if let Some(millis) = measure_latency(&*handle).await {
+                    let _ = app.emit(
+                        "ssh-latency",
+                        SshLatencyPayload {
+                            session_id: session_id.clone(),
+                            millis,
+                        },
+                    );
+                }
+                tokio::time::sleep(LATENCY_EVERY).await;
+            }
+        }))
+    }
+}
+
+impl Drop for LatencyReporter {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub fn spawn_session(
     app: AppHandle,
     session_id: String,
@@ -309,6 +368,8 @@ async fn run_session(
         return Err(AppError::SshAuth);
     }
 
+    // Shared with the task that checks the round trip; the connection closes when both let go.
+    let handle = Arc::new(handle);
     let mut channel = handle.channel_open_session().await?;
     channel
         .request_pty(true, TERMINAL_TYPE, cols, rows, 0, 0, &[])
@@ -320,6 +381,7 @@ async fn run_session(
             session_id: session_id.to_string(),
         },
     );
+    let _latency = LatencyReporter::start(app.clone(), session_id.to_string(), Arc::clone(&handle));
 
     loop {
         tokio::select! {
@@ -591,6 +653,46 @@ mod tests {
             .disconnect(Disconnect::ByApplication, "", "")
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn measures_how_long_the_server_takes_to_answer() {
+        let (addr, client, _fingerprint, _resizes) = start_server().await;
+        let handler = TrustClient {
+            expected: None,
+            seen: Arc::new(Mutex::new(None)),
+        };
+        let mut handle =
+            russh::client::connect(Arc::new(russh::client::Config::default()), addr, handler)
+                .await
+                .unwrap();
+        let key = keys::parse_for_auth(&client.private_key, "").unwrap();
+        let auth = handle
+            .authenticate_publickey("tester".to_string(), keys::to_auth_key(&key))
+            .await
+            .unwrap();
+        assert!(auth.success());
+
+        let millis = measure_latency(&handle)
+            .await
+            .expect("a live server answers a keepalive");
+        assert!((1..LATENCY_TIMEOUT.as_millis() as u32).contains(&millis));
+
+        // It can be asked again and again on the same connection.
+        assert!(measure_latency(&handle).await.is_some());
+        handle
+            .disconnect(Disconnect::ByApplication, "", "")
+            .await
+            .unwrap();
+    }
+
+    #[test]
+    fn a_round_trip_is_reported_in_whole_milliseconds_and_never_as_zero() {
+        assert_eq!(whole_millis(Duration::from_micros(200)), 1);
+        assert_eq!(whole_millis(Duration::ZERO), 1);
+        assert_eq!(whole_millis(Duration::from_micros(14_400)), 14);
+        assert_eq!(whole_millis(Duration::from_micros(14_600)), 15);
+        assert_eq!(whole_millis(Duration::from_secs(3)), 3000);
     }
 
     #[tokio::test]
