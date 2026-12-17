@@ -66,8 +66,6 @@ impl RecoveryKey {
         Self(Zeroizing::new(bytes))
     }
 
-    // The reset flow reads keys back, which is the next task.
-    #[allow(dead_code)]
     /// Reads a key as a person would type it: `MV1-` and the dashes are optional, spaces and
     /// case do not matter, and `O`, `I` and `L` are read as `0`, `1` and `1`.
     pub fn parse(text: &str) -> Result<Self> {
@@ -161,8 +159,6 @@ impl RecoveryKey {
         crypto::encrypt(&*self.wrap_key()?, &vault_key[..], WRAP_AAD)
     }
 
-    // The reset flow opens the server's copy with it, which is the next task.
-    #[allow(dead_code)]
     pub fn unwrap_vault_key(&self, envelope: &Envelope) -> Result<Key> {
         let plaintext = crypto::decrypt(&*self.wrap_key()?, envelope, WRAP_AAD)?;
         let bytes: [u8; KEY_LEN] = plaintext
@@ -170,6 +166,28 @@ impl RecoveryKey {
             .try_into()
             .map_err(|_| AppError::Decryption)?;
         Ok(Zeroizing::new(bytes))
+    }
+}
+
+/// How long a checked recovery key waits for the new master password.
+pub const RECOVERY_SESSION_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// A recovery key the server has accepted, waiting for the person to choose a new master
+/// password. The vault is not unlocked: this is only what the reset needs, and it is kept in
+/// memory alone and thrown away when the reset finishes, is cancelled, or times out.
+pub struct RecoverySession {
+    pub email: String,
+    pub server_url: String,
+    pub key: RecoveryKey,
+    /// The account's Vault Key, opened with the recovery key. The reset wraps it again under
+    /// the new password: it does not change, so no item is re-encrypted.
+    pub vault_key: Key,
+    pub started: Instant,
+}
+
+impl RecoverySession {
+    pub fn is_expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started) >= RECOVERY_SESSION_TTL
     }
 }
 

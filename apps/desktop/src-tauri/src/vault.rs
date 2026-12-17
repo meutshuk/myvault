@@ -14,7 +14,7 @@ use crate::totp;
 
 pub const META_KDF_PARAMS: &str = "kdf_params";
 pub const META_WRAPPED_VAULT_KEY: &str = "wrapped_vault_key";
-const MIN_PASSWORD_LEN: usize = 8;
+pub(crate) const MIN_PASSWORD_LEN: usize = 8;
 
 pub const ITEM_TYPE_LOGIN: &str = "login";
 pub const ITEM_TYPE_NOTE: &str = "note";

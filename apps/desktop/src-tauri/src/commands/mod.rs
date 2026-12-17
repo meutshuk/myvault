@@ -14,6 +14,7 @@ pub mod attachments;
 pub mod impex;
 pub mod password;
 pub mod recovery;
+pub mod reset_password;
 pub mod ssh;
 pub mod sync;
 mod sync_attachments;

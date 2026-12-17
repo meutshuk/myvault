@@ -196,6 +196,19 @@ is not a key rotation. A full re-key is a different feature.
 - The kit file is created readable by its owner only (mode `0600` where the system
   has file modes). A recovery key that was shown but never activated changes nothing
   on the server: leaving halfway keeps the old key.
+- A reset runs with the vault locked, in two steps, and changes nothing until the
+  second. A device that holds a different vault than the account's is refused at the
+  first step (and checked again before the second), because the reset would strand its
+  items; whether it is the same vault is decided by the Vault Key opening a local item,
+  as for sign-in. The server swaps the password material, the recovery key and every
+  device's sign-in in one request, so a dropped connection leaves both sides as they
+  were and the checked key is still held for a retry. A refusal at that point means the
+  key was spent in between, and it is forgotten.
+- After a reset the new recovery key is held as a pending key marked as already on the
+  server, and the vault opens only once its kit has been saved. If the vault locks or
+  the 15 minutes pass first, that key is gone and the old one is already spent, so the
+  person unlocks with the new password and makes a new kit in Settings. The app says
+  so, and does not claim the old kit still works.
 - The key reaches the UI only to be shown to the person, in an unlocked session or
   during setup. React must not store, log or keep it after the screen closes. The
   PDF is made in Rust and written through a native save dialog called from Rust,

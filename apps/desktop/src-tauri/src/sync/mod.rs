@@ -83,6 +83,35 @@ pub struct SetRecoveryBody {
     pub recovery_wrapped_nonce: String,
 }
 
+/// Proves to the server that the person holds the recovery key, to be handed the copy of the
+/// Vault Key wrapped under it. Signed out: there is no token to send.
+#[derive(Debug, Clone, Serialize)]
+pub struct RecoverStartBody {
+    pub email: String,
+    pub recovery_auth_key: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RecoverStartResponse {
+    pub recovery_wrapped_vault_key: String,
+    pub recovery_wrapped_nonce: String,
+}
+
+/// A new master password, set with the recovery key, and the recovery key that replaces it.
+#[derive(Debug, Clone, Serialize)]
+pub struct RecoverCompleteBody {
+    pub email: String,
+    pub recovery_auth_key: String,
+    pub auth_key: String,
+    pub kdf_params: serde_json::Value,
+    pub wrapped_vault_key: String,
+    pub wrapped_nonce: String,
+    pub new_recovery_auth_key: String,
+    pub new_recovery_wrapped_vault_key: String,
+    pub new_recovery_wrapped_nonce: String,
+    pub device_name: String,
+}
+
 /// Whether the account has a recovery key, and when it was made. Nothing secret.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecoveryStatus {
@@ -427,6 +456,33 @@ impl SyncClient {
             .await
             .map_err(|_| AppError::Network)?;
         ensure_success(response).await.map(|_| ())
+    }
+
+    /// Checks a recovery key and returns the Vault Key wrapped under it. Every way of being
+    /// refused is the same `AuthInvalid`: an unknown email, an account with no recovery key
+    /// and a wrong key cannot be told apart.
+    pub async fn recover_start(&self, body: &RecoverStartBody) -> Result<RecoverStartResponse> {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/auth/recover/start", self.base))
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        decode(response).await
+    }
+
+    /// Resets the master password and the recovery key. The server signs out every device,
+    /// this one included, and answers with a fresh sign-in for it.
+    pub async fn recover_complete(&self, body: &RecoverCompleteBody) -> Result<AuthResponse> {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/auth/recover/complete", self.base))
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        decode(response).await
     }
 
     pub async fn recovery_status(&self, access_token: &str) -> Result<RecoveryStatus> {

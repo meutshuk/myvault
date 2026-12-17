@@ -108,7 +108,7 @@ describe("WelcomeScreen", () => {
 
     expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+    fireEvent.click(screen.getByRole("button", { name: /send my password hint/i }));
     await vi.waitFor(() =>
       expect(fakeApi.accountRequestHint).toHaveBeenCalledWith("hintuser@example.com"),
     );
@@ -289,7 +289,35 @@ describe("WelcomeScreen", () => {
 
     await screen.findByRole("heading", { name: /welcome back/i });
     expect(screen.getByRole("button", { name: /unlock with passkey, coming soon/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /use recovery key/i })).toBeDisabled();
+  });
+
+  it("offers the recovery flow from the password step, with the email carried over", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "user@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    await screen.findByRole("heading", { name: /welcome back/i });
+
+    // Two different ways out of a forgotten password: the hint, and the last resort.
+    expect(screen.getByRole("button", { name: /send my password hint/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+
+    expect(screen.getByRole("heading", { name: /reset your master password/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /i have my recovery kit/i }));
+    expect(screen.getByLabelText(/account email/i)).toHaveValue("user@example.com");
+  });
+
+  it("returns to the password step when the reset is abandoned", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
+    fakeApi.recoveryCancel.mockResolvedValue(undefined);
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "user@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    await screen.findByRole("heading", { name: /welcome back/i });
+
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to sign in/i }));
+    expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
   });
 });
 

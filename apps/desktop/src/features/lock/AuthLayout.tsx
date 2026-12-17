@@ -66,12 +66,11 @@ export function SoonButton({ icon, children }: { icon: "fingerprint"; children: 
   );
 }
 
-/** Recovery keys are not built yet. */
-export function RecoveryKeyLink() {
+/** A quiet way into the last-resort reset, for someone who has forgotten the master password. */
+export function RecoveryKeyLink({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="btn-link" disabled title="Recovery keys are coming soon">
-      Use recovery key
-      <span className="soon">Soon</span>
+    <button type="button" className="btn-link" onClick={onClick}>
+      Forgot master password?
     </button>
   );
 }

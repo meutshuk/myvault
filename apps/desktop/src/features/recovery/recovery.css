@@ -34,6 +34,19 @@
   color: var(--on-surface);
 }
 
+.recovery-key-input {
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  resize: none;
+  overflow-wrap: anywhere;
+}
+
+.recovery-consequences {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
 .kit-step .form-actions {
   justify-content: flex-end;
 }

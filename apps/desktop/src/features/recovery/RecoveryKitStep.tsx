@@ -21,6 +21,11 @@ type Props = {
   replacing?: boolean;
   /** What Continue says, for where it leads. */
   continueLabel?: string;
+  /**
+   * Whether the kit the person had before still works if this key is lost. After a reset it
+   * does not: the old key was used up and the server already holds this one.
+   */
+  previousKitStillWorks?: boolean;
 };
 
 /**
@@ -37,6 +42,7 @@ export function RecoveryKitStep({
   onCancel,
   replacing = false,
   continueLabel = "Continue",
+  previousKitStillWorks = true,
 }: Props) {
   const [saved, setSaved] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -81,8 +87,10 @@ export function RecoveryKitStep({
         <div className="notice notice-warn" role="alert">
           <Icon name="alert" />
           <p>
-            {lost.message} Your old recovery kit, if you had one, still works. You can make a new
-            kit in Settings once your vault is open.
+            {lost.message}{" "}
+            {previousKitStillWorks
+              ? "Your old recovery kit, if you had one, still works. You can make a new kit in Settings once your vault is open."
+              : "Your old recovery kit no longer works, so make a new one in Settings as soon as your vault is open."}
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => onLost(reason)}>

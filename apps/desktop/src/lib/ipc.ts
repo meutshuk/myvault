@@ -314,6 +314,17 @@ export const api = {
   recoveryKeyActivate: () => invoke<void>("recovery_key_activate"),
   /** Forgets a key that was shown but not activated. */
   recoveryKeyDiscard: () => invoke<void>("recovery_key_discard"),
+  /**
+   * Checks a recovery key with the server, signed out. The key is held in Rust, never here
+   * again: the next step only needs the new password.
+   */
+  recoveryCheck: (email: string, recoveryKey: string) =>
+    invoke<void>("recovery_check", { email, recoveryKey }),
+  /** Sets the new master password, opens the vault and returns the new recovery key. */
+  recoveryComplete: (newPassword: string) =>
+    invoke<string>("recovery_complete", { newPassword }),
+  /** Forgets a recovery key that was checked, for when the person backs out. */
+  recoveryCancel: () => invoke<void>("recovery_cancel"),
   accountLogout: () => invoke<void>("account_logout"),
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),

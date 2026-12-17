@@ -389,6 +389,15 @@ fn signed_in(request: &Recorded) -> bool {
     request.header("authorization") == Some(&format!("Bearer {TOKEN}"))
 }
 
+/// The answer for an unknown email, an account with no recovery key and a wrong key alike.
+fn recovery_refused() -> Reply {
+    detail(401, "Unauthorized", "invalid recovery key")
+}
+
+fn recovery_matches(account: &Account, email: &str, recovery_auth_key: &str) -> bool {
+    account.email == email && account.recovery_auth_key.as_deref() == Some(recovery_auth_key)
+}
+
 fn auth_route(state: &mut Inner, request: &Recorded, rest: &str, body: &[u8]) -> Reply {
     let value: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
     let text = |name: &str| value[name].as_str().unwrap_or_default().to_string();
@@ -454,6 +463,55 @@ fn auth_route(state: &mut Inner, request: &Recorded, rest: &str, body: &[u8]) ->
             account.wrapped_vault_key = text("wrapped_vault_key");
             account.wrapped_nonce = text("wrapped_nonce");
             (204, "No Content", "application/json", Vec::new())
+        }
+        ("POST", "recover/start") => {
+            let Some(account) = state.account.as_ref() else {
+                return recovery_refused();
+            };
+            if !recovery_matches(account, &text("email"), &text("recovery_auth_key")) {
+                return recovery_refused();
+            }
+            json(
+                200,
+                "OK",
+                serde_json::json!({
+                    "recovery_wrapped_vault_key": account.recovery_wrapped_vault_key,
+                    "recovery_wrapped_nonce": account.recovery_wrapped_nonce,
+                }),
+            )
+        }
+        ("POST", "recover/complete") => {
+            let Some(account) = state.account.as_mut() else {
+                return recovery_refused();
+            };
+            if !recovery_matches(account, &text("email"), &text("recovery_auth_key")) {
+                return recovery_refused();
+            }
+            account.auth_key = text("auth_key");
+            account.kdf_params = value["kdf_params"].clone();
+            account.wrapped_vault_key = text("wrapped_vault_key");
+            account.wrapped_nonce = text("wrapped_nonce");
+            // Using the key up replaces it: the old kit stops working at once.
+            account.recovery_auth_key = Some(text("new_recovery_auth_key"));
+            account.recovery_wrapped_vault_key = text("new_recovery_wrapped_vault_key");
+            account.recovery_wrapped_nonce = text("new_recovery_wrapped_nonce");
+            account.recovery_created_at = Some(RECOVERY_CREATED_AT.to_string());
+            let account = account.clone();
+            // Every device is signed out, and this one gets a new sign-in.
+            state.refresh_tokens.clear();
+            let refresh = issue_refresh_token(state);
+            json(
+                200,
+                "OK",
+                serde_json::json!({
+                    "access_token": TOKEN,
+                    "refresh_token": refresh,
+                    "device_id": format!("device-{}", state.next_token),
+                    "kdf_params": account.kdf_params,
+                    "wrapped_vault_key": account.wrapped_vault_key,
+                    "wrapped_nonce": account.wrapped_nonce,
+                }),
+            )
         }
         ("GET", "recovery") => {
             if !signed_in(request) {

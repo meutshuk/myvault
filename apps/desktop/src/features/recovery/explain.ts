@@ -67,3 +67,50 @@ export function explainSave(error: unknown): string {
       return toMessage(error);
   }
 }
+
+/**
+ * Why a recovery key was not accepted. A wrong key, an unknown email and an account with no
+ * recovery kit all read the same, as they do to the server: it will not say which.
+ */
+export function explainRecoveryCheck(error: unknown): string {
+  switch (toMessage(error)) {
+    case "invalid recovery key":
+    case "invalid input":
+      return "That email and recovery key don’t match. Check them against your recovery kit and try again.";
+    case "this account belongs to a different vault on this device":
+      return "This device already holds a different vault. Remove it from this device first, then reset the password for this account.";
+    case "could not reach the sync server":
+      return "Couldn’t reach the server. Check your connection and try again.";
+    default:
+      return toMessage(error);
+  }
+}
+
+/** Why the new master password could not be set. `restart` means the key has to be entered again. */
+export type ResetProblem = { restart: boolean; message: string };
+
+export function explainRecoveryComplete(error: unknown): ResetProblem {
+  switch (toMessage(error)) {
+    case "invalid recovery key":
+      return {
+        restart: true,
+        message:
+          "This recovery key no longer works. It may already have been used: look for a newer kit.",
+      };
+    case "invalid input":
+      return {
+        restart: true,
+        message: "That took too long, so the recovery key was forgotten for your safety. Enter it again.",
+      };
+    case "this account belongs to a different vault on this device":
+      return {
+        restart: true,
+        message:
+          "This device already holds a different vault. Remove it from this device first, then reset the password for this account.",
+      };
+    case "could not reach the sync server":
+      return { restart: false, message: "Couldn’t reach the server. Check your connection and try again." };
+    default:
+      return { restart: false, message: toMessage(error) };
+  }
+}

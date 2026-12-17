@@ -3,9 +3,11 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
 import { Complexity } from "../../components/PasswordComplexity";
+import { StepProgress } from "../../components/StepProgress";
 import { api, toMessage } from "../../lib/ipc";
 import { AuthLayout, RecoveryKeyLink, SoonButton } from "../lock/AuthLayout";
 import { explainCreate } from "../recovery/explain";
+import { RecoveryFlow } from "../recovery/RecoveryFlow";
 import { RecoveryKitStep } from "../recovery/RecoveryKitStep";
 
 type Props = {
@@ -24,30 +26,6 @@ const CREATE_STEPS: { key: CreateStep; label: string }[] = [
   { key: "password", label: "Master password" },
   { key: "kit", label: "Recovery kit" },
 ];
-
-function StepProgress({ current }: { current: CreateStep }) {
-  const index = CREATE_STEPS.findIndex((step) => step.key === current);
-  return (
-    <div className="steps">
-      <ol className="steps-bars" aria-label="Account setup">
-        {CREATE_STEPS.map((step, position) => (
-          <li
-            key={step.key}
-            className={position <= index ? "is-on" : undefined}
-            aria-current={position === index ? "step" : undefined}
-          >
-            <span className="visually-hidden">
-              {position < index ? `${step.label}, done` : step.label}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <span className="steps-label" aria-hidden="true">
-        Step {index + 1} of {CREATE_STEPS.length}
-      </span>
-    </div>
-  );
-}
 
 export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
   const [mode, setMode] = useState<Mode>("signin");
@@ -71,6 +49,7 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
 
   const [unknownAccount, setUnknownAccount] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const [busy, setBusy] = useState<"code" | "verify" | "connect" | "hint" | "prelogin" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -332,8 +311,26 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
     );
   }
 
+  if (recovering) {
+    return (
+      <RecoveryFlow
+        initialEmail={email.trim()}
+        onUnlocked={onUnlocked}
+        // The vault now exists here and opens with the new password.
+        onLocked={onLocked ?? (() => setRecovering(false))}
+        onCancel={() => setRecovering(false)}
+      />
+    );
+  }
+
   return (
-    <AuthLayout title={title} sub={sub} above={creating ? <StepProgress current={createStep} /> : undefined}>
+    <AuthLayout
+      title={title}
+      sub={sub}
+      above={
+        creating ? <StepProgress steps={CREATE_STEPS} current={createStep} label="Account setup" /> : undefined
+      }
+    >
       {!(creating && createStep === "kit") && (
         <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
           <button
@@ -546,12 +543,12 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
               placeholder="Enter master password"
               autoFocus
               large
-              labelAction={<RecoveryKeyLink />}
+              labelAction={<RecoveryKeyLink onClick={() => setRecovering(true)} />}
             />
 
             <div className="auth-links">
               <button type="button" className="btn-link" onClick={handleSendHint} disabled={busy !== null}>
-                Forgot master password? Send hint
+                Send my password hint
               </button>
               <button
                 type="button"
