@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import {
   api,
@@ -29,6 +28,7 @@ import { TerminalView } from "../terminal/TerminalView";
 import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
 import { Sidebar, type Filter } from "./Sidebar";
+import { PickerOption } from "./PickerOption";
 import { TopBar } from "./TopBar";
 import "./shell.css";
 
@@ -356,51 +356,36 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
               <p className="muted">Choose what you want to store encrypted in MyVault.</p>
             </div>
             <div className="picker-options">
-              <button
-                type="button"
-                className="picker-option is-login"
+              <PickerOption
+                tone="login"
+                icon="login"
+                label="Create a login"
                 onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "login" })}
-              >
-                <Icon name="login" size={20} />
-                <span className="picker-label">Create a login</span>
-                <Icon name="forward" />
-              </button>
-              <button
-                type="button"
-                className="picker-option is-card"
+              />
+              <PickerOption
+                tone="card"
+                icon="card"
+                label="Add a credit card"
                 onClick={() => setView({ mode: "card", id: null, item: null })}
-              >
-                <Icon name="card" size={20} />
-                <span className="picker-label">Add a credit card</span>
-                <Icon name="forward" />
-              </button>
-              <button
-                type="button"
-                className="picker-option is-key"
+              />
+              <PickerOption
+                tone="key"
+                icon="key"
+                label="Store an SSH key"
                 onClick={() => setView({ mode: "key", id: null, item: null })}
-              >
-                <Icon name="key" size={20} />
-                <span className="picker-label">Store an SSH key</span>
-                <Icon name="forward" />
-              </button>
-              <button
-                type="button"
-                className="picker-option is-host"
+              />
+              <PickerOption
+                tone="host"
+                icon="terminal"
+                label="Store an SSH host"
                 onClick={() => setView({ mode: "host", id: null, item: null })}
-              >
-                <Icon name="terminal" size={20} />
-                <span className="picker-label">Store an SSH host</span>
-                <Icon name="forward" />
-              </button>
-              <button
-                type="button"
-                className="picker-option is-note"
+              />
+              <PickerOption
+                tone="note"
+                icon="note"
+                label="Create a secure note"
                 onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "note" })}
-              >
-                <Icon name="note" size={20} />
-                <span className="picker-label">Create a secure note</span>
-                <Icon name="forward" />
-              </button>
+              />
             </div>
           </section>
         </div>
