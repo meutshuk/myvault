@@ -263,7 +263,7 @@ export class AutofillController {
   // --- filling --------------------------------------------------------------------
 
   private async fill(itemId: string, token: string, intent: MenuKind): Promise<void> {
-    const target = this.menu?.target ?? this.icon?.target;
+    const target = this.menu?.target ?? this.icon?.target ?? this.targetFor(intent);
     this.closeMenu();
     if (!target) return;
     const group = this.groupOf(target);
@@ -277,6 +277,24 @@ export class AutofillController {
     if (data.kind === "login") fillLogin(group, data);
     else if (data.kind === "otp") fillOtp(group, data.code);
     else fillCard(group.fields, data);
+  }
+
+  /**
+   * Where a fill goes when no menu or icon led to it: the popup's Autofill button, the shortcut
+   * and the right-click menu all arrive without anyone having clicked into a field. Only a form
+   * that fits what was picked counts (a sign-in form for a login, never a sign-up or search box),
+   * and one with a password wins over a first step with only a username.
+   */
+  private targetFor(intent: MenuKind): HTMLInputElement | null {
+    const { doc } = this.env;
+    const fits = (group: FormGroup) => (intent === "login" ? group.kind === "login" : intent === "otp" ? group.otp !== undefined : group.kind === "card");
+    const groups = detectForms(doc, { isVisible: this.env.isVisible ?? isVisible }).filter(fits);
+    const active = doc.activeElement;
+    const group = groups.find((candidate) => candidate.fields.some((field) => field.element === active)) ?? groups.find((candidate) => candidate.password) ?? groups[0];
+    if (!group) return null;
+    if (intent === "login") return group.password ?? group.username ?? null;
+    if (intent === "otp") return group.otp ?? null;
+    return group.fields.find((field) => field.kind === "cc_number")?.element ?? null;
   }
 
   /** Asks first on a page without HTTPS or in a frame of another site, where the person may not

@@ -134,6 +134,46 @@ describe("filling", () => {
     controller.stop();
   });
 
+  describe("when nothing was clicked (the popup button, the shortcut, the right-click menu)", () => {
+    const asked = (send: ReturnType<typeof vi.fn>) => send.mock.calls.filter(([m]) => (m as { type: string }).type === "fill_request");
+
+    it("fills the sign-in form even though no field has focus and no menu is open", async () => {
+      const send = vi.fn(async (message: unknown) => ((message as { type: string }).type === "fill_request" ? loginReply : { ok: true as const, data: null }));
+      const { controller } = setup(LOGIN, { send });
+      await controller.receive({ type: "fill", itemId: "i1", token: "tok", intent: "login" });
+      expect(send).toHaveBeenCalledWith({ type: "fill_request", itemId: "i1", token: "tok" });
+      expect(document.querySelector<HTMLInputElement>('input[name="email"]')!.value).toBe("alex");
+      expect(document.querySelector<HTMLInputElement>('input[name="pw"]')!.value).toBe("s3cret");
+      controller.stop();
+    });
+
+    it("prefers the form with a password over a search box and a sign-up form", async () => {
+      const send = vi.fn(async (message: unknown) => ((message as { type: string }).type === "fill_request" ? loginReply : { ok: true as const, data: null }));
+      const html = '<form><input name="q" type="search"></form><form><input name="new" autocomplete="new-password" type="password"></form>' + LOGIN;
+      const { controller } = setup(html, { send });
+      await controller.receive({ type: "fill", itemId: "i1", token: "tok", intent: "login" });
+      expect(document.querySelector<HTMLInputElement>('input[name="pw"]')!.value).toBe("s3cret");
+      expect(document.querySelector<HTMLInputElement>('input[name="new"]')!.value).toBe("");
+      controller.stop();
+    });
+
+    it("fills a one-time code box", async () => {
+      const send = vi.fn(async (message: unknown) => ((message as { type: string }).type === "fill_request" ? { ok: true as const, data: { kind: "otp", code: "123456" } } : { ok: true as const, data: null }));
+      const { controller } = setup('<form><input name="code" autocomplete="one-time-code"></form>', { send });
+      await controller.receive({ type: "fill", itemId: "i1", token: "t", intent: "otp" });
+      expect(document.querySelector<HTMLInputElement>('input[name="code"]')!.value).toBe("123456");
+      controller.stop();
+    });
+
+    it("asks for nothing when the page has no form that fits what was picked", async () => {
+      const send = vi.fn(async () => ({ ok: true as const, data: null }));
+      const { controller } = setup('<form><input name="q" type="search"></form>', { send });
+      await controller.receive({ type: "fill", itemId: "i1", token: "tok", intent: "login" });
+      expect(asked(send)).toHaveLength(0);
+      controller.stop();
+    });
+  });
+
   it("fills nothing if the background refuses the token", async () => {
     const send = vi.fn(async (message: unknown) => ((message as { type: string }).type === "fill_request" ? { ok: false as const, error: "forbidden" } : { ok: true as const, data: null }));
     const { controller } = setup(LOGIN, { send });
