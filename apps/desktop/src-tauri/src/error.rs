@@ -17,6 +17,14 @@ pub enum AppError {
     InvalidTotp,
     #[error("item not found")]
     ItemNotFound,
+    #[error("that file is over the 10 MiB limit")]
+    AttachmentTooLarge,
+    #[error("an item can hold up to 50 files")]
+    TooManyAttachments,
+    #[error("that file has not been downloaded to this device yet")]
+    AttachmentMissing,
+    #[error("could not read or write that file")]
+    File,
     #[error("decryption failed")]
     Decryption,
     #[error("cryptographic operation failed")]

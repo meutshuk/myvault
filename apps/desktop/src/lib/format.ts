@@ -59,3 +59,19 @@ export function formatElapsed(fromMs: number, nowMs: number = Date.now()): strin
   const rest = minutes % 60;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
+
+/** "850 B", "12 KB", "1.4 MB". Uses 1024, the same as the 10 MB per-file limit. */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  // One decimal for small numbers, none once the number is two digits wide.
+  const text = value < 10 ? value.toFixed(1).replace(/\.0$/, "") : String(Math.round(value));
+  return `${text} ${units[unit]}`;
+}

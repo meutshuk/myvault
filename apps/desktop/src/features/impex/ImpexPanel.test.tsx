@@ -88,6 +88,15 @@ describe("ImpexPanel", () => {
     expect(await screen.findByText(/2 folders created/i)).toBeInTheDocument();
   });
 
+  it("says attached files are not part of an export", () => {
+    render(<ImpexPanel onImported={onImported} />);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^export$/i }));
+
+    expect(screen.getByRole("note")).toHaveTextContent(/attached files aren’t part of a backup or a csv/i);
+  });
+
   it("switches to export tab and validates passphrase match", async () => {
     render(<ImpexPanel onImported={onImported} />);
 

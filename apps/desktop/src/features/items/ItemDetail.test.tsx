@@ -414,4 +414,20 @@ describe("ItemDetail", () => {
     fireEvent.click(await screen.findByRole("button", { name: /prod-web-01/i }));
     expect(onSelect).toHaveBeenCalledWith("h1");
   });
+
+  it("lets files be added to the item from its page", async () => {
+    const onChanged = vi.fn();
+    fakeApi.itemGet.mockResolvedValue(login);
+    fakeApi.attachmentList.mockResolvedValueOnce([]).mockResolvedValue([
+      { id: "a1", file_name: "backup-codes.txt", size: 512, mime: "text/plain", state: "synced" },
+    ]);
+    fakeApi.attachmentAdd.mockResolvedValue({ id: "a1", file_name: "backup-codes.txt", size: 512, mime: "text/plain" });
+    renderDetail({ onChanged });
+
+    fireEvent.click(await screen.findByRole("button", { name: /add file/i }));
+
+    expect(await screen.findByText("backup-codes.txt")).toBeInTheDocument();
+    expect(fakeApi.attachmentAdd).toHaveBeenCalledWith("1");
+    expect(onChanged).toHaveBeenCalled();
+  });
 });

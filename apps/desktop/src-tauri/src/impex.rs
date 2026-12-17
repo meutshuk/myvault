@@ -374,6 +374,7 @@ pub fn import_bitwarden_json(json_str: &str) -> Result<Vec<ImportEntry>> {
             favorite: item.favorite,
             // A folder the export does not list leaves the item without one.
             folder_id: item.folder_id.filter(|id| folder_ids.contains(id)),
+            ..ItemMeta::default()
         };
         let payload = match item.item_type {
             Some(1) => Some(login_from(item.login, name, notes, meta)),

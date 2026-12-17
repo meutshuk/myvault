@@ -60,8 +60,12 @@ function pendingLabel(count: number): string {
   return count === 1 ? "1 change waiting to sync" : `${count} changes waiting to sync`;
 }
 
+function blockedLabel(count: number): string {
+  return count === 1 ? "1 file couldn’t upload. Storage may be full." : `${count} files couldn’t upload. Storage may be full.`;
+}
+
 function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: number; onSettings: () => void }) {
-  const { status, error, syncing, lastSyncedAt } = sync;
+  const { status, error, syncing, lastSyncedAt, attachmentsBlocked } = sync;
   if (!status) return null;
 
   if (!status.configured) {
@@ -101,7 +105,7 @@ function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: numb
       ? `Synced ${formatRelative(lastSyncedAt, new Date(now))}`
       : "Sync is on";
   return (
-    <div className="sync-card" role="status">
+    <div className={`sync-card${attachmentsBlocked > 0 ? " is-warn" : ""}`} role="status">
       <span className="sync-title">
         <Icon name={syncing ? "sync" : "shieldCheck"} size={16} />
         {title}
@@ -109,6 +113,7 @@ function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: numb
       <span className="sync-sub mono">
         {status.pending_changes > 0 ? pendingLabel(status.pending_changes) : serverHost(status.server_url)}
       </span>
+      {attachmentsBlocked > 0 && <span className="sync-sub">{blockedLabel(attachmentsBlocked)}</span>}
     </div>
   );
 }

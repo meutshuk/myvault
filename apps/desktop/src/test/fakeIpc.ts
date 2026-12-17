@@ -16,6 +16,10 @@ export const fakeApi = {
   folderDelete: vi.fn(),
   itemCopyField: vi.fn(),
   itemTotp: vi.fn(),
+  attachmentList: vi.fn(),
+  attachmentAdd: vi.fn(),
+  attachmentSaveAs: vi.fn(),
+  attachmentRemove: vi.fn(),
   generatePassword: vi.fn(),
   sshKeyGenerate: vi.fn(),
   sshKeyImport: vi.fn(),
@@ -33,7 +37,7 @@ export const fakeApi = {
   accountVerifyOtp: vi.fn(),
   accountRequestHint: vi.fn(),
   accountLogout: vi.fn(),
-  syncNow: vi.fn().mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, tombstoned: 0 }),
+  syncNow: vi.fn().mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, attachments_blocked: 0, attachments_missing: 0 }),
   syncDevices: vi.fn(),
   syncRevokeDevice: vi.fn(),
   vaultExportEncrypted: vi.fn(),
@@ -47,15 +51,17 @@ export const unconfiguredSync = {
   email: null,
   device_id: null,
   pending_changes: 0,
+  pending_uploads: 0,
 };
 
 export function resetFakeApi() {
   for (const method of Object.values(fakeApi)) {
     method.mockReset();
   }
-  fakeApi.syncNow.mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, tombstoned: 0 });
+  fakeApi.syncNow.mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, attachments_blocked: 0, attachments_missing: 0 });
   fakeApi.syncStatus.mockResolvedValue(unconfiguredSync);
   fakeApi.syncDevices.mockResolvedValue([]);
   fakeApi.folderList.mockResolvedValue([]);
+  fakeApi.attachmentList.mockResolvedValue([]);
   fakeApi.settingsSet.mockResolvedValue(undefined);
 }

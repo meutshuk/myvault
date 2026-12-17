@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
 import { api, toMessage, type FolderEntry, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
-import { AttachmentsCard, EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
+import { AttachmentsCard } from "./AttachmentsCard";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
 import "./editor.css";
 
 type Props = {
@@ -343,7 +344,7 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
         </FieldCard>
       )}
 
-      <AttachmentsCard />
+      <AttachmentsCard itemId={id} mode="view" />
     </form>
   );
 }

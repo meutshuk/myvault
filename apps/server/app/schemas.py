@@ -4,6 +4,18 @@ from typing import Any
 from pydantic import BaseModel, EmailStr, Field
 
 
+class AttachmentOut(BaseModel):
+    id: str
+    size: int
+    created_at: datetime
+
+
+class AttachmentListResponse(BaseModel):
+    items: list[AttachmentOut]
+    used_bytes: int
+    quota_bytes: int
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
     auth_key: str = Field(min_length=16, max_length=512)

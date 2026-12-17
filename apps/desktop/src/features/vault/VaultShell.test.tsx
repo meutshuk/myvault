@@ -421,6 +421,7 @@ describe("VaultShell layout", () => {
       email: "user@example.com",
       device_id: "d1",
       pending_changes: 2,
+      pending_uploads: 0,
     });
     await renderShell();
     await vi.waitFor(() => expect(fakeApi.syncNow).toHaveBeenCalled());

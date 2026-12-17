@@ -10,9 +10,11 @@ use crate::state::{persist_settings, AppState, Settings};
 use crate::totp::TotpCode;
 use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 
+pub mod attachments;
 pub mod impex;
 pub mod ssh;
 pub mod sync;
+mod sync_attachments;
 
 #[tauri::command]
 pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {
@@ -74,7 +76,7 @@ pub fn item_save(
     state.touch();
     let conn = state.db();
     let session = state.vault();
-    vault::save_item(&conn, &session, id, &payload)
+    vault::save_edited_item(&conn, &session, id, &payload)
 }
 
 #[tauri::command]

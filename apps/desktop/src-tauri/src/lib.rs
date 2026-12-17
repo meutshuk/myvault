@@ -1,3 +1,4 @@
+mod attachments;
 mod card;
 mod clipboard;
 mod commands;
@@ -146,6 +147,10 @@ pub fn run() {
         commands::folder_delete,
         commands::item_copy_field,
         commands::item_totp,
+        commands::attachments::attachment_add,
+        commands::attachments::attachment_save_as,
+        commands::attachments::attachment_remove,
+        commands::attachments::attachment_list,
         commands::generator_generate,
         commands::settings_get,
         commands::settings_set,
@@ -172,6 +177,7 @@ pub fn run() {
     ];
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app
                 .path()

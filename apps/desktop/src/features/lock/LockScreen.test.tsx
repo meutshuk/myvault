@@ -60,6 +60,7 @@ describe("LockScreen", () => {
       email: "user@example.com",
       device_id: "d1",
       pending_changes: 0,
+      pending_uploads: 0,
     });
     render(<LockScreen onUnlocked={() => {}} />);
     expect(await screen.findByText("user@example.com on vault.example.com")).toBeInTheDocument();
@@ -108,6 +109,7 @@ describe("LockScreen", () => {
       email: "user@example.com",
       device_id: "d1",
       pending_changes: 3,
+      pending_uploads: 0,
     });
     fakeApi.accountLogout.mockResolvedValue(undefined);
     render(<LockScreen onUnlocked={() => {}} />);

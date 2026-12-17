@@ -3,10 +3,29 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type ItemType = "login" | "note" | "card" | "ssh_key" | "ssh_host";
 
-/** Organisation data every item carries. Missing means "not a favorite, no folder". */
+/** A file attached to an item. The bytes stay in Rust; this is only what is shown. */
+export type AttachmentRef = {
+  id: string;
+  file_name: string;
+  /** Bytes in the file itself. */
+  size: number;
+  mime: string;
+};
+
+/** Where a file stands: waiting to upload, on the server too, or not on this device yet. */
+export type AttachmentState = "pending_upload" | "synced" | "missing";
+
+export type AttachmentInfo = AttachmentRef & { state: AttachmentState };
+
+/**
+ * Data every item carries besides its own fields. Missing means "not a favorite, no
+ * folder, no files". Files change only through the attachment commands; whatever an
+ * editor sends back for `attachments` is ignored.
+ */
 export type ItemMeta = {
   favorite?: boolean;
   folder_id?: string | null;
+  attachments?: AttachmentRef[];
 };
 
 export type LoginItem = ItemMeta & {
@@ -152,6 +171,8 @@ export type SyncStatus = {
   device_id: string | null;
   /** Local changes not pushed yet. Signing out discards them. */
   pending_changes: number;
+  /** Files saved on this device that the server does not have yet. Signing out discards them. */
+  pending_uploads: number;
 };
 
 export type AccountConnectResult = {
@@ -168,6 +189,10 @@ export type SyncReport = {
   pushed: number;
   pulled: number;
   conflicts: number;
+  /** Files that could not be uploaded this time (too big, account full, offline). Retried next sync. */
+  attachments_blocked: number;
+  /** Files that items refer to but this device does not have yet. */
+  attachments_missing: number;
 };
 
 export type SyncDevice = {
@@ -217,6 +242,15 @@ export const api = {
   folderDelete: (id: string) => invoke<void>("folder_delete", { id }),
   /** The current one-time code of a login; fails when it has no secret. */
   itemTotp: (id: string) => invoke<TotpCode>("item_totp", { id }),
+  /** The item's files and whether each is on this device. */
+  attachmentList: (itemId: string) => invoke<AttachmentInfo[]>("attachment_list", { itemId }),
+  /** Opens a native file picker and attaches the choice; null if it was cancelled. */
+  attachmentAdd: (itemId: string) => invoke<AttachmentRef | null>("attachment_add", { itemId }),
+  /** Opens a native save dialog and writes the file there; false if it was cancelled. */
+  attachmentSaveAs: (itemId: string, attachmentId: string) =>
+    invoke<boolean>("attachment_save_as", { itemId, attachmentId }),
+  attachmentRemove: (itemId: string, attachmentId: string) =>
+    invoke<void>("attachment_remove", { itemId, attachmentId }),
   itemCopyField: (id: string, field: string) =>
     invoke<void>("item_copy_field", { id, field }),
 

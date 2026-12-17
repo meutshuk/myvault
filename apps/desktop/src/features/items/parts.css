@@ -238,3 +238,67 @@
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
+
+/* Attachments */
+
+.attachment-list {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+}
+
+.attachment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.attachment-row + .attachment-row {
+  border-top: 1px solid var(--outline-variant);
+}
+
+/* The buttons drop below the name when the pane is too narrow to fit both. */
+.attachment-main {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.attachment-name {
+  font-size: var(--text-base);
+  line-height: 20px;
+  color: var(--on-surface);
+  overflow-wrap: anywhere;
+}
+
+.attachment-size {
+  white-space: nowrap;
+}
+
+.attachment-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  color: var(--on-surface-variant);
+}
+
+.attachment-actions,
+.attachment-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}

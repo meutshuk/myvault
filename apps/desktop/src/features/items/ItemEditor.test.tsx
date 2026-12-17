@@ -8,6 +8,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
 });
 
 import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
+import type { LoginItem } from "../../lib/ipc";
 import { ItemEditor } from "./ItemEditor";
 
 beforeEach(() => resetFakeApi());
@@ -96,9 +97,24 @@ describe("ItemEditor", () => {
     expect(screen.queryByLabelText("Website 2")).not.toBeInTheDocument();
   });
 
-  it("shows attachments as coming soon", () => {
+  it("asks for a new item to be saved before files can be added", () => {
     render(<ItemEditor id={null} item={null} onSave={vi.fn()} onCancel={() => {}} />);
-    expect(screen.getByRole("region", { name: /attachments, coming soon/i })).toBeInTheDocument();
+    const card = screen.getByRole("region", { name: "Attachments" });
+    expect(card).toHaveTextContent("Save the item to add files.");
+    expect(screen.queryByRole("button", { name: /add file/i })).not.toBeInTheDocument();
+  });
+
+  it("lists an existing item's files without letting the editor change them", async () => {
+    fakeApi.attachmentList.mockResolvedValue([
+      { id: "a1", file_name: "recovery-codes.txt", size: 300, mime: "text/plain", state: "synced" },
+    ]);
+    const item: LoginItem = { type: "login", name: "GitHub", username: "", password: "", urls: [], notes: "" };
+    render(<ItemEditor id="item-1" item={item} onSave={vi.fn()} onCancel={() => {}} />);
+
+    expect(await screen.findByText("recovery-codes.txt")).toBeInTheDocument();
+    expect(fakeApi.attachmentList).toHaveBeenCalledWith("item-1");
+    expect(screen.queryByRole("button", { name: /add file/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remove recovery-codes/i })).not.toBeInTheDocument();
   });
 
   it("saves the 2FA secret that was pasted", async () => {
