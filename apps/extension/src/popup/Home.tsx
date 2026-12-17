@@ -5,6 +5,8 @@ import { useItems } from "./hooks";
 import { send, type Status } from "./ipc";
 import { activeTabUrl } from "./activeTab";
 import { Detail } from "./screens/Detail";
+import { Generator } from "./screens/Generator";
+import { Settings } from "./screens/Settings";
 import { Editor } from "./screens/Editor";
 import { NewItem, type Kind } from "./screens/NewItem";
 import { Vault, VaultActions } from "./screens/Vault";
@@ -13,10 +15,10 @@ type View =
   | { name: "list" }
   | { name: "detail"; id: string }
   | { name: "new" }
-  | { name: "edit"; id: string | null; kind: Kind; prefillUrl?: string };
+  | { name: "edit"; id: string | null; kind: Kind; prefillUrl?: string; prefillPassword?: string };
 
 /** The unlocked popup. Each screen is added with its design. */
-export function Home({ onChange }: { status: Status; onChange: () => void }) {
+export function Home({ status, onChange }: { status: Status; onChange: () => void }) {
   const [tab, setTab] = useState<NavTab>("vault");
   const [view, setView] = useState<View>({ name: "list" });
   const { items, reload } = useItems();
@@ -71,6 +73,7 @@ export function Home({ onChange }: { status: Status; onChange: () => void }) {
         kind={view.kind}
         folders={items.filter((candidate) => candidate.item_type === "folder")}
         prefillUrl={view.prefillUrl}
+        prefillPassword={view.prefillPassword}
         tabUrl={tabUrl}
         onBack={() => setView(view.id ? { name: "detail", id: view.id } : { name: "new" })}
         onSaved={(id) => {
@@ -87,6 +90,10 @@ export function Home({ onChange }: { status: Status; onChange: () => void }) {
       footer={<BottomNav active={tab} onSelect={setTab} />}
     >
       {tab === "vault" && items ? <Vault items={items} onOpen={(id) => setView({ name: "detail", id })} /> : null}
+      {tab === "generator" ? (
+        <Generator onSave={(password) => setView({ name: "edit", id: null, kind: "login", prefillPassword: password, prefillUrl: tabUrl ?? undefined })} />
+      ) : null}
+      {tab === "settings" ? <Settings status={status} onChange={onChange} /> : null}
     </PopupShell>
   );
 }

@@ -614,3 +614,52 @@ button:disabled {
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
 }
+
+/* Generator and settings */
+.mv-generated {
+  display: block;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-container-low);
+  font-size: 15px;
+  word-break: break-all;
+  user-select: all;
+}
+.mv-slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.mv-slider input {
+  width: 100%;
+  accent-color: var(--primary);
+}
+.mv-check,
+.mv-radio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+.mv-radio {
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+.mv-radio small {
+  display: block;
+  color: var(--on-surface-variant);
+  font-size: 11px;
+}
+.mv-check input,
+.mv-radio input {
+  accent-color: var(--primary);
+}
+.mv-syncline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--on-surface-variant);
+  font-size: var(--text-sm);
+}

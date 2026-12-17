@@ -13,6 +13,8 @@ type Props = {
   folders: IndexEntry[];
   /** The page address to start a new login with. */
   prefillUrl?: string;
+  /** A password to start a new login with, from the generator. */
+  prefillPassword?: string;
   /** The page the popup was opened on, offered as "From active tab". */
   tabUrl: string | null;
   onBack: () => void;
@@ -42,9 +44,10 @@ const EMPTY: Form = {
 const TITLES: Record<Kind, string> = { login: "Login", card: "Card", note: "Secure Note" };
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
-export function Editor({ id, kind, folders, prefillUrl, tabUrl, onBack, onSaved }: Props) {
+export function Editor({ id, kind, folders, prefillUrl, prefillPassword, tabUrl, onBack, onSaved }: Props) {
   const [form, setForm] = useState<Form>(() => ({
     ...EMPTY,
+    password: prefillPassword ?? "",
     url: prefillUrl ?? "",
     name: prefillUrl ? hostOf(prefillUrl).replace(/^www\./, "") : "",
   }));
