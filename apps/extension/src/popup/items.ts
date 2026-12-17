@@ -34,3 +34,18 @@ export function visibleItems(items: IndexEntry[], query: string, folderId: strin
     )
     .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
 }
+
+export function strengthLabel(bits: number): "Weak" | "Fair" | "Good" | "Strong" {
+  if (bits < 40) return "Weak";
+  if (bits < 60) return "Fair";
+  if (bits < 80) return "Good";
+  return "Strong";
+}
+
+/** "08 / 28", "0828" or "8/2028" become a month and a year for the core to normalize. */
+export function splitExpiry(input: string): { exp_month: string; exp_year: string } {
+  const parts = input.split(/[^0-9]+/).filter(Boolean);
+  if (parts.length >= 2) return { exp_month: parts[0]!, exp_year: parts[1]! };
+  const digits = input.replace(/\D/g, "");
+  return { exp_month: digits.slice(0, 2), exp_year: digits.slice(2) };
+}

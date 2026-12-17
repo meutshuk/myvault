@@ -34,6 +34,7 @@ vault.onSignOut(async () => {
 });
 
 export const router = new Router({
+  core: getCore,
   runtimeId: browser.runtime.id,
   extensionBase: browser.runtime.getURL("/"),
   session: vault,

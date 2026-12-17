@@ -50,6 +50,10 @@ export function describeError(code: string): string {
       return "The sync server had a problem. Try again in a moment.";
     case "revoked":
       return "You were signed out because the master password changed. Sign in again.";
+    case "invalid_item":
+      return "Some of those details aren't valid. Check the name, card number, expiry and one-time secret.";
+    case "invalid_totp":
+      return "That isn't a valid one-time secret. Paste the setup key or the otpauth:// link.";
     case "locked":
       return "The vault is locked.";
     case "unavailable":

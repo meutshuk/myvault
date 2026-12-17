@@ -1,6 +1,6 @@
 import { FILL_TOKEN_LIFETIME_MS, Router } from "../src/background/router";
 import { ACCOUNT, FIXTURE_ITEMS, FakeServer } from "./fakeServer";
-import { newStack, resetBrowser, type Stack } from "./helpers";
+import { loadTestCore, newStack, resetBrowser, type Stack } from "./helpers";
 
 const RUNTIME_ID = "myvault-test-id";
 const BASE = "chrome-extension://myvault-test-id/";
@@ -30,6 +30,7 @@ beforeEach(async () => {
   await stack.items.loadIndex();
   await stack.sync.syncNow();
   router = new Router({
+    core: loadTestCore,
     runtimeId: RUNTIME_ID,
     extensionBase: BASE,
     session: stack.session,
@@ -199,6 +200,37 @@ describe("filling", () => {
     const t = await token();
     await stack.session.lock();
     expect(await ask({ type: "fill_request", itemId: LOGIN.id, token: t }, page(loginUrl))).toMatchObject({ ok: false });
+  });
+});
+
+describe("tools for the editor", () => {
+  it("makes a password and says how strong the options are", async () => {
+    const options = { length: 20, uppercase: true, lowercase: true, digits: true, symbols: false };
+    const reply = (await ask({ type: "generate_password", options }, popup)) as { ok: true; data: { password: string; bits: number } };
+    expect(reply.data.password).toHaveLength(20);
+    expect(reply.data.bits).toBeGreaterThan(100);
+  });
+
+  it("rejects impossible options", async () => {
+    const none = { length: 20, uppercase: false, lowercase: false, digits: false, symbols: false };
+    expect(await ask({ type: "generate_password", options: none }, popup)).toMatchObject({ ok: false });
+  });
+
+  it("scores a typed password", async () => {
+    const weak = (await ask({ type: "password_strength", password: "abc" }, popup)) as { data: { bits: number } };
+    const strong = (await ask({ type: "password_strength", password: "k9#Lq2!vXz8@Rw4m" }, popup)) as { data: { bits: number } };
+    expect(strong.data.bits).toBeGreaterThan(weak.data.bits);
+  });
+
+  it("checks a one-time secret and returns its stored form", async () => {
+    expect(await ask({ type: "check_totp", secret: "jbsw y3dp ehpk 3pxp" }, popup)).toEqual({ ok: true, data: { secret: "JBSWY3DPEHPK3PXP" } });
+    expect(await ask({ type: "check_totp", secret: "not a secret!" }, popup)).toEqual({ ok: false, error: "invalid_totp" });
+  });
+
+  it("reports bad item details as one code, and a page cannot use any of it", async () => {
+    expect(await ask({ type: "create", fields: { type: "login", name: "" } }, popup)).toEqual({ ok: false, error: "invalid_item" });
+    expect(await ask({ type: "generate_password", options: {} }, page(loginUrl))).toEqual({ ok: false, error: "forbidden" });
+    expect(await ask({ type: "check_totp", secret: "x" }, page(loginUrl))).toEqual({ ok: false, error: "forbidden" });
   });
 });
 
