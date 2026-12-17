@@ -91,6 +91,7 @@ export function Vault({ items, onOpen }: Props) {
             <ListRow
               key={entry.id}
               icon={TYPE_ICON[entry.item_type] ?? "note"}
+              image={entry.icon}
               title={entry.name}
               subtitle={describeEntry(entry)}
               onClick={() => onOpen(entry.id)}
@@ -119,7 +120,7 @@ function MatchCard({ entry, onOpen }: { entry: IndexEntry; onOpen: (id: string) 
 
   return (
     <div className="mv-card mv-match">
-      <ListRow icon="login" title={entry.name} subtitle={entry.username ?? undefined} onClick={() => onOpen(entry.id)} />
+      <ListRow icon="login" image={entry.icon} title={entry.name} subtitle={entry.username ?? undefined} onClick={() => onOpen(entry.id)} />
       <Button icon="autofill" onClick={() => void autofill.run(entry.id)}>
         Autofill
       </Button>

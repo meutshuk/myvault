@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { browser } from "wxt/browser";
 
 import type { BarState, Reply } from "../background/messages";
-import { Button, Icon } from "../ui";
+import { Button, Glyph, Icon } from "../ui";
 
 async function ask<T>(message: unknown): Promise<T | null> {
   try {
@@ -56,14 +56,21 @@ export function SaveBar() {
           <Icon name="close" size={14} />
         </button>
       </div>
-      <p className="mv-bar-text">
-        <strong>{title}</strong>
-        <span>
-          {state.username ? `${state.username} · ` : ""}
-          {state.host}
-          {state.mode === "update" ? ` (${state.name})` : ""}
-        </span>
-      </p>
+      <div className="mv-bar-site">
+        {state.icon ? (
+          <span className="mv-bar-glyph">
+            <Glyph icon="login" image={state.icon} size={24} />
+          </span>
+        ) : null}
+        <p className="mv-bar-text">
+          <strong>{title}</strong>
+          <span>
+            {state.username ? `${state.username} · ` : ""}
+            {state.host}
+            {state.mode === "update" ? ` (${state.name})` : ""}
+          </span>
+        </p>
+      </div>
       <div className="mv-chips">
         {state.mode === "locked" ? (
           <Button compact icon="unlock" onClick={unlock}>

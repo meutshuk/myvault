@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { hostOf } from "../activeTab";
 import { AutofillNotice } from "../autofill";
-import { Button, FieldRow, Icon, PopupShell, ScreenHeader, TotpBadge } from "../../ui";
+import { Button, FieldRow, Glyph, PopupShell, ScreenHeader, TotpBadge } from "../../ui";
 import { copyText } from "../clipboard";
 import { useAutofill, useTotp } from "../hooks";
 import { send, type IndexEntry } from "../ipc";
@@ -84,7 +84,7 @@ export function Detail({ entry, folderName, tabUrl = null, onBack, onEdit, onDel
     >
       <div className="mv-itemhead">
         <span className="mv-row-glyph mv-row-glyph-lg">
-          <Icon name={TYPE_ICON[entry.item_type] ?? "note"} size={22} />
+          <Glyph icon={TYPE_ICON[entry.item_type] ?? "note"} image={entry.icon} size={32} />
         </span>
         <div>
           <h1 className="mv-title mv-title-sm">{entry.name}</h1>

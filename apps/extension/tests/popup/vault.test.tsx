@@ -74,6 +74,15 @@ describe("Vault screen", () => {
     expect(onOpen).toHaveBeenCalledWith("a");
   });
 
+  it("shows a login's own picture of its site in the list, and a type icon for the rest", () => {
+    const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const items = [entry({ id: "g", name: "GitHub", icon: image }), entry({ id: "n", name: "No picture" })];
+    const { container } = render(<Vault items={items} onOpen={() => {}} />);
+    const pictures = container.querySelectorAll("img.mv-glyph-img");
+    expect(pictures).toHaveLength(1);
+    expect(within(screen.getByRole("button", { name: /GitHub/ })).getByRole("presentation", { hidden: true })).toHaveAttribute("src", image);
+  });
+
   it("filters while typing and says when nothing matches", () => {
     render(<Vault items={ITEMS} onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Search the vault"), { target: { value: "visa" } });

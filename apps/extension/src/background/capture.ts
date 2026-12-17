@@ -14,7 +14,7 @@ import type { VaultSession } from "./session";
 import { getSettings, updateSettings } from "./settings";
 import { registrableDomain, siteNameFor } from "./siteName";
 
-export type Capture = { origin: string; username: string; password: string; changing: boolean; at: number; hints?: SiteHints };
+export type Capture = { origin: string; username: string; password: string; changing: boolean; at: number; hints?: SiteHints; icon?: string };
 
 const LIFETIME_MS = 2 * 60_000;
 const key = (tabId: number) => `capture:${tabId}`;
@@ -32,7 +32,7 @@ type Deps = {
   now?: () => number;
 };
 
-type Decision = { mode: "save" } | { mode: "update"; id: string; name: string } | { mode: "same" };
+type Decision = { mode: "save" } | { mode: "update"; id: string; name: string; hasIcon: boolean } | { mode: "same" };
 
 export class SavePrompts {
   constructor(private readonly deps: Deps) {}
@@ -41,7 +41,7 @@ export class SavePrompts {
     return (this.deps.now ?? Date.now)();
   }
 
-  async capture(tabId: number, origin: string, input: { username: string; password: string; changing: boolean; hints?: SiteHints }): Promise<boolean> {
+  async capture(tabId: number, origin: string, input: { username: string; password: string; changing: boolean; hints?: SiteHints; icon?: string }): Promise<boolean> {
     const settings = await getSettings();
     if (!settings.offerToSave || settings.neverSave.includes(siteOf(origin))) return false;
     if (!input.password) return false;
@@ -84,22 +84,23 @@ export class SavePrompts {
       if (item.password === capture.password) return { mode: "same" };
     }
     const first = candidates[0];
-    return first ? { mode: "update", id: first.id, name: first.name } : { mode: "save" };
+    return first ? { mode: "update", id: first.id, name: first.name, hasIcon: Boolean(first.icon) } : { mode: "save" };
   }
 
   async state(tabId: number): Promise<BarState | null> {
     const capture = await this.get(tabId);
     if (!capture) return null;
     const host = new URL(capture.origin).hostname;
-    if (this.deps.session.status().state !== "unlocked") return { mode: "locked", host, username: capture.username };
+    const icon = capture.icon;
+    if (this.deps.session.status().state !== "unlocked") return { mode: "locked", host, username: capture.username, icon };
     const decision = await this.decide(capture);
     if (decision.mode === "same") {
       await this.clear(tabId);
       return null;
     }
     return decision.mode === "update"
-      ? { mode: "update", host, username: capture.username, name: decision.name }
-      : { mode: "save", host, username: capture.username };
+      ? { mode: "update", host, username: capture.username, name: decision.name, icon }
+      : { mode: "save", host, username: capture.username, icon };
   }
 
   async save(tabId: number): Promise<boolean> {
@@ -107,7 +108,9 @@ export class SavePrompts {
     if (!capture) return false;
     const decision = await this.decide(capture);
     if (decision.mode === "update") {
-      await this.deps.items.update(decision.id, { password: capture.password });
+      // An older login gets the site's picture the first time its password is updated here;
+      // one that already has a picture keeps it.
+      await this.deps.items.update(decision.id, { password: capture.password, ...(capture.icon && !decision.hasIcon ? { icon: capture.icon } : {}) });
     } else if (decision.mode === "save") {
       await this.deps.items.create({
         type: "login",
@@ -118,6 +121,7 @@ export class SavePrompts {
         notes: "",
         totp: "",
         folder_id: null,
+        ...(capture.icon ? { icon: capture.icon } : {}),
       });
     }
     await this.clear(tabId);

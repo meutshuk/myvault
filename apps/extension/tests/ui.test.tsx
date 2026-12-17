@@ -4,6 +4,7 @@ import {
   BottomNav,
   Button,
   Chip,
+  Glyph,
   IconButton,
   ListRow,
   ScreenHeader,
@@ -101,6 +102,30 @@ describe("ListRow, Chip, navigation and headers", () => {
     fireEvent.click(screen.getByRole("button", { name: /Corporate Visa/ }));
     expect(screen.getByText("Alex Rivera • Exp 08/28")).toBeInTheDocument();
     expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("a row shows the site's picture in place of the type icon, and the icon when it will not load", () => {
+    const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const { container, rerender } = render(<ListRow icon="login" image={image} title="GitHub" onClick={() => {}} />);
+    const picture = container.querySelector("img.mv-glyph-img")!;
+    expect(picture).toHaveAttribute("src", image);
+    expect(picture).toHaveAttribute("alt", "");
+    expect(container.querySelector("svg")).toBe(container.querySelector(".mv-row-chevron"));
+
+    fireEvent.error(picture);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelectorAll("svg")).toHaveLength(2); // the type icon and the chevron
+
+    rerender(<ListRow icon="login" title="GitHub" onClick={() => {}} />);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("a picture that failed is tried again for a different one", () => {
+    const { container, rerender } = render(<Glyph icon="login" image="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" size={16} />);
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")).toBeNull();
+    rerender(<Glyph icon="login" image="data:image/png;base64,iVBORw0KGgoOTHER" size={16} />);
+    expect(container.querySelector("img")).not.toBeNull();
   });
 
   it("a chip can carry a longer accessible name", () => {

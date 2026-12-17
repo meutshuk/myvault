@@ -298,6 +298,13 @@ button:disabled {
   background: var(--surface-container-high);
   color: var(--on-surface-variant);
 }
+/* A site's own picture in place of the type icon: it is a favicon, so it keeps its colours and
+   * sits on a plain tile, never stretched. */
+.mv-glyph-img {
+  display: block;
+  object-fit: contain;
+  border-radius: 4px;
+}
 .mv-row-text {
   display: flex;
   flex-direction: column;
@@ -733,8 +740,23 @@ button:disabled {
   align-items: center;
   gap: var(--space-1);
 }
+.mv-bar-site {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mv-bar-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--surface-container-high);
+}
 .mv-bar-text {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   margin: 0;
   gap: 2px;

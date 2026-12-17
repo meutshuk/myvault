@@ -1,6 +1,6 @@
 import { ACCOUNT, expect, SITE, seedAccount, serverLogin, test, type Extension } from "./fixtures";
 
-type Entry = { id: string; name: string; username: string | null; item_type: string };
+type Entry = { id: string; name: string; username: string | null; item_type: string; icon?: string | null };
 
 test.beforeAll(async () => {
   await seedAccount();
@@ -82,6 +82,8 @@ test("offers to save a new login, and saves it", async ({ ext }) => {
   const saved = (await ext.call<Entry[]>({ type: "list" })).find((e) => e.username === "new@site.test")!;
   // Named after the site (what its page calls itself), not its address.
   expect(saved.name).toBe("Fixture Co");
+  // And with the site's own small icon, read from the page and kept in the item.
+  expect(saved.icon).toMatch(/^data:image\/png;base64,/);
   expect(await ext.call({ type: "view", id: saved.id })).toMatchObject({ password: "brand-new-pass" });
   await expect.poll(() => ext.frame(page, "save-bar")).toBeUndefined();
 });

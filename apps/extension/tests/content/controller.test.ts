@@ -256,6 +256,64 @@ describe("save prompt capture", () => {
     controller.stop();
   });
 
+  describe("the page's own icon", () => {
+    const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const submitForm = async () => {
+      typed();
+      document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await nextTick();
+    };
+
+    it("is read as soon as a page has a password box, and goes along with the submitted login", async () => {
+      const readIcon = vi.fn(async () => PNG);
+      const { controller, send } = setup(LOGIN, { readIcon });
+      await nextTick();
+      expect(readIcon).toHaveBeenCalledTimes(1);
+      await submitForm();
+      expect(captured(send)[0]).toMatchObject({ type: "capture_submit", icon: PNG });
+      controller.stop();
+    });
+
+    it("is not read on a page with nothing to sign in to", async () => {
+      const readIcon = vi.fn(async () => PNG);
+      const { controller } = setup('<form><input name="q" type="search"></form>', { readIcon });
+      focus('input[name="q"]');
+      await nextTick();
+      expect(readIcon).not.toHaveBeenCalled();
+      controller.stop();
+    });
+
+    it("is read when a password box appears later and is focused, and only once", async () => {
+      const readIcon = vi.fn(async () => PNG);
+      const { controller } = setup("<p>loading</p>", { readIcon });
+      document.body.insertAdjacentHTML("beforeend", LOGIN);
+      focus('input[name="pw"]');
+      focus('input[name="pw"]');
+      await nextTick();
+      expect(readIcon).toHaveBeenCalledTimes(1);
+      controller.stop();
+    });
+
+    it("is left out when it could not be read, and a failed read changes nothing", async () => {
+      for (const readIcon of [vi.fn(async () => null), vi.fn(async () => { throw new Error("blocked"); })]) {
+        const { controller, send } = setup(LOGIN, { readIcon });
+        await nextTick();
+        await submitForm();
+        expect(captured(send)[0]).not.toHaveProperty("icon");
+        controller.stop();
+      }
+    });
+
+    it("never holds up the submission: one that is not ready yet is just left out", async () => {
+      const readIcon = vi.fn(() => new Promise<string | null>(() => undefined));
+      const { controller, send } = setup(LOGIN, { readIcon });
+      await submitForm();
+      expect(captured(send)).toHaveLength(1);
+      expect(captured(send)[0]).not.toHaveProperty("icon");
+      controller.stop();
+    });
+  });
+
   it("also on Enter in a field and on a click of the submit button", async () => {
     const { controller, send } = setup(LOGIN.replace("</form>", '<button type="submit">Go</button></form>'));
     typed();

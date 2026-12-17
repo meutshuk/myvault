@@ -56,7 +56,7 @@ export type ContentMessage =
   | { type: "frame_context" }
   | { type: "open_menu"; kind: MenuKind; rect: { x: number; y: number; width: number; height: number } }
   | { type: "fill_request"; itemId: string; token: string }
-  | { type: "capture_submit"; username: string; password: string; changing: boolean; hints?: SiteHints }
+  | { type: "capture_submit"; username: string; password: string; changing: boolean; hints?: SiteHints; icon?: string }
   | { type: "open_bar" }
   | { type: "open_popup" };
 
@@ -71,9 +71,9 @@ export type PushedMessage =
   | { type: "fill"; itemId: string; token: string; intent: MenuKind };
 
 export type BarState =
-  | { mode: "save"; host: string; username: string }
-  | { mode: "update"; host: string; username: string; name: string }
-  | { mode: "locked"; host: string; username: string };
+  | { mode: "save"; host: string; username: string; icon?: string }
+  | { mode: "update"; host: string; username: string; name: string; icon?: string }
+  | { mode: "locked"; host: string; username: string; icon?: string };
 
 export type FillData =
   | { kind: "login"; username: string; password: string }

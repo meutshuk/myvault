@@ -5,7 +5,7 @@ import { browser } from "wxt/browser";
 
 import type { IndexEntry } from "../background/index";
 import type { MenuKind, Reply } from "../background/messages";
-import { Icon } from "../ui";
+import { Glyph, Icon } from "../ui";
 
 type MenuState = { state: "signed_out" | "locked" | "unlocked"; kind: MenuKind; host: string; items: IndexEntry[] };
 
@@ -86,7 +86,7 @@ export function InlineMenu() {
       ) : (
         menu.items.map((entry) => (
           <button key={entry.id} type="button" className="mv-menu-row" role="menuitem" onClick={() => pick(entry.id)}>
-            <Icon name={entry.item_type === "card" ? "card" : "login"} size={16} />
+            <Glyph icon={entry.item_type === "card" ? "card" : "login"} image={entry.icon} size={16} />
             <span className="mv-row-text">
               <span className="mv-row-title">{entry.name}</span>
               <span className="mv-row-sub">{entry.subtitle ?? entry.username ?? ""}</span>
