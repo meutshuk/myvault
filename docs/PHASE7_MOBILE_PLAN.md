@@ -4,8 +4,8 @@
 
 | Task | Branch | State |
 |------|--------|-------|
-| 7.0 docs and security gate | `docs/mobile-plan` | **waiting for owner approval** |
-| 7.1 Rust core runs on Android | `chore/android-build` | todo |
+| 7.0 docs and security gate | `docs/mobile-plan` | done, merged |
+| 7.1 Rust core runs on Android | `chore/android-build` | built and run on the emulator; awaiting review |
 | 7.2 mobile shell and navigation | `feature/mobile-shell` | todo |
 | 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | todo |
 | 7.4 vault list and item detail | `feature/mobile-vault-list` | todo |
@@ -97,13 +97,19 @@ One task, one commit, tests in the same commit. One branch per task, from `devel
 `ARCHITECTURE.md` roadmap, `AGENTS.md`. **Stop for the owner's approval.**
 
 **7.1 Rust core runs on Android.**
-- `cfg(desktop)` the native menu and `arboard`; on mobile, copy through
+- `cfg(desktop)` the native menu and `arboard`; on Android, copy through
   `tauri-plugin-clipboard-manager` from Rust (still `item_copy_field`, same
-  auto-clear, and mark the clip sensitive on Android 13+).
-- `reqwest` on `rustls` instead of `native-tls`.
-- Vault database in the app data dir; application id `com.myvault.app`; keep the
-  autofill service when regenerating `gen/android`.
-- SSH commands are not registered on mobile yet.
+  auto-clear). The plugin cannot mark a clip sensitive (Android 13+); that moves to
+  the Kotlin plugin in 7.7.
+- `reqwest` uses `rustls` (ring, bundled Mozilla roots) on Android only; the desktop
+  keeps `native-tls` and the system trust store.
+- Application id stays `com.myvault.desktop`. Renaming the Tauri identifier would
+  change the desktop's app data folder and hide existing vaults, and a separate
+  Android id means a package rename in `gen/android`; revisit before 7.10.
+- The SSH commands are still registered on Android. Nothing in the mobile UI calls
+  them; 7.2 stops the shell from reaching them and Phase 8 builds the tab.
+- `@tauri-apps/api` bumped to `^2.13.0` to match the `tauri` crate, which the Tauri
+  CLI requires for mobile builds.
 - Done when `pnpm tauri android dev` shows the current UI on an emulator, and tests
   and clippy pass for the host and `aarch64-linux-android`.
 

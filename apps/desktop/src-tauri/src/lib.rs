@@ -16,6 +16,7 @@ mod vault;
 use std::time::Duration;
 
 use serde::Serialize;
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Emitter, Manager};
 
@@ -35,6 +36,7 @@ fn app_info() -> AppInfo {
     }
 }
 
+#[cfg(desktop)]
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let app_menu = SubmenuBuilder::new(app, "MyVault")
         .item(&PredefinedMenuItem::about(app, None, None)?)
@@ -128,6 +130,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu])
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         app_info,
@@ -184,8 +187,11 @@ pub fn run() {
         commands::impex::vault_import
     ];
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_clipboard_manager::init());
+
+    builder
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -195,12 +201,15 @@ pub fn run() {
             let conn = storage::open(&data_dir.join("myvault.db"))?;
             app.manage(AppState::new(conn)?);
 
-            let menu = build_menu(app.handle())?;
-            app.set_menu(menu)?;
-            app.on_menu_event(|app, event| {
-                logging::event("menu");
-                let _ = app.emit("menu", event.id().as_ref().to_string());
-            });
+            #[cfg(desktop)]
+            {
+                let menu = build_menu(app.handle())?;
+                app.set_menu(menu)?;
+                app.on_menu_event(|app, event| {
+                    logging::event("menu");
+                    let _ = app.emit("menu", event.id().as_ref().to_string());
+                });
+            }
 
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {

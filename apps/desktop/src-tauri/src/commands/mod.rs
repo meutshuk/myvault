@@ -137,13 +137,18 @@ pub fn folder_delete(state: State<AppState>, id: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn item_copy_field(state: State<AppState>, id: String, field: String) -> Result<()> {
+pub fn item_copy_field(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    id: String,
+    field: String,
+) -> Result<()> {
     let clear_after = Duration::from_secs(state.settings().clipboard_clear_secs);
     let conn = state.db();
     let session = state.vault();
     let payload = vault::get_item(&conn, &session, &id)?;
     let value = Zeroizing::new(payload.copy_value(&field)?);
-    clipboard::copy_secret(&value, clear_after)?;
+    clipboard::copy_secret(&app, &value, clear_after)?;
     state.touch();
     Ok(())
 }
