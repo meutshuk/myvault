@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
 import { formatDuration } from "../../lib/format";
 import { api, toMessage, type SyncStatus } from "../../lib/ipc";
+import { RecoveryFlow } from "../recovery/RecoveryFlow";
 import { SignOutConfirm } from "../sync/SignOutConfirm";
 import { AuthLayout, RecoveryKeyLink, SoonButton } from "./AuthLayout";
 
@@ -30,6 +31,7 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
   const [account, setAccount] = useState<SyncStatus | null>(null);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   const canSubmit = password.length > 0 && !busy;
 
@@ -76,6 +78,17 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
 
   const configured = account?.configured ?? false;
 
+  if (recovering) {
+    return (
+      <RecoveryFlow
+        initialEmail={account?.email ?? undefined}
+        onUnlocked={onUnlocked}
+        onLocked={() => setRecovering(false)}
+        onCancel={() => setRecovering(false)}
+      />
+    );
+  }
+
   const sub =
     configured && account?.email
       ? `${account.email}${account.server_url ? ` on ${serverHost(account.server_url)}` : ""}`
@@ -113,7 +126,7 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
             placeholder="Enter master password"
             autoFocus
             large
-            labelAction={<RecoveryKeyLink />}
+            labelAction={<RecoveryKeyLink onClick={() => setRecovering(true)} />}
           />
           {error && (
             <p className="error-text" role="alert">

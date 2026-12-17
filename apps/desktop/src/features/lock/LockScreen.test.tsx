@@ -19,10 +19,70 @@ describe("LockScreen", () => {
     expect(screen.getByRole("button", { name: /^unlock$/i })).toBeInTheDocument();
   });
 
-  it("shows passkey and recovery key unlock as coming soon", () => {
+  it("shows passkey unlock as coming soon", () => {
     render(<LockScreen onUnlocked={() => {}} />);
     expect(screen.getByRole("button", { name: /unlock with passkey, coming soon/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /use recovery key/i })).toBeDisabled();
+  });
+
+  it("offers the last-resort reset as a quiet link, which opens the recovery flow", () => {
+    render(<LockScreen onUnlocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+
+    expect(screen.getByRole("heading", { name: /reset your master password/i })).toBeInTheDocument();
+    // The unlock form is out of the way while it runs.
+    expect(screen.queryByRole("button", { name: /^unlock$/i })).not.toBeInTheDocument();
+    expect(fakeApi.recoveryCheck).not.toHaveBeenCalled();
+  });
+
+  it("fills in the account's email and goes back to the unlock form when the reset is abandoned", async () => {
+    fakeApi.syncStatus.mockResolvedValue({
+      configured: true,
+      server_url: "https://vault.example.com",
+      email: "owner@example.com",
+      device_id: "d",
+      pending_changes: 0,
+      pending_uploads: 0,
+    });
+    fakeApi.recoveryCancel.mockResolvedValue(undefined);
+    render(<LockScreen onUnlocked={() => {}} />);
+    await screen.findByText(/owner@example.com on vault.example.com/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+    fireEvent.click(screen.getByRole("button", { name: /i have my recovery kit/i }));
+    expect(screen.getByLabelText(/account email/i)).toHaveValue("owner@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(await screen.findByRole("button", { name: /^unlock$/i })).toBeInTheDocument();
+  });
+
+  it("opens the vault when the reset finishes", async () => {
+    fakeApi.recoveryCheck.mockResolvedValue(undefined);
+    fakeApi.recoveryComplete.mockResolvedValue("MV1-ZZZZ-1111-2222-3333-4444-5555-6666-7777");
+    fakeApi.recoveryKitSave.mockResolvedValue(true);
+    fakeApi.recoveryKeyActivate.mockResolvedValue(undefined);
+    const onUnlocked = vi.fn();
+    render(<LockScreen onUnlocked={onUnlocked} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+    fireEvent.click(screen.getByRole("button", { name: /i have my recovery kit/i }));
+    fireEvent.change(screen.getByLabelText(/account email/i), { target: { value: "owner@example.com" } });
+    fireEvent.change(screen.getByLabelText(/^recovery key$/i), {
+      target: { value: "MV1-000G-40R4-0M30-E209-185G-R38E-1W81-24GK" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /check recovery key/i }));
+    await screen.findByRole("heading", { name: /choose a new master password/i });
+    fireEvent.change(screen.getByLabelText(/^new master password$/i), { target: { value: "Arctic!Slate#2026" } });
+    fireEvent.change(screen.getByLabelText(/^confirm new master password$/i), {
+      target: { value: "Arctic!Slate#2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /reset master password/i }));
+    await screen.findByRole("heading", { name: /save your new recovery kit/i });
+    fireEvent.click(screen.getByRole("button", { name: /download recovery kit/i }));
+    await screen.findByRole("status");
+    fireEvent.click(screen.getByRole("checkbox", { name: /saved my recovery kit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /open my vault/i }));
+
+    await vi.waitFor(() => expect(onUnlocked).toHaveBeenCalledTimes(1));
   });
 
   it("unlocks with the master password", async () => {

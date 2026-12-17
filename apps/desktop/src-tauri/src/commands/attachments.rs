@@ -22,11 +22,15 @@ async fn choose_file(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Asks where to save a file. `None` means they closed the dialog.
-async fn choose_save_path(app: &AppHandle, file_name: &str) -> Option<PathBuf> {
+pub(super) async fn choose_save_path(
+    app: &AppHandle,
+    title: &str,
+    file_name: &str,
+) -> Option<PathBuf> {
     let (sender, receiver) = oneshot::channel();
     app.dialog()
         .file()
-        .set_title("Save attachment")
+        .set_title(title)
         .set_file_name(file_name)
         .save_file(move |picked| {
             let _ = sender.send(picked);
@@ -82,7 +86,7 @@ pub async fn attachment_save_as(
         attachments::find_available(&conn, &session, &item_id, &attachment_id)?
     };
 
-    let Some(path) = choose_save_path(&app, &reference.file_name).await else {
+    let Some(path) = choose_save_path(&app, "Save attachment", &reference.file_name).await else {
         return Ok(false);
     };
 

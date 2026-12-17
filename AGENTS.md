@@ -91,6 +91,17 @@ place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
 way. SSH session state is routed through `src/features/terminal/useSessions.ts`;
 sync HTTP lives in `apps/desktop/src-tauri/src/sync/`.
 
+Phase 5 is built except Touch ID (5E), which is blocked on a signing spike that
+needs the owner's Apple Developer identity (see `docs/PHASE5_PLAN.md`):
+favorites, folders and credit cards (5A); one-time codes (5B); encrypted
+attachments that sync, 10 MiB a file and 100 MiB an account (5C); changing the
+master password, the recovery kit (a PDF made in Rust) and resetting a forgotten
+master password with it (5D). The recovery key is held only by the person: the
+server keeps a hash of one derived key and a Vault Key wrapped under another, and
+the Vault Key itself never changes. New payload fields are `#[serde(default)]`
+only, and `crypto::SCHEMA_VERSION` must not be bumped (it is bound into every
+item's AAD).
+
 Operating the backend: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
 The server stores ciphertext only; refresh tokens are wrapped under the vault key
 on the client.

@@ -16,6 +16,15 @@ export const fakeApi = {
   folderDelete: vi.fn(),
   itemCopyField: vi.fn(),
   itemTotp: vi.fn(),
+  accountChangePassword: vi.fn(),
+  recoveryStatus: vi.fn(),
+  recoveryKeyCreate: vi.fn(),
+  recoveryKitSave: vi.fn(),
+  recoveryKeyActivate: vi.fn(),
+  recoveryKeyDiscard: vi.fn(),
+  recoveryCheck: vi.fn(),
+  recoveryComplete: vi.fn(),
+  recoveryCancel: vi.fn(),
   attachmentList: vi.fn(),
   attachmentAdd: vi.fn(),
   attachmentSaveAs: vi.fn(),
@@ -62,6 +71,7 @@ export function resetFakeApi() {
   fakeApi.syncStatus.mockResolvedValue(unconfiguredSync);
   fakeApi.syncDevices.mockResolvedValue([]);
   fakeApi.folderList.mockResolvedValue([]);
+  fakeApi.recoveryStatus.mockResolvedValue({ configured: false, created_at: null });
   fakeApi.attachmentList.mockResolvedValue([]);
   fakeApi.settingsSet.mockResolvedValue(undefined);
 }

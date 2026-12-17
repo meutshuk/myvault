@@ -13,6 +13,8 @@ pub enum AppError {
     InvalidPassword,
     #[error("invalid input")]
     InvalidInput,
+    #[error("invalid recovery key")]
+    InvalidRecoveryKey,
     #[error("invalid 2FA secret")]
     InvalidTotp,
     #[error("item not found")]

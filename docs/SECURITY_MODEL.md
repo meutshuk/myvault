@@ -45,6 +45,14 @@ Vault Key (random 256-bit, per user)     [Rust memory only, zeroized on lock]
    | AES-256-GCM per item
    v
 Item ciphertext (local SQLite + server)
+
+Recovery Key R (160-bit random, shown once, held only by the user)
+   | HKDF-SHA256(info="myvault-recovery-wrap-v1")   | HKDF-SHA256(info="myvault-recovery-auth-v1")
+   v                                                v
+Recovery Wrap Key                                Recovery Auth Key --> over TLS --> server stores
+   | AES-256-GCM key wrap of the Vault Key                              an argon2id hash of it
+   v
+Recovery-wrapped Vault Key blob (server only)
 ```
 
 ### Parameters and policy
@@ -72,7 +80,8 @@ document. Encrypted payload formats are never changed casually.
 |---|---|
 | Auto-lock | On idle (5 min), on system sleep/lock. Lock zeroizes keys **and terminates all SSH sessions** (fail closed). |
 | Clipboard | Secrets copied in Rust, never through the webview; auto-clear after 45 s where the platform allows |
-| Account recovery | No server-side reset: the server cannot re-wrap the Vault Key without the master password. A forgotten master password means a new vault. An optional plaintext hint (opt-in) may be stored and emailed on request. |
+| Account recovery | The only recovery path is the user-held **recovery key** (below). The server cannot reset a master password on its own: it holds a copy of the Vault Key wrapped under a key derived from the recovery key, and cannot open it. Without the master password **and** without the recovery key, the vault is lost. An optional plaintext hint (opt-in) may be stored and emailed on request. |
+| Changing the master password | Needs the current password. Re-wraps the same Vault Key under the new password (items are not re-encrypted), signs out every other device, and clears the hint. |
 | Email verification | Optional (`REQUIRE_EMAIL_VERIFICATION`). The code is a 6-digit OTP, single-use, expiring (10 min), stored only as a SHA-256 hash, and invalidated after five wrong attempts. Verification happens on a static web page that never sees the master password. |
 | Auto-sync | Background push/pull every `auto_sync_secs` while the vault is unlocked. The refresh token is wrapped under the Vault Key, so sync cannot run while locked (fail closed). Offline failures are skipped and retried. |
 | Logging | Never log secrets, keys, decrypted payloads, terminal I/O, or SSH credentials. Errors surface codes, not secret-bearing messages. |
@@ -87,13 +96,15 @@ document. Encrypted payload formats are never changed casually.
 
 - Master password
 - Master Key or Vault Key
+- The recovery key, or the key it wraps the Vault Key under
 - Plaintext items or item metadata beyond ids/versions/timestamps
 - SSH private keys, passphrases, hostnames, usernames
 - Terminal session data of any kind
 
 Account email, KDF params, the wrapped Vault Key, an optional password hint, and
-item ciphertext are the permitted server-side data. Attachment blobs (below) are
-ciphertext too.
+item ciphertext are the permitted server-side data. So are the recovery key's
+argon2id hash, the Vault Key wrapped under the recovery key, and the date the
+recovery key was made. Attachment blobs (below) are ciphertext too.
 
 ### Attachments (Phase 5)
 
@@ -115,11 +126,96 @@ or a damaged one and have it stored as the real thing. A device never overwrites
 blob it already holds with a downloaded one. The server is told to delete a blob
 only when no live item on this device refers to it.
 
-## Account recovery, hints, and email verification
+## Recovery key and changing the master password (Phase 5)
 
-- There is **no password reset**: the server holds only the wrapped Vault Key and
-  cannot re-wrap it without the master password. A forgotten master password
-  means a new vault; the server cannot recover the account's ciphertext.
+A recovery key is the last resort for a forgotten master password. It works like
+an emergency kit: the app makes it, shows it once, and offers a PDF to print or
+store offline. The person keeps it; MyVault cannot show it again.
+
+**The key.** `R` is 20 random bytes (160 bits) from the OS CSPRNG, written as
+Crockford base32 in eight groups of four: `MV1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`.
+Reading it back ignores case, dashes and spaces, and treats `O` as `0` and `I`/`L`
+as `1`, so a printed key survives typing mistakes. Two keys come out of `R` by
+HKDF-SHA256 with different `info` strings, `myvault-recovery-wrap-v1` and
+`myvault-recovery-auth-v1`. No Argon2 is used here: `R` already has 160 bits of
+entropy, so stretching adds cost and no strength.
+
+**What is stored.** The Vault Key is wrapped with AES-256-GCM under the wrap key
+(random 12-byte nonce, AAD `myvault:recovery-wrap:v1`). The server stores that
+blob and its nonce, an argon2id hash of the auth key (the same hasher as
+`auth_hash`), and the creation date. It never receives `R` or the wrap key, and
+cannot unwrap the blob. Someone who copies the whole database would have to guess
+a 160-bit key to use it. One recovery key is active at a time.
+
+**Setting one up.** Every new account must save a kit before it can continue.
+Existing accounts get a warning in Settings until they make one
+(`GET /auth/recovery` says whether the account has a key and when it was made).
+Making or replacing a key needs the master password, checked by the server
+(`PUT /auth/recovery` takes the current auth key). The new key is generated in
+Rust and held there, not active, until the kit has been saved and the person
+confirms; only then is it sent to the server and the old one replaced.
+
+**Using it.** On the sign-in and lock screens, "Forgot master password?" asks for
+the account email and the key. `POST /auth/recover/start` returns the wrapped Vault
+Key only if the hash matches; the app unwraps it in Rust and asks for a new master
+password. `POST /auth/recover/complete` then replaces the master-password wrap, the
+KDF parameters and the auth hash, **replaces the recovery key with a new one**, signs
+out every device, clears the hint, and returns tokens for the device doing the
+recovery. The old key stops working, and the app makes the person save the new kit
+before it unlocks.
+
+**The Vault Key does not change.** Recovery and a password change both re-wrap the
+same Vault Key, so no item is re-encrypted and no data is lost. The consequence is
+a known limit: a person who already holds a copy of the old wrapped Vault Key and
+learns the old master password can still open the vault, and signing out a device
+does not take back a Vault Key that device already held. Changing the password
+protects against future use of the old password with the server's current copy; it
+is not a key rotation. A full re-key is a different feature.
+
+**Safeguards.**
+
+- All the new endpoints sit under `/auth/`, so they share the `auth` rate limit.
+- `recover/start` answers an unknown email, an account with no recovery key and a
+  wrong key with the same `401`, after the same hashing work, so it does not reveal
+  which accounts exist or have a key.
+- A password change or a recovery emails the account owner when mail is configured.
+  The change is not held back if mail is down.
+- Changing the password or recovering turns off Touch ID on the device that did it.
+  Other devices are signed out on the server, so they stop syncing, but a device is
+  a local copy: it keeps its vault, which still opens with the old master password
+  (and Touch ID, if it was on) until the person signs out there and signs in again
+  with the new password. The server cannot reach into a device to change that.
+- A pending recovery key lives in Rust memory as a `Zeroizing` value and is cleared
+  on lock, on sign-out, once activated and after 15 minutes. It is held with the
+  unlocked session itself, so every way of locking clears it. A recovery session
+  (after the key was accepted, before the new password is set) is also memory-only
+  and expires after 10 minutes.
+- Along with a pending key, Rust holds the auth key derived from the master password
+  when the key was made (never the password), so that activating it later needs no
+  second prompt. It is cleared with the key.
+- The kit file is created readable by its owner only (mode `0600` where the system
+  has file modes). A recovery key that was shown but never activated changes nothing
+  on the server: leaving halfway keeps the old key.
+- A reset runs with the vault locked, in two steps, and changes nothing until the
+  second. A device that holds a different vault than the account's is refused at the
+  first step (and checked again before the second), because the reset would strand its
+  items; whether it is the same vault is decided by the Vault Key opening a local item,
+  as for sign-in. The server swaps the password material, the recovery key and every
+  device's sign-in in one request, so a dropped connection leaves both sides as they
+  were and the checked key is still held for a retry. A refusal at that point means the
+  key was spent in between, and it is forgotten.
+- After a reset the new recovery key is held as a pending key marked as already on the
+  server, and the vault opens only once its kit has been saved. If the vault locks or
+  the 15 minutes pass first, that key is gone and the old one is already spent, so the
+  person unlocks with the new password and makes a new kit in Settings. The app says
+  so, and does not claim the old kit still works.
+- The key reaches the UI only to be shown to the person, in an unlocked session or
+  during setup. React must not store, log or keep it after the screen closes. The
+  PDF is made in Rust and written through a native save dialog called from Rust,
+  so the webview never builds or touches the file.
+
+## Account hints and email verification
+
 - An optional **master password hint** may be stored server-side in plaintext and
   emailed on request (`POST /auth/hint`). It is account metadata, never vault
   data, and a hint can reveal password patterns — so it is opt-in.

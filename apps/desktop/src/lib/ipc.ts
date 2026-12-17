@@ -164,6 +164,12 @@ export type SshClosedEvent = {
   reason: string;
 };
 
+/** Whether the account has a recovery key, and when it was made. Nothing secret. */
+export type RecoveryStatus = {
+  configured: boolean;
+  created_at: string | null;
+};
+
 export type SyncStatus = {
   configured: boolean;
   server_url: string | null;
@@ -296,6 +302,29 @@ export const api = {
     invoke<void>("account_verify_otp", { email, token }),
   accountRequestHint: (email: string) =>
     invoke<void>("account_request_hint", { email }),
+  accountChangePassword: (currentPassword: string, newPassword: string) =>
+    invoke<void>("account_change_password", { currentPassword, newPassword }),
+  recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),
+  /** Checks the master password and returns a new recovery key, to be shown once. */
+  recoveryKeyCreate: (currentPassword: string) =>
+    invoke<string>("recovery_key_create", { currentPassword }),
+  /** Opens a save dialog and writes the kit PDF from Rust. False if the dialog was closed. */
+  recoveryKitSave: () => invoke<boolean>("recovery_kit_save"),
+  /** Makes the key shown last the account's recovery key. */
+  recoveryKeyActivate: () => invoke<void>("recovery_key_activate"),
+  /** Forgets a key that was shown but not activated. */
+  recoveryKeyDiscard: () => invoke<void>("recovery_key_discard"),
+  /**
+   * Checks a recovery key with the server, signed out. The key is held in Rust, never here
+   * again: the next step only needs the new password.
+   */
+  recoveryCheck: (email: string, recoveryKey: string) =>
+    invoke<void>("recovery_check", { email, recoveryKey }),
+  /** Sets the new master password, opens the vault and returns the new recovery key. */
+  recoveryComplete: (newPassword: string) =>
+    invoke<string>("recovery_complete", { newPassword }),
+  /** Forgets a recovery key that was checked, for when the person backs out. */
+  recoveryCancel: () => invoke<void>("recovery_cancel"),
   accountLogout: () => invoke<void>("account_logout"),
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),

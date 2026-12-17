@@ -23,6 +23,10 @@ def test_bucket_mapping() -> None:
     assert bucket_for("/api/v1/auth/refresh") == "refresh"
     assert bucket_for("/api/v1/auth/login") == "auth"
     assert bucket_for("/api/v1/auth/prelogin") == "auth"
+    assert bucket_for("/api/v1/auth/password") == "auth"
+    assert bucket_for("/api/v1/auth/recovery") == "auth"
+    assert bucket_for("/api/v1/auth/recover/start") == "auth"
+    assert bucket_for("/api/v1/auth/recover/complete") == "auth"
     assert bucket_for("/api/v1/items/abc") == "default"
 
 

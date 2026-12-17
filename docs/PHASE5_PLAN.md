@@ -1,5 +1,29 @@
 # Phase 5: build the "Soon" features
 
+## Status
+
+| Sub-phase | Branch | State |
+|-----------|--------|-------|
+| 5A item organisation | `feature/item-organisation` | done |
+| 5B TOTP | `feature/totp` | done |
+| 5C attachments | `feature/attachments` | done |
+| 5D recovery kit | `feature/recovery-kit` | done (D0 to D5) |
+| 5E Touch ID | `feature/touch-id` | **blocked at E0** |
+
+The branches are stacked in that order on `feature/stitch-desktop-ui`, which is not yet
+in `develop`. Nothing is merged and there is no git remote.
+
+**E0 is blocked on the owner.** The machine this was built on has Touch ID hardware but no
+code-signing identity (`security find-identity -v -p codesigning` finds none), no
+provisioning profile, and no macOS entitlements in `tauri.conf.json`. A biometry-protected
+Keychain item needs an Apple Developer team ID, a signing certificate and a provisioning
+profile for the `keychain-access-groups` entitlement. As this plan says, nothing weaker is
+built in its place, and E1 and E2 wait for E0 to be shown to work with the owner's account.
+Until then the passkey button on the lock and sign-in screens stays a disabled "Soon"
+placeholder (`SoonButton` in `features/lock/AuthLayout.tsx`, with the `.soon` CSS in
+`styles/app.css` and `features/items/parts.css`), so the final cleanup that removes them
+belongs with E2.
+
 ## Context
 
 The new desktop UI (`feature/stitch-desktop-ui`) shows seven features as disabled "Soon"

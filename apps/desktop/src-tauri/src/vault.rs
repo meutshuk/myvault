@@ -8,12 +8,13 @@ use crate::attachments::{self, AttachmentRef};
 use crate::card;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
+use crate::recovery::PendingRecovery;
 use crate::storage::{self, ItemRecord};
 use crate::totp;
 
 pub const META_KDF_PARAMS: &str = "kdf_params";
 pub const META_WRAPPED_VAULT_KEY: &str = "wrapped_vault_key";
-const MIN_PASSWORD_LEN: usize = 8;
+pub(crate) const MIN_PASSWORD_LEN: usize = 8;
 
 pub const ITEM_TYPE_LOGIN: &str = "login";
 pub const ITEM_TYPE_NOTE: &str = "note";
@@ -364,12 +365,12 @@ impl ItemPayload {
                 pin,
                 ..
             } => {
-                if !card::valid_number(number)
-                    || !card::valid_month(exp_month)
-                    || !card::valid_year(exp_year)
-                    || !card::valid_code(code)
-                    || !card::valid_pin(pin)
-                {
+                let valid = card::valid_number(number)
+                    && card::valid_month(exp_month)
+                    && card::valid_year(exp_year)
+                    && card::valid_code(code)
+                    && card::valid_pin(pin);
+                if !valid {
                     return Err(AppError::InvalidInput);
                 }
             }
@@ -411,6 +412,9 @@ struct UnlockedVault {
 #[derive(Default)]
 pub struct VaultSession {
     unlocked: Option<UnlockedVault>,
+    /// A recovery key that has been shown and not yet activated. It is held here, not beside
+    /// the session, so that every way of locking clears it.
+    pending_recovery: Option<PendingRecovery>,
 }
 
 impl VaultSession {
@@ -420,6 +424,40 @@ impl VaultSession {
 
     pub fn lock(&mut self) {
         self.unlocked = None;
+        self.pending_recovery = None;
+    }
+
+    pub fn set_pending_recovery(&mut self, pending: PendingRecovery) {
+        self.pending_recovery = Some(pending);
+    }
+
+    /// The pending recovery key. One that has waited too long is dropped and counts as none.
+    pub fn pending_recovery(&mut self, now: std::time::Instant) -> Result<&PendingRecovery> {
+        if self
+            .pending_recovery
+            .as_ref()
+            .is_some_and(|p| p.is_expired(now))
+        {
+            self.pending_recovery = None;
+        }
+        self.pending_recovery.as_ref().ok_or(AppError::InvalidInput)
+    }
+
+    /// Drops the pending key, whichever it is.
+    pub fn discard_pending_recovery(&mut self) {
+        self.pending_recovery = None;
+    }
+
+    /// Drops the pending key, but only the one that started at `started`, so that finishing
+    /// one cannot discard a newer one made in the meantime.
+    pub fn clear_pending_recovery(&mut self, started: std::time::Instant) {
+        if self
+            .pending_recovery
+            .as_ref()
+            .is_some_and(|p| p.started == started)
+        {
+            self.pending_recovery = None;
+        }
     }
 
     fn key(&self) -> Result<&Key> {
@@ -500,6 +538,74 @@ pub fn unlock(conn: &Connection, session: &mut VaultSession, password: &[u8]) ->
         .map_err(|_| AppError::InvalidPassword)?;
     session.unlocked = Some(UnlockedVault { key: vault_key });
     Ok(())
+}
+
+/// A new master password, worked out but not yet written anywhere. Changing the password
+/// means asking the server first and only then writing this to the device, so that a
+/// refused or unreachable server leaves everything as it was.
+pub struct PasswordChange {
+    pub params: KdfParams,
+    pub wrapped: Envelope,
+    /// Proves to the server that the person knows the current password.
+    pub current_auth_key: crypto::AuthKey,
+    pub new_auth_key: crypto::AuthKey,
+}
+
+/// Checks `password` against the unlocked vault and returns the master key it makes.
+///
+/// The password has to open this vault, not just any wrap that happens to be stored.
+fn verify_password(conn: &Connection, session: &VaultSession, password: &[u8]) -> Result<Key> {
+    let vault_key = session.vault_key()?;
+    let params = read_kdf_params(conn)?;
+    let wrapped = read_wrapped_vault_key(conn)?;
+    let master = crypto::derive_master_key(password, &params)?;
+    let unwrapped = crypto::unwrap_vault_key(&master, &wrapped, params.version)
+        .map_err(|_| AppError::InvalidPassword)?;
+    if *unwrapped != **vault_key {
+        return Err(AppError::InvalidPassword);
+    }
+    Ok(master)
+}
+
+/// Checks the master password of the unlocked vault and returns the key that proves to the
+/// server that the person knows it.
+pub fn current_auth_key(
+    conn: &Connection,
+    session: &VaultSession,
+    password: &[u8],
+) -> Result<crypto::AuthKey> {
+    crypto::derive_auth_key(&*verify_password(conn, session, password)?)
+}
+
+/// Checks the current password and works out what changing to `new` would store.
+///
+/// The Vault Key stays the same: only the wrap around it changes, with fresh KDF parameters
+/// (so a fresh salt), so no item is re-encrypted.
+pub fn prepare_password_change(
+    conn: &Connection,
+    session: &VaultSession,
+    current: &[u8],
+    new: &[u8],
+) -> Result<PasswordChange> {
+    let vault_key = session.vault_key()?;
+    if new.len() < MIN_PASSWORD_LEN || new == current {
+        return Err(AppError::InvalidInput);
+    }
+    let current_master = verify_password(conn, session, current)?;
+
+    let new_params = KdfParams::recommended()?;
+    let new_master = crypto::derive_master_key(new, &new_params)?;
+    Ok(PasswordChange {
+        wrapped: crypto::wrap_vault_key(&new_master, vault_key, new_params.version)?,
+        current_auth_key: crypto::derive_auth_key(&current_master)?,
+        new_auth_key: crypto::derive_auth_key(&new_master)?,
+        params: new_params,
+    })
+}
+
+/// Stores a prepared change on this device.
+pub fn apply_password_change(conn: &Connection, change: &PasswordChange) -> Result<()> {
+    write_vault_material(conn, &change.params, &change.wrapped)
 }
 
 pub fn list_items(conn: &Connection, session: &VaultSession) -> Result<Vec<ItemIndexEntry>> {
@@ -1982,5 +2088,122 @@ mod tests {
         let record = storage::get_item(&conn, &id).unwrap().unwrap();
         let raw = String::from_utf8_lossy(&record.ciphertext).to_string();
         assert!(!raw.contains("JBSWY3DPEHPK3PXP"));
+    }
+
+    #[test]
+    fn a_changed_password_opens_the_same_vault_and_the_old_one_no_longer_does() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        let before = read_kdf_params(&conn).unwrap();
+        let key_before = **session.vault_key().unwrap();
+
+        let change = prepare_password_change(
+            &conn,
+            &session,
+            b"correct horse battery staple",
+            b"a brand new passphrase",
+        )
+        .unwrap();
+        apply_password_change(&conn, &change).unwrap();
+
+        let mut fresh = VaultSession::default();
+        assert!(matches!(
+            unlock(&conn, &mut fresh, b"correct horse battery staple"),
+            Err(AppError::InvalidPassword)
+        ));
+        unlock(&conn, &mut fresh, b"a brand new passphrase").unwrap();
+        // The Vault Key did not change, so every item still opens, unre-encrypted.
+        assert_eq!(**fresh.vault_key().unwrap(), key_before);
+        assert_eq!(get_item(&conn, &fresh, &id).unwrap().name(), "GitHub");
+        // A new salt, so the new wrap does not share a key with the old one.
+        assert_ne!(read_kdf_params(&conn).unwrap().salt, before.salt);
+    }
+
+    #[test]
+    fn nothing_is_written_until_the_change_is_applied() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let params = read_kdf_params(&conn).unwrap();
+        let wrapped = read_wrapped_vault_key(&conn).unwrap();
+
+        let _change = prepare_password_change(
+            &conn,
+            &session,
+            b"correct horse battery staple",
+            b"a brand new passphrase",
+        )
+        .unwrap();
+
+        assert_eq!(read_kdf_params(&conn).unwrap(), params);
+        assert_eq!(read_wrapped_vault_key(&conn).unwrap(), wrapped);
+        let mut fresh = VaultSession::default();
+        unlock(&conn, &mut fresh, b"correct horse battery staple").unwrap();
+    }
+
+    #[test]
+    fn the_wrong_current_password_is_refused() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let result = prepare_password_change(
+            &conn,
+            &session,
+            b"not the password",
+            b"a brand new passphrase",
+        );
+        assert!(matches!(result, Err(AppError::InvalidPassword)));
+    }
+
+    #[test]
+    fn a_locked_vault_cannot_change_its_password() {
+        let conn = storage::open_in_memory().unwrap();
+        create(&conn, b"correct horse battery staple").unwrap();
+        let locked = VaultSession::default();
+        let result = prepare_password_change(
+            &conn,
+            &locked,
+            b"correct horse battery staple",
+            b"a brand new passphrase",
+        );
+        assert!(matches!(result, Err(AppError::Locked)));
+    }
+
+    #[test]
+    fn a_new_password_that_is_too_short_or_unchanged_is_refused() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        for new in [&b"short"[..], b"", b"correct horse battery staple"] {
+            let result =
+                prepare_password_change(&conn, &session, b"correct horse battery staple", new);
+            assert!(matches!(result, Err(AppError::InvalidInput)), "{new:?}");
+        }
+    }
+
+    #[test]
+    fn the_auth_keys_match_what_the_server_will_be_asked_to_check() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let old_params = read_kdf_params(&conn).unwrap();
+        let change = prepare_password_change(
+            &conn,
+            &session,
+            b"correct horse battery staple",
+            b"a brand new passphrase",
+        )
+        .unwrap();
+
+        let old_master =
+            crypto::derive_master_key(b"correct horse battery staple", &old_params).unwrap();
+        let new_master =
+            crypto::derive_master_key(b"a brand new passphrase", &change.params).unwrap();
+        assert_eq!(
+            *change.current_auth_key,
+            *crypto::derive_auth_key(&old_master).unwrap()
+        );
+        assert_eq!(
+            *change.new_auth_key,
+            *crypto::derive_auth_key(&new_master).unwrap()
+        );
+        assert_ne!(*change.current_auth_key, *change.new_auth_key);
     }
 }

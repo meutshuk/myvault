@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
+use crate::recovery::RecoverySession;
 use crate::ssh::session::SshService;
 use crate::storage;
 use crate::vault::VaultSession;
@@ -81,6 +82,9 @@ pub struct AppState {
     activity: Mutex<Instant>,
     ssh: SshService,
     sync: Mutex<SyncState>,
+    /// A recovery key that has been checked, while the vault is still locked. Apart from the
+    /// vault session, which only exists once there is a vault key to hold.
+    recovery: Mutex<Option<RecoverySession>>,
 }
 
 impl AppState {
@@ -93,6 +97,7 @@ impl AppState {
             activity: Mutex::new(Instant::now()),
             ssh: SshService::default(),
             sync: Mutex::new(SyncState::default()),
+            recovery: Mutex::new(None),
         })
     }
 
@@ -102,6 +107,12 @@ impl AppState {
 
     pub fn sync(&self) -> MutexGuard<'_, SyncState> {
         self.sync
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn recovery_session(&self) -> MutexGuard<'_, Option<RecoverySession>> {
+        self.recovery
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }

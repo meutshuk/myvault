@@ -43,7 +43,7 @@ describe("WelcomeScreen", () => {
     fireEvent.click(create);
     expect(create).toHaveAttribute("aria-pressed", "true");
     const steps = screen.getByRole("list", { name: /account setup/i });
-    expect(steps).toHaveTextContent(/email.*code.*master password/i);
+    expect(steps).toHaveTextContent(/email.*code.*master password.*recovery kit/i);
     expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent(/^email$/i);
   });
 
@@ -108,7 +108,7 @@ describe("WelcomeScreen", () => {
 
     expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+    fireEvent.click(screen.getByRole("button", { name: /send my password hint/i }));
     await vi.waitFor(() =>
       expect(fakeApi.accountRequestHint).toHaveBeenCalledWith("hintuser@example.com"),
     );
@@ -172,7 +172,9 @@ describe("WelcomeScreen", () => {
         "my favourite pet",
       ),
     );
-    await vi.waitFor(() => expect(onUnlocked).toHaveBeenCalled());
+    // The vault does not open yet: the recovery kit comes first.
+    expect(await screen.findByRole("heading", { name: /save your recovery kit/i })).toBeInTheDocument();
+    expect(onUnlocked).not.toHaveBeenCalled();
   });
 
   it("sign-up stays on OTP screen and displays error when OTP is invalid", async () => {
@@ -287,6 +289,168 @@ describe("WelcomeScreen", () => {
 
     await screen.findByRole("heading", { name: /welcome back/i });
     expect(screen.getByRole("button", { name: /unlock with passkey, coming soon/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /use recovery key/i })).toBeDisabled();
+  });
+
+  it("offers the recovery flow from the password step, with the email carried over", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "user@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    await screen.findByRole("heading", { name: /welcome back/i });
+
+    // Two different ways out of a forgotten password: the hint, and the last resort.
+    expect(screen.getByRole("button", { name: /send my password hint/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+
+    expect(screen.getByRole("heading", { name: /reset your master password/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /i have my recovery kit/i }));
+    expect(screen.getByLabelText(/account email/i)).toHaveValue("user@example.com");
+  });
+
+  it("returns to the password step when the reset is abandoned", async () => {
+    fakeApi.accountPrelogin.mockResolvedValue({ exists: true });
+    fakeApi.recoveryCancel.mockResolvedValue(undefined);
+    render(<WelcomeScreen onUnlocked={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "user@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    await screen.findByRole("heading", { name: /welcome back/i });
+
+    fireEvent.click(screen.getByRole("button", { name: /forgot master password/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to sign in/i }));
+    expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
+  });
+});
+
+describe("WelcomeScreen recovery kit step", () => {
+  const KEY = "MV1-000G-40R4-0M30-E209-185G-R38E-1W81-24GK";
+  const PASSWORD = "correct horse battery staple";
+
+  /** Walks sign-up as far as the master password form, filled in and ready to submit. */
+  async function reachPasswordStep() {
+    fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+    fakeApi.accountVerifyOtp.mockResolvedValue(undefined);
+    fakeApi.accountConnect.mockResolvedValue(connected);
+    fakeApi.recoveryKeyCreate.mockResolvedValue(KEY);
+    const onUnlocked = vi.fn();
+    const onLocked = vi.fn();
+    render(<WelcomeScreen onUnlocked={onUnlocked} onLocked={onLocked} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "newuser@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: "849201" } });
+    await screen.findByRole("heading", { name: /set master password/i });
+    fireEvent.change(screen.getByLabelText(/^master password$/i), { target: { value: PASSWORD } });
+    fireEvent.change(screen.getByLabelText(/^confirm master password$/i), { target: { value: PASSWORD } });
+    return { onUnlocked, onLocked };
+  }
+
+  const createVault = () => fireEvent.click(screen.getByRole("button", { name: /create encrypted vault/i }));
+
+  async function reachKitStep() {
+    const handlers = await reachPasswordStep();
+    createVault();
+    await screen.findByRole("heading", { name: /save your recovery kit/i });
+    return handlers;
+  }
+
+  it("shows the new key after the account is made, with the password already forgotten", async () => {
+    const { onUnlocked } = await reachPasswordStep();
+    createVault();
+
+    expect(await screen.findByRole("heading", { name: /save your recovery kit/i })).toBeInTheDocument();
+    expect(screen.getByText(KEY)).toBeInTheDocument();
+    expect(fakeApi.recoveryKeyCreate).toHaveBeenCalledWith(PASSWORD);
+    expect(onUnlocked).not.toHaveBeenCalled();
+
+    // The master password is no longer held by the screen.
+    expect(screen.queryByLabelText(/master password/i)).not.toBeInTheDocument();
+    // Four steps, on the last one.
+    const steps = screen.getByRole("list", { name: /account setup/i });
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent(/recovery kit/i);
+    expect(screen.getByText(/step 4 of 4/i)).toBeInTheDocument();
+  });
+
+  it("cannot be switched away from, because the key would be lost", async () => {
+    await reachKitStep();
+    expect(screen.queryByRole("button", { name: /^sign in$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^create account$/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the vault only after the kit was saved, confirmed and activated", async () => {
+    fakeApi.recoveryKitSave.mockResolvedValue(true);
+    fakeApi.recoveryKeyActivate.mockResolvedValue(undefined);
+    const { onUnlocked } = await reachKitStep();
+
+    const open = screen.getByRole("button", { name: /open my vault/i });
+    expect(open).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /saved my recovery kit/i }));
+    expect(open).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /download recovery kit/i }));
+    await vi.waitFor(() => expect(open).toBeEnabled());
+    expect(fakeApi.recoveryKeyActivate).not.toHaveBeenCalled();
+    expect(onUnlocked).not.toHaveBeenCalled();
+
+    fireEvent.click(open);
+    await vi.waitFor(() => expect(onUnlocked).toHaveBeenCalledTimes(1));
+    expect(fakeApi.recoveryKeyActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries making the key without registering the account a second time", async () => {
+    const { onUnlocked } = await reachPasswordStep();
+    fakeApi.recoveryKeyCreate.mockRejectedValueOnce("internal error").mockResolvedValue(KEY);
+
+    createVault();
+    expect(await screen.findByRole("alert")).toHaveTextContent("internal error");
+    expect(fakeApi.accountConnect).toHaveBeenCalledTimes(1);
+
+    createVault();
+    expect(await screen.findByRole("heading", { name: /save your recovery kit/i })).toBeInTheDocument();
+    expect(fakeApi.accountConnect).toHaveBeenCalledTimes(1);
+    expect(fakeApi.recoveryKeyCreate).toHaveBeenCalledTimes(2);
+    expect(onUnlocked).not.toHaveBeenCalled();
+  });
+
+  it("sends the person to unlock when the vault locked before the key was activated", async () => {
+    fakeApi.recoveryKitSave.mockResolvedValue(true);
+    fakeApi.recoveryKeyActivate.mockRejectedValue("vault is locked");
+    const { onUnlocked, onLocked } = await reachKitStep();
+
+    fireEvent.click(screen.getByRole("button", { name: /download recovery kit/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /saved my recovery kit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /open my vault/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/locked while you were away/i);
+    // The discarded key is not left on screen.
+    expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /unlock vault/i }));
+    expect(onLocked).toHaveBeenCalledTimes(1);
+    expect(onUnlocked).not.toHaveBeenCalled();
+  });
+
+  it("goes on to the vault when the key expired, since Settings can make another", async () => {
+    fakeApi.recoveryKitSave.mockResolvedValue(true);
+    fakeApi.recoveryKeyActivate.mockRejectedValue("invalid input");
+    const { onUnlocked, onLocked } = await reachKitStep();
+
+    fireEvent.click(screen.getByRole("button", { name: /download recovery kit/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /saved my recovery kit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /open my vault/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/waited too long/i);
+    expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+    expect(onLocked).not.toHaveBeenCalled();
+  });
+
+  it("no longer says that nobody can recover the vault", async () => {
+    await reachPasswordStep();
+    expect(screen.queryByText(/nobody can recover your data/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/recovery kit: the only way back in/i)).toBeInTheDocument();
   });
 });

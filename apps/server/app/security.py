@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 
 import jwt
 from argon2 import PasswordHasher
@@ -18,6 +19,23 @@ def verify_auth_key(auth_hash: str, auth_key: str) -> bool:
         return _hasher.verify(auth_hash, auth_key)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
+
+
+@lru_cache
+def _decoy_hash() -> str:
+    return _hasher.hash(secrets.token_urlsafe(32))
+
+
+def verify_against(auth_hash: str | None, auth_key: str) -> bool:
+    """Checks a key against a stored hash, doing the same hashing work when there is none.
+
+    A missing hash (no such account, or no recovery key yet) is checked against a decoy, so
+    the answer takes about as long and nobody can tell the cases apart by timing.
+    """
+    if auth_hash is None:
+        verify_auth_key(_decoy_hash(), auth_key)
+        return False
+    return verify_auth_key(auth_hash, auth_key)
 
 
 def create_access_token(

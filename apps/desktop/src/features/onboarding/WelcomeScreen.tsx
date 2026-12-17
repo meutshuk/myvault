@@ -2,108 +2,32 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
+import { Complexity } from "../../components/PasswordComplexity";
+import { StepProgress } from "../../components/StepProgress";
 import { api, toMessage } from "../../lib/ipc";
 import { AuthLayout, RecoveryKeyLink, SoonButton } from "../lock/AuthLayout";
+import { explainCreate } from "../recovery/explain";
+import { RecoveryFlow } from "../recovery/RecoveryFlow";
+import { RecoveryKitStep } from "../recovery/RecoveryKitStep";
 
 type Props = {
   onUnlocked: () => void;
+  /** The vault locked before setup was finished; the person has to unlock it to go on. */
+  onLocked?: () => void;
 };
 
 type Mode = "signin" | "create";
-type CreateStep = "email" | "otp" | "password";
+type CreateStep = "email" | "otp" | "password" | "kit";
 type SigninStep = "email" | "password";
-
-type PasswordStrength = {
-  score: 0 | 1 | 2 | 3 | 4;
-  label: "Too short" | "Weak" | "Fair" | "Good" | "Strong";
-};
-
-function evaluatePasswordStrength(pwd: string): PasswordStrength {
-  if (pwd.length < 8) return { score: 0, label: "Too short" };
-  let score = 1;
-  const variety = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((pattern) => pattern.test(pwd)).length;
-  if (variety >= 2 && pwd.length >= 10) score++;
-  if (variety >= 3 && pwd.length >= 12) score++;
-  if (pwd.length >= 16 || (variety >= 3 && pwd.length >= 14)) score++;
-  const labels = ["Too short", "Weak", "Fair", "Good", "Strong"] as const;
-  return { score: score as PasswordStrength["score"], label: labels[score] };
-}
 
 const CREATE_STEPS: { key: CreateStep; label: string }[] = [
   { key: "email", label: "Email" },
   { key: "otp", label: "Code" },
   { key: "password", label: "Master password" },
+  { key: "kit", label: "Recovery kit" },
 ];
 
-function StepProgress({ current }: { current: CreateStep }) {
-  const index = CREATE_STEPS.findIndex((step) => step.key === current);
-  return (
-    <div className="steps">
-      <ol className="steps-bars" aria-label="Account setup">
-        {CREATE_STEPS.map((step, position) => (
-          <li
-            key={step.key}
-            className={position <= index ? "is-on" : undefined}
-            aria-current={position === index ? "step" : undefined}
-          >
-            <span className="visually-hidden">
-              {position < index ? `${step.label}, done` : step.label}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <span className="steps-label" aria-hidden="true">
-        Step {index + 1} of {CREATE_STEPS.length}
-      </span>
-    </div>
-  );
-}
-
-/** Rough entropy from length and the character sets used. */
-function estimateBits(pwd: string): number {
-  const pool =
-    (/[a-z]/.test(pwd) ? 26 : 0) +
-    (/[A-Z]/.test(pwd) ? 26 : 0) +
-    (/[0-9]/.test(pwd) ? 10 : 0) +
-    (/[^a-zA-Z0-9]/.test(pwd) ? 33 : 0);
-  return pool === 0 ? 0 : Math.round(pwd.length * Math.log2(pool));
-}
-
-function Complexity({ password, confirm }: { password: string; confirm: string }) {
-  const strength = evaluatePasswordStrength(password);
-  const checks = [
-    { label: "12+ characters", met: password.length >= 12 },
-    { label: "Upper & lowercase", met: /[a-z]/.test(password) && /[A-Z]/.test(password) },
-    { label: "Number & symbol", met: /[0-9]/.test(password) && /[^a-zA-Z0-9]/.test(password) },
-    { label: "Passwords match", met: password.length > 0 && password === confirm },
-  ];
-  return (
-    <div className={`complexity strength is-${strength.score}`}>
-      <div className="complexity-head">
-        <span className="complexity-title">Complexity</span>
-        <span className="complexity-score mono">
-          {password.length > 0 ? `${estimateBits(password)} bits • ${strength.label}` : "Not set"}
-        </span>
-      </div>
-      <span className="strength-segments" aria-hidden="true">
-        {[1, 2, 3, 4].map((segment) => (
-          <span key={segment} className={segment <= strength.score ? "is-on" : undefined} />
-        ))}
-      </span>
-      <ul className="complexity-checks">
-        {checks.map((check) => (
-          <li key={check.label} className={check.met ? "is-met" : undefined}>
-            <Icon name={check.met ? "checkCircle" : "circle"} size={16} />
-            {check.label}
-            <span className="visually-hidden">{check.met ? ", done" : ", not yet"}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export function WelcomeScreen({ onUnlocked }: Props) {
+export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
   const [mode, setMode] = useState<Mode>("signin");
   const [createStep, setCreateStep] = useState<CreateStep>("email");
   const [signinStep, setSigninStep] = useState<SigninStep>("email");
@@ -119,8 +43,13 @@ export function WelcomeScreen({ onUnlocked }: Props) {
   const [confirm, setConfirm] = useState("");
   const [hint, setHint] = useState("");
   const [code, setCode] = useState("");
+  // The account is made at the password step, so a retry there must not register it twice.
+  const [accountCreated, setAccountCreated] = useState(false);
+  // Shown once on the last step. Dropped as soon as that step is done with.
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
 
   const [unknownAccount, setUnknownAccount] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const [busy, setBusy] = useState<"code" | "verify" | "connect" | "hint" | "prelogin" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -216,25 +145,42 @@ export function WelcomeScreen({ onUnlocked }: Props) {
     setError(null);
     setMessage(null);
     try {
-      await api.accountConnect(
-        email.trim(),
-        password,
-        code.trim(),
-        hint.trim() || undefined,
-      );
-      try {
-        localStorage.setItem("myvault:last_email", email.trim());
-      } catch {
-        // ignore
+      if (!accountCreated) {
+        await api.accountConnect(
+          email.trim(),
+          password,
+          code.trim(),
+          hint.trim() || undefined,
+        );
+        setAccountCreated(true);
+        try {
+          localStorage.setItem("myvault:last_email", email.trim());
+        } catch {
+          // ignore
+        }
       }
+      // The account and vault exist now. Setup is not finished until the person has saved a
+      // recovery kit, so the vault does not open yet.
+      setRecoveryKey(await api.recoveryKeyCreate(password));
       setPassword("");
       setConfirm("");
-      onUnlocked();
+      setCreateStep("kit");
     } catch (err) {
-      setError(toMessage(err));
+      setError(accountCreated ? explainCreate(err) : toMessage(err));
     } finally {
       setBusy(null);
     }
+  }
+
+  function finishSetup() {
+    setRecoveryKey(null);
+    onUnlocked();
+  }
+
+  function abandonSetup(reason: "locked" | "expired") {
+    setRecoveryKey(null);
+    if (reason === "locked" && onLocked) onLocked();
+    else onUnlocked();
   }
 
   // --- Sign In Step 1: Prelogin Check ---
@@ -346,9 +292,12 @@ export function WelcomeScreen({ onUnlocked }: Props) {
           We sent a 6-digit code to <strong>{email.trim()}</strong>.
         </>
       );
-    } else {
+    } else if (createStep === "password") {
       title = "Set master password";
       sub = "It derives your encryption key on this device and never leaves it.";
+    } else {
+      title = "Save your recovery kit";
+      sub = "It’s the only way back in if you ever forget your master password.";
     }
   } else if (signinStep === "email") {
     title = "Sign in";
@@ -362,26 +311,46 @@ export function WelcomeScreen({ onUnlocked }: Props) {
     );
   }
 
+  if (recovering) {
+    return (
+      <RecoveryFlow
+        initialEmail={email.trim()}
+        onUnlocked={onUnlocked}
+        // The vault now exists here and opens with the new password.
+        onLocked={onLocked ?? (() => setRecovering(false))}
+        onCancel={() => setRecovering(false)}
+      />
+    );
+  }
+
   return (
-    <AuthLayout title={title} sub={sub} above={creating ? <StepProgress current={createStep} /> : undefined}>
-      <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
-        <button
-          type="button"
-          className="segmented-option"
-          aria-pressed={!creating}
-          onClick={() => switchMode("signin")}
-        >
-          Sign in
-        </button>
-        <button
-          type="button"
-          className="segmented-option"
-          aria-pressed={creating}
-          onClick={() => switchMode("create")}
-        >
-          Create account
-        </button>
-      </div>
+    <AuthLayout
+      title={title}
+      sub={sub}
+      above={
+        creating ? <StepProgress steps={CREATE_STEPS} current={createStep} label="Account setup" /> : undefined
+      }
+    >
+      {!(creating && createStep === "kit") && (
+        <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
+          <button
+            type="button"
+            className="segmented-option"
+            aria-pressed={!creating}
+            onClick={() => switchMode("signin")}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            className="segmented-option"
+            aria-pressed={creating}
+            onClick={() => switchMode("create")}
+          >
+            Create account
+          </button>
+        </div>
+      )}
 
       {creating && createStep === "email" && (
         <form className="auth-form" onSubmit={handleCreateEmailSubmit}>
@@ -503,8 +472,8 @@ export function WelcomeScreen({ onUnlocked }: Props) {
           <div className="notice">
             <Icon name="shieldCheck" />
             <p>
-              <strong>Zero-knowledge security.</strong> Your master password is never sent to the server, so if you
-              lose it, nobody can recover your data.
+              <strong>Zero-knowledge security.</strong> Your master password is never sent to the server, so
+              nobody can reset it for you. Next, you’ll save a recovery kit: the only way back in if you forget it.
             </p>
           </div>
 
@@ -521,6 +490,15 @@ export function WelcomeScreen({ onUnlocked }: Props) {
             {busy === "connect" ? "Creating vault…" : "Create encrypted vault"}
           </button>
         </form>
+      )}
+
+      {creating && createStep === "kit" && recoveryKey && (
+        <RecoveryKitStep
+          recoveryKey={recoveryKey}
+          continueLabel="Open my vault"
+          onDone={finishSetup}
+          onLost={abandonSetup}
+        />
       )}
 
       {!creating && signinStep === "email" && (
@@ -565,12 +543,12 @@ export function WelcomeScreen({ onUnlocked }: Props) {
               placeholder="Enter master password"
               autoFocus
               large
-              labelAction={<RecoveryKeyLink />}
+              labelAction={<RecoveryKeyLink onClick={() => setRecovering(true)} />}
             />
 
             <div className="auth-links">
               <button type="button" className="btn-link" onClick={handleSendHint} disabled={busy !== null}>
-                Forgot master password? Send hint
+                Send my password hint
               </button>
               <button
                 type="button"

@@ -216,3 +216,18 @@
   font-weight: 600;
 }
 
+.settings-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 520px;
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--outline-variant);
+}
+
+.settings-subsection-title {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
