@@ -25,8 +25,8 @@ itself, with the crypto in a **shared Rust crate compiled to WASM**. Rebuild
 `apps/extension` in place. Name it **MyVault**, using the Latchkey/Arctic Slate design
 for layout and colours. Target **Chromium (Chrome, Brave, Edge) and Firefox** in v1.
 
-**Design source:** the Figma file was not readable when this was planned (the Figma
-connector was not authorized). The plan uses the Stitch exports in
+**Design source:** the Figma board (file `pA6Recc9yqmRLAJcicpUS7`, page 1) has the same 8
+screens as the Stitch exports in
 `~/Downloads/stitch_secure_vault_password_manager/extension_*` (8 screens: unlock, vault +
 autofill, item detail, add-item picker, new login, new card, new note, generator) and
 `latchkey_design_system.md`. **Not designed yet:** Settings, the in-page inline menu, the
@@ -131,7 +131,7 @@ extension-origin iframes injected into pages: inline menu, save/update bar
   desktop where it lines up with `apps/desktop/src/styles/tokens.css`. Components:
   `PopupShell` (top bar with lock icon + active-tab domain), `BottomNav`
   (Vault / Generator / Settings), `Button`, `TextField`, `SecretField`, `ListRow`,
-  `Chip`, `TotpBadge`. Popup is 380×600.
+  `Chip`, `TotpBadge`. Popup is 366 px wide, height follows the content (about 380–585 px in the Figma board).
 - **B3 `feat(extension): vault session`**: `background/session.ts` around WASM:
   sign-in, unlock (offline-capable), lock, auto-lock alarm (default 15 min to match the
   design; 1/5/15/60/browser-restart choices), lock on `idle` "locked", rebuild from
