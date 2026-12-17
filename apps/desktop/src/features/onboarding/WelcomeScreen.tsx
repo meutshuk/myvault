@@ -6,6 +6,7 @@ import { Complexity } from "../../components/PasswordComplexity";
 import { StepProgress } from "../../components/StepProgress";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
+import { Field, TextField } from "../../components/Field";
 import { api, toMessage } from "../../lib/ipc";
 import { AuthLayout, RecoveryKeyLink } from "../lock/AuthLayout";
 import { explainCreate } from "../recovery/explain";
@@ -263,8 +264,7 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
   );
 
   const emailField = (
-    <div className="field">
-      <label htmlFor="welcome-email">{creating ? "Work or personal email" : "Account email"}</label>
+    <Field label={creating ? "Work or personal email" : "Account email"} htmlFor="welcome-email">
       <div className="input-group">
         <Icon name="mail" />
         <input
@@ -278,7 +278,7 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
           onChange={(e) => setEmail(e.target.value)}
         />
       </div>
-    </div>
+    </Field>
   );
 
   let title: string;
@@ -379,8 +379,7 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
             void handleVerifyOtp(code);
           }}
         >
-          <div className="field">
-            <label htmlFor="welcome-code">Verification code</label>
+          <Field label="Verification code" htmlFor="welcome-code">
             <div className="otp">
               <input
                 id="welcome-code"
@@ -405,7 +404,7 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
                 ))}
               </span>
             </div>
-          </div>
+          </Field>
           <div className="auth-links">
             <Button
               variant="link"
@@ -463,16 +462,13 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
 
           <Complexity password={password} confirm={confirm} />
 
-          <div className="field">
-            <label htmlFor="welcome-hint">Password hint (optional)</label>
-            <input
-              id="welcome-hint"
-              className="input"
-              placeholder="A memory trigger, not your password"
-              value={hint}
-              onChange={(e) => setHint(e.target.value)}
-            />
-          </div>
+          <TextField
+            id="welcome-hint"
+            label="Password hint (optional)"
+            placeholder="A memory trigger, not your password"
+            value={hint}
+            onChange={(e) => setHint(e.target.value)}
+          />
 
           <div className="notice">
             <Icon name="shieldCheck" />

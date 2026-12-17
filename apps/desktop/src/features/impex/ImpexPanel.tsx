@@ -3,6 +3,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
+import { Field, TextField } from "../../components/Field";
 import { api, toMessage, type ImportSummary } from "../../lib/ipc";
 
 type Props = {
@@ -181,8 +182,7 @@ export function ImpexPanel({ onImported }: Props) {
 
       {activeTab === "import" && (
         <form className="form-stack" onSubmit={submitImport}>
-          <div className="field">
-            <label htmlFor="import-format">Source format</label>
+          <Field label="Source format" htmlFor="import-format">
             <select
               id="import-format"
               className="input"
@@ -197,11 +197,10 @@ export function ImpexPanel({ onImported }: Props) {
               <option value="bitwarden">Bitwarden (JSON)</option>
               <option value="1password">1Password (CSV)</option>
             </select>
-          </div>
+          </Field>
 
           {format === "myvault" && (
-            <div className="field">
-              <label htmlFor="import-passphrase">Backup passphrase</label>
+            <Field label="Backup passphrase" htmlFor="import-passphrase">
               <input
                 id="import-passphrase"
                 className="input"
@@ -210,11 +209,10 @@ export function ImpexPanel({ onImported }: Props) {
                 onChange={(e) => setPassphrase(e.target.value)}
               />
               <p className="hint">The passphrase you chose when you made the backup.</p>
-            </div>
+            </Field>
           )}
 
-          <div className="field">
-            <label htmlFor="import-file">File</label>
+          <Field label="File" htmlFor="import-file">
             <input
               id="import-file"
               className="input file-input"
@@ -223,10 +221,9 @@ export function ImpexPanel({ onImported }: Props) {
               onChange={handleFileChange}
             />
             {fileName && <p className="hint">Loaded {fileName}</p>}
-          </div>
+          </Field>
 
-          <div className="field">
-            <label htmlFor="import-paste">Or paste content</label>
+          <Field label="Or paste content" htmlFor="import-paste">
             <textarea
               id="import-paste"
               className="textarea"
@@ -235,7 +232,7 @@ export function ImpexPanel({ onImported }: Props) {
               onChange={(e) => setContent(e.target.value)}
               placeholder="Paste the JSON or CSV here"
             />
-          </div>
+          </Field>
 
           {importError && <ErrorText>{importError}</ErrorText>}
           {importResult && (
@@ -271,8 +268,7 @@ export function ImpexPanel({ onImported }: Props) {
               Every item, including SSH keys and servers, encrypted with a passphrase you choose. Use
               this for backups.
             </p>
-            <div className="field">
-              <label htmlFor="export-passphrase">Backup passphrase</label>
+            <Field label="Backup passphrase" htmlFor="export-passphrase">
               <input
                 id="export-passphrase"
                 className="input"
@@ -281,17 +277,14 @@ export function ImpexPanel({ onImported }: Props) {
                 onChange={(e) => setExportPassphrase(e.target.value)}
               />
               <p className="hint">At least 8 characters. You need it to restore the backup.</p>
-            </div>
-            <div className="field">
-              <label htmlFor="export-confirm">Confirm passphrase</label>
-              <input
-                id="export-confirm"
-                className="input"
-                type="password"
-                value={exportConfirm}
-                onChange={(e) => setExportConfirm(e.target.value)}
-              />
-            </div>
+            </Field>
+            <TextField
+              id="export-confirm"
+              label="Confirm passphrase"
+              type="password"
+              value={exportConfirm}
+              onChange={(e) => setExportConfirm(e.target.value)}
+            />
             {exportError && <ErrorText>{exportError}</ErrorText>}
             {exportSuccess && (
               <p className="success-text" role="status">

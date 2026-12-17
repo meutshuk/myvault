@@ -6,6 +6,7 @@ import { PasswordField } from "../../components/PasswordField";
 import { StepProgress, type Step } from "../../components/StepProgress";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
+import { Field, TextField } from "../../components/Field";
 import { api } from "../../lib/ipc";
 import { AuthLayout } from "../lock/AuthLayout";
 import { explainRecoveryCheck, explainRecoveryComplete } from "./explain";
@@ -182,21 +183,17 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
 
       {step === "key" && (
         <form className="auth-form" onSubmit={check}>
-          <div className="field">
-            <label htmlFor="recovery-email">Account email</label>
-            <input
-              id="recovery-email"
-              className="input"
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoFocus={!initialEmail}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="recovery-key">Recovery key</label>
+          <TextField
+            id="recovery-email"
+            label="Account email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            autoFocus={!initialEmail}
+          />
+          <Field label="Recovery key" htmlFor="recovery-key">
             {/* Two lines, so the whole key can be seen when it is pasted or typed. */}
             <textarea
               id="recovery-key"
@@ -218,7 +215,7 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
               }}
               autoFocus={Boolean(initialEmail)}
             />
-          </div>
+          </Field>
           {error && (
             <ErrorText>
               {error}

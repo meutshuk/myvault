@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Tag } from "../../components/Tag";
+import { TextField } from "../../components/Field";
 import { formatDate, formatRelative } from "../../lib/format";
 import { api, toMessage, type SyncDevice, type SyncStatus } from "../../lib/ipc";
 import { SignOutConfirm } from "./SignOutConfirm";
@@ -251,48 +252,36 @@ export function AccountPanel({ onChanged }: Props) {
           <p className="settings-help">
             Sign in to sync this vault. If there’s no account for this email yet, one is created.
           </p>
-          <div className="field">
-            <label htmlFor="sync-email">Email</label>
-            <input
-              id="sync-email"
-              className="input"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="sync-password">Master password</label>
-            <input
-              id="sync-password"
-              className="input"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </div>
+          <TextField
+            id="sync-email"
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <TextField
+            id="sync-password"
+            label="Master password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
           {needsVerification && (
             <>
-              <div className="field">
-                <label htmlFor="sync-code">Verification code</label>
-                <input
-                  id="sync-code"
-                  className="input"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  value={verificationToken}
-                  onChange={(event) => setVerificationToken(event.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="sync-hint">Password hint (optional)</label>
-                <input
-                  id="sync-hint"
-                  className="input"
-                  value={passwordHint}
-                  onChange={(event) => setPasswordHint(event.target.value)}
-                />
-              </div>
+              <TextField
+                id="sync-code"
+                label="Verification code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={verificationToken}
+                onChange={(event) => setVerificationToken(event.target.value)}
+              />
+              <TextField
+                id="sync-hint"
+                label="Password hint (optional)"
+                value={passwordHint}
+                onChange={(event) => setPasswordHint(event.target.value)}
+              />
             </>
           )}
           <div className="form-actions">
