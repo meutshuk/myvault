@@ -248,6 +248,37 @@ fn a_new_item_round_trips_and_keys_survive_a_worker_restart() {
 }
 
 #[wasm_bindgen_test]
+fn a_copy_opens_under_its_own_id_only() {
+    let fixture = fixture();
+    let session = open(&fixture);
+    let login = item(&fixture, "login");
+    let new_id = "66666666-6666-4666-8666-666666666666";
+    let sealed: Value = serde_json::from_str(&ok(session.encrypt_copy(
+        s(&login["id"]),
+        "login",
+        s(&login["ciphertext"]),
+        s(&login["nonce"]),
+        new_id,
+        " (conflict copy)",
+    )))
+    .unwrap();
+    let copy = json!({"id": new_id, "item_type": "login", "ciphertext": sealed["ciphertext"], "nonce": sealed["nonce"]});
+    let shown = view(&session, &copy);
+    assert_eq!(shown["name"], "AWS Root Console (conflict copy)");
+    assert_eq!(shown["password"], "hunter2-hunter2");
+    assert_eq!(shown["from_a_newer_app"], json!({"keep": true}));
+    // The copy is bound to the new id, not the old one.
+    assert!(session
+        .view(
+            s(&login["id"]),
+            "login",
+            s(&sealed["ciphertext"]),
+            s(&sealed["nonce"])
+        )
+        .is_err());
+}
+
+#[wasm_bindgen_test]
 fn refresh_tokens_wrap_under_the_vault_key() {
     let session = open(&fixture());
     let sealed: Value =

@@ -28,3 +28,9 @@ __pycache__/
 # wasm-pack output
 pkg/
 pkg-node/
+
+# Browser extension build output
+apps/extension/.output/
+apps/extension/.wxt/
+apps/extension/src/wasm/pkg/
+apps/extension/public/wasm/

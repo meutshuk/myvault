@@ -231,6 +231,25 @@ impl Session {
         sealed(envelope)
     }
 
+    /// A copy of an item under a new id, for a sync conflict: the same fields with
+    /// `name_suffix` added to the name. Returns `{ciphertext, nonce}`.
+    pub fn encrypt_copy(
+        &self,
+        id: &str,
+        item_type: &str,
+        ciphertext_b64: &str,
+        nonce_b64: &str,
+        new_id: &str,
+        name_suffix: &str,
+    ) -> Result<String, JsError> {
+        let current = self.decrypt(id, item_type, ciphertext_b64, nonce_b64)?;
+        let copy = item::copy_item_json(&current, name_suffix).map_err(|_| err("invalid item"))?;
+        let aad = crypto::item_aad(new_id, item_type, crypto::SCHEMA_VERSION);
+        let envelope =
+            crypto::encrypt(&self.vault_key, &copy, &aad).map_err(|_| err("could not encrypt"))?;
+        sealed(envelope)
+    }
+
     /// Wraps the sync refresh token under the Vault Key. Returns `{ciphertext, nonce}`.
     pub fn wrap_refresh_token(&self, token: &str) -> Result<String, JsError> {
         sealed(

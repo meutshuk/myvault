@@ -3,29 +3,49 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "description": "MyVault browser extension (Chrome, Brave, Edge, Firefox)",
   "scripts": {
-    "dev": "vite",
-    "dev:watch": "vite build --watch",
-    "build": "tsc && vite build && cp manifest.json dist/manifest.json && cp src/content/autofill.css dist/content.css && cp -r icons dist/icons",
+    "wasm": "wasm-pack build ../../crates/myvault-wasm --target web --release --out-dir ../../apps/extension/src/wasm/pkg --out-name myvault_wasm && node scripts/patch-wasm-glue.mjs && mkdir -p public/wasm && cp src/wasm/pkg/myvault_wasm_bg.wasm public/wasm/",
+    "dev": "pnpm wasm && wxt",
+    "dev:firefox": "pnpm wasm && wxt -b firefox --mv3",
+    "build": "pnpm wasm && wxt build",
+    "build:firefox": "pnpm wasm && wxt build -b firefox --mv3",
+    "zip": "pnpm wasm && wxt zip",
+    "zip:firefox": "pnpm wasm && wxt zip -b firefox --mv3",
+    "postinstall": "wxt prepare",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint .",
+    "typecheck": "pnpm wasm:ensure && wxt prepare && tsc --noEmit",
+    "wasm:ensure": "test -f src/wasm/pkg/myvault_wasm_bg.wasm || pnpm wasm",
+    "pretest": "pnpm wasm:ensure"
   },
   "dependencies": {
-    "hash-wasm": "^4.12.0",
+    "@fontsource/geist": "^5.3.1",
+    "@fontsource/geist-mono": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "idb": "^8.0.4",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "tldts": "^7.6.9"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
-    "@types/chrome": "^0.0.308",
+    "@types/node": "^22",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
-    "@vitejs/plugin-react": "^6.0.2",
+    "@wxt-dev/module-react": "^1.2.2",
+    "eslint": "^10.10.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
+    "fake-indexeddb": "^6.2.9",
+    "globals": "^17.12.0",
     "jsdom": "^30.0.1",
     "typescript": "~6.0.3",
-    "vite": "^8.0.16",
-    "vitest": "^5.0.1"
+    "typescript-eslint": "^8.70.0",
+    "vitest": "^5.0.1",
+    "wxt": "^0.21.5"
   }
 }
