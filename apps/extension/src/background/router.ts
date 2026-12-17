@@ -46,8 +46,10 @@ type Deps = {
   index: VaultIndex;
   sync: SyncEngine;
   openPopup?: () => Promise<void>;
-  /** Sends a message to one frame of a tab. */
-  deliver?: (tabId: number, frameId: number, message: PushedMessage) => Promise<void>;
+  /** Sends a message to one frame of a tab. False when nothing in the page is listening. */
+  deliver?: (tabId: number, frameId: number, message: PushedMessage) => Promise<boolean>;
+  /** Puts our content script into a tab's top frame. False if the browser refuses. */
+  inject?: (tabId: number) => Promise<boolean>;
   now?: () => number;
 };
 
@@ -343,25 +345,33 @@ export class Router {
     return done<FillData>({ kind: "login", username: text(item.username), password: text(item.password) });
   }
 
-  /** The popup's Autofill button: fill the open tab's top frame with this login. */
+  /**
+   * The popup's Autofill button: fill the open tab's top frame with this login.
+   *
+   * If nothing in the page is listening (the browser has not let our script run there yet), put
+   * the script in and try once more: the click that got us here is what lets the browser allow
+   * that. If it still cannot be reached, say so, so the person is told instead of left guessing.
+   */
   async autofillTab(tabId: number, itemId: string): Promise<Reply> {
     this.deps.session.unlocked();
     if (!this.deps.index.get(itemId) || !Number.isInteger(tabId) || tabId < 0) return fail("forbidden");
     const token = crypto.randomUUID();
     this.tokens.set(token, { itemId, tabId, frameId: 0, intent: "login", expires: this.now() + FILL_TOKEN_LIFETIME_MS });
-    await this.deps.deliver?.(tabId, 0, { type: "fill", itemId, token, intent: "login" });
-    return done(null);
+    const send = async () => ((await this.deps.deliver?.(tabId, 0, { type: "fill", itemId, token, intent: "login" })) ?? true);
+    if ((await send()) || ((await this.deps.inject?.(tabId)) && (await send()))) return done(null);
+    this.tokens.delete(token);
+    return fail("no_content_script");
   }
 
   /** The keyboard shortcut and the context menu: fill the login for the page if there is exactly one. */
-  async autofillBest(tabId: number, pageUrl: string): Promise<"filled" | "choose" | "none" | "locked"> {
+  async autofillBest(tabId: number, pageUrl: string): Promise<"filled" | "choose" | "none" | "locked" | "unreachable"> {
     if (this.deps.session.status().state !== "unlocked") return "locked";
     const mode = (await getSettings()).matchMode;
     const logins = this.deps.items.list().filter((entry) => entry.item_type === "login" && anyUrlMatches(entry.urls, pageUrl, mode));
     if (logins.length === 0) return "none";
     if (logins.length > 1) return "choose";
-    await this.autofillTab(tabId, logins[0]!.id);
-    return "filled";
+    const reply = await this.autofillTab(tabId, logins[0]!.id);
+    return reply.ok ? "filled" : "unreachable";
   }
 
   private now(): number {

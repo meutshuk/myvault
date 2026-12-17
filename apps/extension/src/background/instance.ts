@@ -3,6 +3,7 @@ import { browser } from "wxt/browser";
 import { createApi } from "./api";
 import { DEVICE_NAME, SYNC_URL } from "./config";
 import { getCore } from "./core";
+import { createDelivery } from "./delivery";
 import { VaultIndex } from "./index";
 import { ItemsService } from "./items";
 import { Router } from "./router";
@@ -33,6 +34,8 @@ vault.onSignOut(async () => {
   await store.clear();
 });
 
+const delivery = createDelivery();
+
 export const router = new Router({
   core: getCore,
   runtimeId: browser.runtime.id,
@@ -44,7 +47,6 @@ export const router = new Router({
   openPopup: async () => {
     await browser.action.openPopup?.();
   },
-  deliver: async (tabId, frameId, message) => {
-    await browser.tabs.sendMessage(tabId, message, { frameId }).catch(() => {});
-  },
+  deliver: delivery.deliver,
+  inject: delivery.inject,
 });

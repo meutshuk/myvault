@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { autofillActiveTab, type AutofillFailure } from "./activeTab";
 import { send, type IndexEntry } from "./ipc";
 
 type SyncTime = { lastSyncedAt: number | null } | null;
@@ -77,4 +78,15 @@ export function useTotp(id: string, enabled: boolean): Totp | null {
   }, [id, enabled]);
 
   return enabled ? totp : null;
+}
+
+/** The Autofill button: run it for one item, and keep why it failed so the screen can say so. */
+export function useAutofill(): { run: (itemId: string) => Promise<void>; failure: AutofillFailure | null } {
+  const [failure, setFailure] = useState<AutofillFailure | null>(null);
+  const run = useCallback(async (itemId: string) => {
+    setFailure(null);
+    const outcome = await autofillActiveTab(send, itemId);
+    if (!outcome.ok) setFailure(outcome.reason);
+  }, []);
+  return { run, failure };
 }

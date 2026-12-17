@@ -29,7 +29,7 @@ type Deps = {
   session: VaultSession;
   items: ItemsService;
   index: VaultIndex;
-  deliver?: (tabId: number, frameId: number, message: PushedMessage) => Promise<void>;
+  deliver?: (tabId: number, frameId: number, message: PushedMessage) => Promise<boolean>;
   now?: () => number;
 };
 
