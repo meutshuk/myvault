@@ -123,7 +123,7 @@ extension-origin iframes injected into pages: inline menu, save/update bar
   React 19, TS, Vitest, ESLint. The sync URL is set at build time
   (`WXT_MYVAULT_SYNC_URL`, default `http://127.0.0.1:8000`) and added to
   `host_permissions`. CSP `script-src 'self' 'wasm-unsafe-eval'`. Permissions: `storage`,
-  `alarms`, `idle`, `scripting`, `activeTab`, `contextMenus`, `offscreen` (Chrome only).
+  `alarms`, `idle`, `scripting`, `activeTab`, `contextMenus`.
   Add `packages/*` to `pnpm-workspace.yaml`. Update the root scripts
   (`extension:dev`, `extension:build`, `extension:build:firefox`, `extension:zip`).
 - **B2 `feat(extension): design tokens and base components`**: `packages/tokens`
@@ -161,8 +161,7 @@ extension-origin iframes injected into pages: inline menu, save/update bar
   icons (card shows •••• last4 + expiry); `+ New`; pop-out into its own window
   (`open_in_new`); lock button.
 - **C3 Item detail** (`extension_item_detail`): login / card / note / SSH (redacted).
-  Copy buttons; the clipboard is cleared after 45 s (Chrome via offscreen document,
-  Firefox via the background page) only if it still holds our value. Reveal toggle,
+  Copy buttons (no clipboard auto-clear in the extension, a documented limitation). Reveal toggle,
   TOTP countdown, "Autofill on <domain>", Edit.
 - **C4 Create and edit** (`extension_add_item_picker`, `extension_create_login`,
   `extension_create_credit_card`, `extension_create_secure_note`): folder picker from
@@ -205,7 +204,7 @@ extension-origin iframes injected into pages: inline menu, save/update bar
 
 ### 6E Firefox, end-to-end and release prep: `feature/extension-release`
 - **E1 `feat(extension): firefox support`**: WXT Firefox target (event page,
-  `browser_specific_settings.gecko.id`, no offscreen). Onboarding step to request host
+  `browser_specific_settings.gecko.id`). Onboarding step to request host
   permissions (optional by default in Firefox MV3). `web-ext lint` passes.
 - **E2 `test(extension): end-to-end tests`**: Playwright with Chromium loading the
   built extension against `docker compose up` + local fixture pages. Covers sign in,
@@ -225,7 +224,7 @@ version in `wxt.config.ts`/package.json follows the repo version.
 
 - New: `crates/myvault-core/`, `crates/myvault-wasm/`, `Cargo.toml` (workspace),
   `packages/tokens/`, `apps/extension/{wxt.config.ts, entrypoints/{background,popup,
-  content,inline-menu,save-bar,offscreen}/, src/{session,store,sync,router,detect,fill,
+  content,inline-menu,save-bar}/, src/{session,store,sync,router,detect,fill,
   match}/}`
 - Changed: `apps/desktop/src-tauri/{Cargo.toml, src/crypto.rs, src/vault.rs,
   src/totp.rs, src/generator.rs}` (become re-exports), `pnpm-workspace.yaml`,

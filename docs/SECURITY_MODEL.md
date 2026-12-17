@@ -291,7 +291,7 @@ background accepts only from the extension origin.
 | Policy | Default |
 |---|---|
 | Auto-lock | 15 min by default (1, 5, 15, 60 min, or when the browser exits). Also locks when the system locks or goes idle. Lock zeroizes WASM keys and clears `storage.session` |
-| Clipboard | Copied secrets are cleared after 45 s, only if the clipboard still holds the copied value. Note: the browser clipboard API is called from the extension context, not a page. This is weaker than the desktop's Rust clipboard and is documented as a limitation |
+| Clipboard | The extension does not clear the clipboard. A copied secret stays there until the user copies something else. This is weaker than the desktop's Rust clipboard (which clears after 45 s) and is a known limitation |
 | Revoked device | A password change on any device revokes the others. A 401 on refresh signs the extension out, wipes local data and asks for a full sign-in |
 | Logging | Never log secrets, keys, decrypted payloads or form values |
 | Telemetry | None |
