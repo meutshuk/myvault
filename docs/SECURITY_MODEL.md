@@ -180,11 +180,10 @@ is not a key rotation. A full re-key is a different feature.
   which accounts exist or have a key.
 - A password change or a recovery emails the account owner when mail is configured.
   The change is not held back if mail is down.
-- Changing the password or recovering turns off Touch ID on the device that did it.
-  Other devices are signed out on the server, so they stop syncing, but a device is
-  a local copy: it keeps its vault, which still opens with the old master password
-  (and Touch ID, if it was on) until the person signs out there and signs in again
-  with the new password. The server cannot reach into a device to change that.
+- Changing the password or recovering signs the other devices out on the server, so
+  they stop syncing, but a device is a local copy: it keeps its vault, which still
+  opens with the old master password until the person signs out there and signs in
+  again with the new password. The server cannot reach into a device to change that.
 - A pending recovery key lives in Rust memory as a `Zeroizing` value and is cleared
   on lock, on sign-out, once activated and after 15 minutes. It is held with the
   unlocked session itself, so every way of locking clears it. A recovery session

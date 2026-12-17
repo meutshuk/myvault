@@ -202,9 +202,9 @@ Set `MYVAULT_LOG=0` to silence it.
 | 5B    | One-time codes (TOTP)                    | done        |
 | 5C    | Encrypted attachments + sync             | done        |
 | 5D    | Change password, recovery kit, reset     | done        |
-| 5E    | Touch ID unlock                          | blocked     |
+| 5E    | Touch ID unlock                          | dropped     |
 
-5E is blocked on its first task, a signing spike: Touch ID-protected Keychain items
-need an app signed with an Apple Developer team ID and a `keychain-access-groups`
-entitlement, and nothing else is built until that is shown to work. See
+5E was dropped: Touch ID-protected Keychain items need an app signed with an Apple
+Developer team ID and a `keychain-access-groups` entitlement, and the owner chose not
+to take that on. The master password is the only way to unlock. See
 `docs/PHASE5_PLAN.md`.

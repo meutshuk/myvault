@@ -77,7 +77,6 @@ Details and task breakdown: `docs/PHASE5_PLAN.md`.
 - Change master password
 - Recovery kit: a random recovery key, downloadable as a PDF, as the last resort
   for a forgotten master password. It is the only recovery path
-- Touch ID unlock (macOS, opt-in per device)
 
 ### Platform
 
@@ -95,7 +94,8 @@ Details and task breakdown: `docs/PHASE5_PLAN.md`.
 - Server-side password reset (zero-knowledge: the server cannot reset a master
   password; recovery works only with the user-held recovery kit, and the encrypted
   export remains the backup)
-- WebAuthn passkeys as an unlock method (Touch ID covers device unlock)
+- Touch ID and WebAuthn passkeys as unlock methods (the master password is the
+  only way to unlock; Touch ID needs a code-signed app, and it was dropped)
 
 ## Success criteria (Definition of Done)
 
