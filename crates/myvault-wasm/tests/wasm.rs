@@ -248,6 +248,49 @@ fn a_new_item_round_trips_and_keys_survive_a_worker_restart() {
 }
 
 #[wasm_bindgen_test]
+fn a_site_icon_is_kept_listed_and_checked() {
+    const ICON: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    let fixture = fixture();
+    let session = open(&fixture);
+    let id = "55555555-5555-4555-8555-555555555555";
+    let fields = json!({
+        "type": "login", "name": "GitHub", "username": "alex", "password": "pw",
+        "urls": ["https://github.com"], "notes": "", "totp": "", "icon": ICON
+    });
+    let made: Value =
+        serde_json::from_str(&ok(session.encrypt_new(id, &fields.to_string()))).unwrap();
+    let list: Value = serde_json::from_str(&ok(session.list_entry(
+        id,
+        "login",
+        s(&made["ciphertext"]),
+        s(&made["nonce"]),
+    )))
+    .unwrap();
+    assert_eq!(list["icon"], ICON);
+
+    // An edit of something else keeps it; one that is not a small PNG is refused.
+    let patched: Value = serde_json::from_str(&ok(session.encrypt_patch(
+        id,
+        "login",
+        s(&made["ciphertext"]),
+        s(&made["nonce"]),
+        &json!({"password": "newer"}).to_string(),
+    )))
+    .unwrap();
+    let after = json!({"id": id, "item_type": "login", "ciphertext": patched["ciphertext"], "nonce": patched["nonce"]});
+    assert_eq!(view(&session, &after)["icon"], ICON);
+    assert!(session
+        .encrypt_patch(
+            id,
+            "login",
+            s(&made["ciphertext"]),
+            s(&made["nonce"]),
+            &json!({"icon": "https://github.com/favicon.ico"}).to_string()
+        )
+        .is_err());
+}
+
+#[wasm_bindgen_test]
 fn a_copy_opens_under_its_own_id_only() {
     let fixture = fixture();
     let session = open(&fixture);

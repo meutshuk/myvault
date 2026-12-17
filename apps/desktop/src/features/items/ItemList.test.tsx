@@ -52,6 +52,15 @@ describe("ItemList", () => {
     expect(screen.getAllByRole("img", { name: "Favorite" })).toHaveLength(1);
   });
 
+  it("shows a login's picture of its site in place of the type icon", () => {
+    const { container } = renderList({ items: [{ ...items[0]!, icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" }, items[1]!] });
+    const pictures = container.querySelectorAll(".row img");
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+    expect(screen.getByRole("button", { name: /GitHub/ }).querySelector("img")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Recovery codes/ }).querySelector("img")).toBeNull();
+  });
+
   it("renders item names and usernames", () => {
     renderList();
     expect(screen.getByText("GitHub")).toBeInTheDocument();

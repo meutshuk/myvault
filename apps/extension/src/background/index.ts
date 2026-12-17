@@ -15,6 +15,8 @@ export type ListEntry = {
   folder_id: string | null;
   has_totp: boolean;
   expiry: string | null;
+  /** A small picture of the site (a PNG data URL), when the login was saved with one. */
+  icon?: string | null;
 };
 
 export type IndexEntry = ListEntry & { id: string; updated_at: string };

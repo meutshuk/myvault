@@ -21,6 +21,18 @@
   border-radius: var(--radius-lg);
 }
 
+/* A site's own picture keeps its colours, on a plain tile rather than the type's colour. */
+.glyph-has-image {
+  background: var(--surface-variant);
+  color: inherit;
+}
+
+.glyph-has-image img {
+  display: block;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
 .glyph-ssh_key {
   background: var(--secondary-container);
   color: var(--on-secondary-container);

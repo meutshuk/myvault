@@ -12,6 +12,21 @@ function setup(props: Partial<Parameters<typeof DetailHeader>[0]> = {}) {
   return handlers;
 }
 
+describe("DetailHeader picture", () => {
+  it("shows the site's own picture next to the title when the login has one", () => {
+    const login: ItemPayload = { type: "login", name: "GitHub", username: "a", password: "b", urls: [], notes: "", icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" };
+    setup({ item: login, kind: "Login" });
+    const picture = document.querySelector(".detail-identity img")!;
+    expect(picture).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+  });
+
+  it("keeps the type icon for an item without one", () => {
+    setup();
+    expect(document.querySelector(".detail-identity img")).toBeNull();
+    expect(document.querySelector(".detail-identity svg")).not.toBeNull();
+  });
+});
+
 describe("DetailHeader", () => {
   it("shows the kind and the title", () => {
     setup();

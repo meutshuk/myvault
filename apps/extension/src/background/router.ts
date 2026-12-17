@@ -24,6 +24,8 @@ import {
   type Reply,
 } from "./messages";
 import { SessionError, type VaultSession } from "./session";
+import { cleanIcon } from "./siteIcon";
+import { cleanHints } from "./siteName";
 import { getSettings, updateSettings } from "./settings";
 import type { SyncEngine } from "./sync";
 
@@ -294,6 +296,8 @@ export class Router {
             username: message.username.slice(0, 512),
             password: message.password.slice(0, 1024),
             changing: message.changing === true,
+            hints: cleanHints(message.hints),
+            icon: cleanIcon(message.icon),
           });
           return done({ kept });
         }

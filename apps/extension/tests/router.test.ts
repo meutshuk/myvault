@@ -299,6 +299,86 @@ describe("save and update prompts", () => {
     expect(await ask({ type: "bar_save" }, bar())).toEqual({ ok: false, error: "forbidden" });
   });
 
+  describe("naming the saved login", () => {
+    const save = async (over: Record<string, unknown> = {}, url = shop) => {
+      await submit(over, page(url));
+      await ask({ type: "bar_save" }, bar());
+      return stack.items.list().find((entry) => entry.username === "bob@shop.test")!;
+    };
+
+    it("is the name the page gives itself", async () => {
+      const saved = await save({ hints: { site_name: "Shop", title: "Sign in to Shop" } });
+      expect(saved.name).toBe("Shop");
+    });
+
+    it("is the site's own name from the title when the page gives none", async () => {
+      const saved = await save({ hints: { title: "Log in - Example" } });
+      expect(saved.name).toBe("Example");
+    });
+
+    it("is the plain domain, never a subdomain or a URL, when the page says nothing", async () => {
+      expect((await save()).name).toBe("example.test");
+    });
+
+    it("does not trust what a page sends: wrong types and huge text fall back or are cut", async () => {
+      expect((await save({ hints: { site_name: 42, title: { x: 1 } } })).name).toBe("example.test");
+    });
+
+    it("keeps the page's name out of the update offer, which names the existing login", async () => {
+      const entry = stack.items.list().find((e) => e.id === LOGIN.id)!;
+      await ask({ type: "capture_submit", username: entry.username, password: "rotated-pass", changing: false, hints: { site_name: "Imposter" } }, page(loginUrl));
+      expect(await ask({ type: "bar_state" }, bar())).toMatchObject({ ok: true, data: { mode: "update", name: "AWS Root Console" } });
+      await ask({ type: "bar_save" }, bar());
+      expect((await stack.items.view(LOGIN.id)).name).toBe("AWS Root Console");
+    });
+  });
+
+  describe("the site's icon", () => {
+    const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const OTHER = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR42mNk+M/wn4EIwDiqEAAC9gH/Zp8aAAAAAElFTkSuQmCC";
+    const saved = () => stack.items.list().find((entry) => entry.username === "bob@shop.test")!;
+
+    it("is kept with a new login, and the bar can show it", async () => {
+      await submit({ icon: PNG });
+      expect(await ask({ type: "bar_state" }, bar())).toMatchObject({ ok: true, data: { mode: "save", icon: PNG } });
+      await ask({ type: "bar_save" }, bar());
+      expect(saved().icon).toBe(PNG);
+      expect((await stack.items.view(saved().id)).icon).toBe(PNG);
+    });
+
+    it("is simply absent when the page gave none", async () => {
+      await submit();
+      await ask({ type: "bar_save" }, bar());
+      expect(saved().icon ?? null).toBeNull();
+    });
+
+    it("is dropped when it is not a small PNG, and never stops the login from being saved", async () => {
+      for (const bad of ["https://shop.example.test/favicon.ico", "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=", `data:image/png;base64,iVBORw0KGgo${"A".repeat(20_000)}`, 7]) {
+        await submit({ icon: bad });
+        expect(await ask({ type: "bar_save" }, bar())).toEqual({ ok: true, data: null });
+        expect(saved().icon ?? null).toBeNull();
+        await stack.items.remove(saved().id);
+      }
+    });
+
+    it("is given to an older login without one when its password is updated, and nothing else about it changes", async () => {
+      const before = stack.items.list().find((e) => e.id === LOGIN.id)!;
+      expect(before.icon ?? null).toBeNull();
+      await ask({ type: "capture_submit", username: before.username, password: "rotated-pass", changing: false, icon: PNG }, page(loginUrl));
+      await ask({ type: "bar_save" }, bar());
+      const after = await stack.items.view(LOGIN.id);
+      expect(after).toMatchObject({ password: "rotated-pass", icon: PNG, name: before.name, username: before.username });
+    });
+
+    it("does not replace the picture a login already has", async () => {
+      await stack.items.update(LOGIN.id, { icon: PNG });
+      const entry = stack.items.list().find((e) => e.id === LOGIN.id)!;
+      await ask({ type: "capture_submit", username: entry.username, password: "rotated-pass", changing: false, icon: OTHER }, page(loginUrl));
+      await ask({ type: "bar_save" }, bar());
+      expect((await stack.items.view(LOGIN.id)).icon).toBe(PNG);
+    });
+  });
+
   it("the bar never receives the password", async () => {
     await submit();
     expect(JSON.stringify(await ask({ type: "bar_state" }, bar()))).not.toContain("bob-pass-1");

@@ -5,6 +5,8 @@
 import type { FillData, MenuKind, PushedMessage, Reply } from "../background/messages";
 import { detectForms, isVisible, type FieldKind, type FormGroup } from "./detect";
 import { fillCard, fillLogin, fillOtp } from "./fill";
+import { readSiteHints } from "./siteHints";
+import { readSiteIcon } from "./siteIcon";
 
 export type Env = {
   doc: Document;
@@ -14,6 +16,8 @@ export type Env = {
   barUrl: string;
   confirm: (text: string) => boolean;
   isVisible?: (element: HTMLElement) => boolean;
+  /** Reads the page's own small icon (a PNG data URL), or null. Defaults to reading the page. */
+  readIcon?: (doc: Document) => Promise<string | null>;
 };
 
 const KEY_PATH =
@@ -35,6 +39,9 @@ export class AutofillController {
   private menu: { host: HTMLElement; frame: HTMLIFrameElement; target: HTMLInputElement; kind: MenuKind } | null = null;
   private bar: HTMLElement | null = null;
   private lastCapture: { key: string; at: number } | null = null;
+  /** The page's own icon, once read. It is read ahead of a sign-in so it is ready at submit. */
+  private siteIcon: string | null = null;
+  private siteIconStarted = false;
   private readonly cleanups: (() => void)[] = [];
 
   constructor(private readonly env: Env) {}
@@ -45,7 +52,10 @@ export class AutofillController {
       doc.addEventListener(type, handler as EventListener, true);
       this.cleanups.push(() => doc.removeEventListener(type, handler as EventListener, true));
     };
-    on("focusin", (event) => this.onFocus(event));
+    on("focusin", (event) => {
+      if (event.target instanceof HTMLInputElement && event.target.type === "password") this.warmSiteIcon();
+      this.onFocus(event);
+    });
     on("keydown", (event) => {
       if (event.key === "Escape" && (this.menu || this.icon)) this.closeMenu();
       if (event.key === "ArrowDown" && this.icon && event.target === this.icon.target) void this.openMenu();
@@ -65,6 +75,9 @@ export class AutofillController {
     });
     // After a sign-in the next page loads fresh: show the bar there if something was captured.
     if (this.isTop()) void this.checkBar();
+    // A page with a password box may be signed in to: have its icon ready, since the page may be
+    // gone the moment the form is submitted.
+    if (doc.querySelector('input[type="password"]')) this.warmSiteIcon();
     const win = doc.defaultView;
     win?.addEventListener("resize", () => this.reposition());
     win?.addEventListener("scroll", () => this.reposition(), true);
@@ -93,6 +106,18 @@ export class AutofillController {
     return !win || win.top === win;
   }
 
+  /** Reads the page's icon once. It never delays or breaks anything: no icon is just no icon. */
+  private warmSiteIcon(): void {
+    if (this.siteIconStarted) return;
+    this.siteIconStarted = true;
+    const read = this.env.readIcon ?? readSiteIcon;
+    void read(this.env.doc)
+      .then((icon) => {
+        this.siteIcon = icon;
+      })
+      .catch(() => undefined);
+  }
+
   /** A form was submitted (button, Enter or submit event). Tell the background what was typed. */
   private onSubmit(origin: Element | null): void {
     if (!origin) return;
@@ -108,7 +133,7 @@ export class AutofillController {
     if (this.lastCapture && this.lastCapture.key === key && now - this.lastCapture.at < 1000) return;
     this.lastCapture = { key, at: now };
     void this.env
-      .send({ type: "capture_submit", username: group.username?.value ?? "", password, changing: group.kind === "change_password" })
+      .send({ type: "capture_submit", username: group.username?.value ?? "", password, changing: group.kind === "change_password", hints: readSiteHints(this.env.doc), ...(this.siteIcon ? { icon: this.siteIcon } : {}) })
       .then(() => {
         // A page that does not reload (a single-page app) is still here shortly after.
         const win = this.env.doc.defaultView;

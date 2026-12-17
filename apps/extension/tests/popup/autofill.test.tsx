@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Mock } from "vitest";
 import { browser } from "wxt/browser";
 
-import { autofillActiveTab, injectIntoActiveTab } from "../../src/popup/activeTab";
+import { autofillActiveTab, injectIntoActiveTab, suggestedSiteName } from "../../src/popup/activeTab";
 import { AutofillNotice } from "../../src/popup/autofill";
 import { IpcError } from "../../src/popup/ipc";
 
@@ -77,6 +77,31 @@ describe("injectIntoActiveTab", () => {
     openTabs([{ id: 5, url: "https://shop.example.test/" }]);
     inject.mockResolvedValue(false);
     expect(await injectIntoActiveTab()).toBe(false);
+  });
+});
+
+describe("suggestedSiteName", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const ask = (reply: unknown) => (vi.spyOn(browser.tabs, "sendMessage") as unknown as Mock).mockImplementation(async () => (reply instanceof Error ? Promise.reject(reply) : reply));
+
+  it("uses the site name the page's own script reports", async () => {
+    (vi.spyOn(browser.tabs, "query") as unknown as Mock).mockResolvedValue([{ id: 5, title: "Sign in" }]);
+    ask({ site_name: "GitHub" });
+    expect(await suggestedSiteName("https://github.com/login")).toBe("GitHub");
+  });
+
+  it("falls back to the tab's title, then the domain, when the page has no script to ask", async () => {
+    (vi.spyOn(browser.tabs, "query") as unknown as Mock).mockResolvedValue([{ id: 5, title: "Sign in to GitHub" }]);
+    ask(new Error("Could not establish connection. Receiving end does not exist."));
+    expect(await suggestedSiteName("https://github.com/login")).toBe("GitHub");
+
+    (vi.spyOn(browser.tabs, "query") as unknown as Mock).mockResolvedValue([{ id: 5, title: "Welcome" }]);
+    expect(await suggestedSiteName("https://github.com/login")).toBe("github.com");
+  });
+
+  it("is just the domain when there is no tab at all", async () => {
+    (vi.spyOn(browser.tabs, "query") as unknown as Mock).mockRejectedValue(new Error("no tabs"));
+    expect(await suggestedSiteName("https://www.amazon.com/ap/signin")).toBe("amazon.com");
   });
 });
 

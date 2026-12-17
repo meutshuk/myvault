@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 
+import { Glyph } from "./Glyph";
 import { Icon, type IconName } from "./Icon";
 
 type Props = {
   icon: IconName;
+  /** A small picture of the site, shown in place of the icon. */
+  image?: string | null;
   title: string;
   subtitle?: string;
   onClick: () => void;
@@ -12,11 +15,11 @@ type Props = {
 };
 
 /** An item in a list: type icon, name, one secondary line, chevron. */
-export function ListRow({ icon, title, subtitle, onClick, trailing }: Props) {
+export function ListRow({ icon, image, title, subtitle, onClick, trailing }: Props) {
   return (
     <button type="button" className="mv-row" onClick={onClick}>
       <span className="mv-row-glyph">
-        <Icon name={icon} size={18} />
+        <Glyph icon={icon} image={image} size={image ? 22 : 18} />
       </span>
       <span className="mv-row-text">
         <span className="mv-row-title">{title}</span>

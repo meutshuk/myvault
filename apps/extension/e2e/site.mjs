@@ -1,7 +1,9 @@
 // Plain pages for the tests to sign in on. Not the extension's concern: they are what a website is.
 import { createServer } from "node:http";
 
-const page = (body) => `<!doctype html><meta charset="utf-8"><title>Fixture</title>${body}`;
+// A small blue square: the site's own icon, served from its own origin as a real site would.
+const ICON = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGOQz3/9nxLMMGrAqAGjBgwXAwCBLngfwRd2zQAAAABJRU5ErkJggg==", "base64");
+const page = (body) => `<!doctype html><meta charset="utf-8"><title>Fixture</title><meta property="og:site_name" content="Fixture Co"><link rel="icon" type="image/png" sizes="16x16" href="/icon.png">${body}`;
 const LOGIN = page(`
   <h1>Sign in</h1>
   <form method="post" action="/done">
@@ -27,8 +29,12 @@ const HOSTILE = page(`
 
 export function startSite(port) {
   const server = createServer((request, response) => {
-    response.setHeader("content-type", "text/html; charset=utf-8");
     const path = request.url?.split("?")[0];
+    if (path === "/icon.png") {
+      response.setHeader("content-type", "image/png");
+      return void response.end(ICON);
+    }
+    response.setHeader("content-type", "text/html; charset=utf-8");
     if (path === "/login") return void response.end(LOGIN);
     if (path === "/card") return void response.end(CARD);
     if (path === "/hostile") return void response.end(HOSTILE);

@@ -40,6 +40,14 @@ beforeEach(() => {
   copyText.mockReset().mockResolvedValue(true);
 });
 
+describe("Detail header", () => {
+  it("shows the site's own picture next to the name, and the type icon without one", async () => {
+    setup({ icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" });
+    await screen.findByText("ops@acme.dev");
+    expect(document.querySelector(".mv-itemhead img.mv-glyph-img")).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+  });
+});
+
 describe("Detail", () => {
   it("shows a login with the password hidden until revealed", async () => {
     setup({});

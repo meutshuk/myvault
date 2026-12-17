@@ -4,6 +4,10 @@ import type { Settings } from "./settings";
 
 export type MenuKind = "login" | "otp" | "card";
 
+/** What a page says about itself, as short text. A page wrote it, so it is never trusted for
+ *  anything but picking a name to show. */
+export type SiteHints = { site_name?: string; title?: string };
+
 export type PasswordOptions = {
   length: number;
   uppercase: boolean;
@@ -52,9 +56,12 @@ export type ContentMessage =
   | { type: "frame_context" }
   | { type: "open_menu"; kind: MenuKind; rect: { x: number; y: number; width: number; height: number } }
   | { type: "fill_request"; itemId: string; token: string }
-  | { type: "capture_submit"; username: string; password: string; changing: boolean }
+  | { type: "capture_submit"; username: string; password: string; changing: boolean; hints?: SiteHints; icon?: string }
   | { type: "open_bar" }
   | { type: "open_popup" };
+
+/** Asked of a page's content script by one of our own pages (the popup), and answered with `SiteHints`. */
+export type SiteHintsRequest = { type: "site_hints" };
 
 /** What the background pushes into a page frame. Only that frame's content script reads it. */
 export type PushedMessage =
@@ -64,9 +71,9 @@ export type PushedMessage =
   | { type: "fill"; itemId: string; token: string; intent: MenuKind };
 
 export type BarState =
-  | { mode: "save"; host: string; username: string }
-  | { mode: "update"; host: string; username: string; name: string }
-  | { mode: "locked"; host: string; username: string };
+  | { mode: "save"; host: string; username: string; icon?: string }
+  | { mode: "update"; host: string; username: string; name: string; icon?: string }
+  | { mode: "locked"; host: string; username: string; icon?: string };
 
 export type FillData =
   | { kind: "login"; username: string; password: string }
