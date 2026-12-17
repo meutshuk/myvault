@@ -45,6 +45,9 @@ without sudo; verified on this machine).
 
 - Master password, Master Key, Vault Key, plaintext items, and SSH private keys
   never reach React persistence, the server, logs, errors, or crash reports.
+- Browser extension (Phase 6): all decrypting and encrypting happens in the shared
+  Rust core compiled to WASM, in the background context only. Content scripts and
+  pages never get keys, item lists or SSH secrets. See `docs/SECURITY_MODEL.md`.
 - The server stores ciphertext + nonce + version only. It must never be able to
   decrypt anything.
 - SSH connections originate from the desktop to the target host; the backend
@@ -73,6 +76,13 @@ stop and flag it; do not silently change architecture.
 - Code and docs disagreeing: code wins for behavior, docs win for architecture
   and security invariants. Flag discrepancies instead of guessing.
 - Do not commit secrets or `.env` files; `.env.example` is the template.
+
+## Browser extension (planned)
+
+Phase 6 adds `apps/extension` (WXT, Chrome/Brave/Edge/Firefox) and shared crates in
+`crates/` (`myvault-core`, `myvault-wasm`). Plan of record:
+`docs/PHASE6_EXTENSION_PLAN.md`. Never bump `crypto::SCHEMA_VERSION`; extension edits
+patch the decrypted JSON so unknown fields survive.
 
 ## Current status
 
