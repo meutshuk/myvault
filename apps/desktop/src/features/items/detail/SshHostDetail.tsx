@@ -4,7 +4,7 @@ import { Icon } from "../../../components/Icon";
 import { Tag } from "../../../components/Tag";
 import { formatDate } from "../../../lib/format";
 import type { ItemIndexEntry, SshHostItem } from "../../../lib/ipc";
-import { FieldCard, ValueRow } from "../ItemParts";
+import { FieldCard, ValueRow } from "../../../components/ItemParts";
 import { LinkedItem, NoteBlock } from "./parts";
 
 function HostKeyCard({ host }: { host: SshHostItem }) {

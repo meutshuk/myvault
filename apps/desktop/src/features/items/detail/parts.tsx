@@ -1,6 +1,6 @@
 import { Icon } from "../../../components/Icon";
 import type { ItemIndexEntry } from "../../../lib/ipc";
-import { FieldCard, ValueRow } from "../ItemParts";
+import { FieldCard, ValueRow } from "../../../components/ItemParts";
 
 /** Shows digits and symbols in their own colours so similar characters are easy to tell apart. */
 export function ColouredSecret({ value }: { value: string }) {

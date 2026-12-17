@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { FingerprintArt } from "../../../components/FingerprintArt";
 import { publicKeyFingerprint } from "../../../lib/fingerprint";
 import { api, type ItemIndexEntry, type SshHostItem, type SshKeyItem } from "../../../lib/ipc";
-import { FieldCard, ValueRow } from "../ItemParts";
+import { FieldCard, ValueRow } from "../../../components/ItemParts";
 import type { CopyControls } from "./copy";
 import { LinkedItem, NoteBlock } from "./parts";
 

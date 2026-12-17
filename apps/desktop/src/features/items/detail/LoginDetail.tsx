@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { IconButton } from "../../../components/Button";
 import type { LoginItem } from "../../../lib/ipc";
-import { FieldCard, ValueRow } from "../ItemParts";
+import { FieldCard, ValueRow } from "../../../components/ItemParts";
 import { OneTimeCode } from "../OneTimeCode";
 import type { CopyControls } from "./copy";
 import { ColouredSecret, NoteBlock } from "./parts";

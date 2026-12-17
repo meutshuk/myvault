@@ -1,7 +1,7 @@
 import { Button } from "../../../components/Button";
 import { Icon } from "../../../components/Icon";
 import type { NoteItem } from "../../../lib/ipc";
-import { FieldCard } from "../ItemParts";
+import { FieldCard } from "../../../components/ItemParts";
 import type { CopyControls } from "./copy";
 
 type Props = { item: NoteItem; copy: CopyControls };

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { IconButton } from "../../../components/Button";
 import type { CardItem } from "../../../lib/ipc";
 import { formatExpiry, groupNumber, maskNumber } from "../cardFields";
-import { FieldCard, ValueRow } from "../ItemParts";
+import { FieldCard, ValueRow } from "../../../components/ItemParts";
 import type { CopyControls } from "./copy";
 import { NoteBlock } from "./parts";
 

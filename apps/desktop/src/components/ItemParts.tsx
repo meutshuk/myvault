@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-import { Icon } from "../../components/Icon";
-import { Button, IconButton } from "../../components/Button";
-import type { FolderEntry } from "../../lib/ipc";
-import "./parts.css";
+import type { FolderEntry } from "../lib/ipc";
+import { Button, IconButton } from "./Button";
+import { Icon } from "./Icon";
+import "./item-parts.css";
 
 /** The star in an editor bar or an item's header. Filled when the item is a favorite. */
 export function FavoriteButton({ favorite, onToggle, disabled = false }: { favorite: boolean; onToggle: () => void; disabled?: boolean }) {

@@ -15,8 +15,8 @@ import {
   type SshHostItem,
   type SshHostKey,
 } from "../../lib/ipc";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
-import "../items/editor.css";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
+import "./ssh-forms.css";
 
 type Props = {
   id: string | null;

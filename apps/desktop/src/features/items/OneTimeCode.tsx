@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, toMessage } from "../../lib/ipc";
 import { useNow } from "../../lib/useNow";
 import { groupCode } from "./codeFormat";
-import { ValueRow } from "./ItemParts";
+import { ValueRow } from "../../components/ItemParts";
 import { ErrorText } from "../../components/ErrorText";
 
 type Props = {

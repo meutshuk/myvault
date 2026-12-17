@@ -4,7 +4,7 @@ import { IconButton } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { toMessage, type CardItem, type FolderEntry, type ItemPayload } from "../../lib/ipc";
 import { cardProblem, formatExpiry, groupNumber, parseExpiry } from "./cardFields";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
 import "./editor.css";
 
 type Props = {

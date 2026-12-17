@@ -7,6 +7,7 @@ import { Tag } from "../../components/Tag";
 import { ConfirmPanel } from "../../components/ConfirmPanel";
 import { formatBytes } from "../../lib/format";
 import { api, toMessage, type AttachmentInfo } from "../../lib/ipc";
+import "./attachments.css";
 
 type Props = {
   /** The saved item the files belong to, or null while the item is still new. */

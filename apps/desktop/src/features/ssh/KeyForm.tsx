@@ -5,8 +5,8 @@ import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Segmented } from "../../components/Segmented";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
-import "../items/editor.css";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
+import "./ssh-forms.css";
 
 type Props = {
   id: string | null;

@@ -3,7 +3,7 @@ import { Icon } from "../../../components/Icon";
 import { ItemGlyph } from "../../../components/ItemGlyph";
 import { Tag } from "../../../components/Tag";
 import type { ItemPayload } from "../../../lib/ipc";
-import { FavoriteButton } from "../ItemParts";
+import { FavoriteButton } from "../../../components/ItemParts";
 
 type Props = {
   item: ItemPayload;
