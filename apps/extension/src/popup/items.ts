@@ -9,7 +9,7 @@ export const TYPE_ICON: Record<string, IconName> = {
   ssh_host: "lock",
 };
 
-const TYPE_LABEL: Record<string, string> = {
+export const TYPE_LABEL: Record<string, string> = {
   login: "Login",
   card: "Card",
   note: "Secure note",
