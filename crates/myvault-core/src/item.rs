@@ -5,6 +5,7 @@
 //! is never bumped (it is bound into every item's AAD), so older payloads still decode.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::crypto::SCHEMA_VERSION;
 use crate::error::{CoreError, Result};
@@ -398,5 +399,266 @@ impl ItemPayload {
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// Keys an edit may never change: what kind of item it is, its payload version, and the
+/// files it holds (only the attachment commands on desktop touch those).
+const PROTECTED_KEYS: [&str; 3] = ["type", "schema_version", "attachments"];
+
+/// Keys that hold secrets which must never be shown by a client that cannot keep them
+/// in its own memory: they stay in the encrypted payload and are removed from views.
+const SECRET_KEYS_SSH_KEY: [&str; 2] = ["private_key", "passphrase"];
+
+fn parse_payload(plaintext: &[u8]) -> Result<Value> {
+    serde_json::from_slice(plaintext).map_err(|_| CoreError::InvalidInput)
+}
+
+/// Makes the plaintext of a new item from the fields a client gives. The fields are read
+/// as an `ItemPayload` (so desktop and extension write the same shape), cleaned up and
+/// checked, then written out. `attachments` cannot be set on a new item.
+pub fn new_item_json(fields: &Value) -> Result<(&'static str, Vec<u8>)> {
+    let mut object = fields.as_object().cloned().ok_or(CoreError::InvalidInput)?;
+    object.remove("attachments");
+    let mut payload: ItemPayload =
+        serde_json::from_value(Value::Object(object)).map_err(|_| CoreError::InvalidInput)?;
+    payload.normalize();
+    payload.validate()?;
+    let bytes = serde_json::to_vec(&payload).map_err(|_| CoreError::Internal)?;
+    Ok((payload.type_str(), bytes))
+}
+
+/// Applies an edit to the plaintext of an existing item and returns the new plaintext.
+///
+/// The edit is a set of fields to replace. Everything else in the stored JSON stays as it
+/// was, including fields this version does not know about (a newer desktop app may have
+/// added some), so editing here can never drop them. The item's type, payload version
+/// and attachments cannot be changed. The result must still be a valid item.
+pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
+    let edit = edit.as_object().ok_or(CoreError::InvalidInput)?;
+    if edit
+        .keys()
+        .any(|key| PROTECTED_KEYS.contains(&key.as_str()))
+    {
+        return Err(CoreError::InvalidInput);
+    }
+    let Value::Object(mut merged) = parse_payload(current)? else {
+        return Err(CoreError::InvalidInput);
+    };
+    for (key, value) in edit {
+        merged.insert(key.clone(), value.clone());
+    }
+
+    // Read it as a typed item to clean the values up and check them, then copy the cleaned
+    // values for the edited keys back, leaving every other key exactly as stored.
+    let mut payload: ItemPayload = serde_json::from_value(Value::Object(merged.clone()))
+        .map_err(|_| CoreError::InvalidInput)?;
+    payload.normalize();
+    payload.validate()?;
+    let Value::Object(cleaned) = serde_json::to_value(&payload).map_err(|_| CoreError::Internal)?
+    else {
+        return Err(CoreError::Internal);
+    };
+    for key in edit.keys() {
+        if let Some(value) = cleaned.get(key) {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    serde_json::to_vec(&Value::Object(merged)).map_err(|_| CoreError::Internal)
+}
+
+/// The item as a client may show it in detail: all its fields, except SSH private keys and
+/// passphrases, which are removed. Those are only ever used by the desktop app.
+pub fn redacted_view(plaintext: &[u8]) -> Result<Value> {
+    let Value::Object(mut object) = parse_payload(plaintext)? else {
+        return Err(CoreError::InvalidInput);
+    };
+    if object.get("type").and_then(Value::as_str) == Some(ITEM_TYPE_SSH_KEY) {
+        for key in SECRET_KEYS_SSH_KEY {
+            object.remove(key);
+        }
+        object.insert("redacted".into(), Value::Bool(true));
+    }
+    Ok(Value::Object(object))
+}
+
+/// What a list row needs, and nothing secret: no passwords, card numbers (only the
+/// last four, in `subtitle`), codes, notes or SSH keys.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ListEntry {
+    pub item_type: String,
+    pub name: String,
+    pub subtitle: Option<String>,
+    pub username: Option<String>,
+    pub urls: Vec<String>,
+    pub favorite: bool,
+    pub folder_id: Option<String>,
+    pub has_totp: bool,
+    /// A card's expiry as `MM/YY`, for the row's second line.
+    pub expiry: Option<String>,
+}
+
+pub fn list_entry(plaintext: &[u8]) -> Result<ListEntry> {
+    let payload: ItemPayload =
+        serde_json::from_slice(plaintext).map_err(|_| CoreError::InvalidInput)?;
+    let (urls, has_totp, expiry) = match &payload {
+        ItemPayload::Login { urls, totp, .. } => (urls.clone(), !totp.trim().is_empty(), None),
+        ItemPayload::Card {
+            exp_month,
+            exp_year,
+            ..
+        } if !exp_month.is_empty() && exp_year.len() == 4 => (
+            Vec::new(),
+            false,
+            Some(format!("{exp_month}/{}", &exp_year[2..])),
+        ),
+        _ => (Vec::new(), false, None),
+    };
+    Ok(ListEntry {
+        item_type: payload.type_str().to_string(),
+        name: payload.name().to_string(),
+        subtitle: payload.subtitle(),
+        username: payload.username().map(str::to_string),
+        urls,
+        favorite: payload.meta().favorite,
+        folder_id: payload.meta().folder_id.clone(),
+        has_totp,
+        expiry,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn login_json() -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "type": "login", "schema_version": 1, "name": "AWS", "username": "ops",
+            "password": "old-pass", "urls": ["https://aws.amazon.com"], "notes": "n",
+            "totp": "JBSWY3DPEHPK3PXP", "favorite": true, "folder_id": "f-1",
+            "attachments": [{"id": "a1", "file_name": "x.txt", "size": 3, "mime": ""}],
+            "from_a_newer_app": {"keep": [1, 2, 3]}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_patch_changes_only_the_edited_fields() {
+        let patched = patch_item_json(&login_json(), &json!({"password": "new-pass"})).unwrap();
+        let value: Value = serde_json::from_slice(&patched).unwrap();
+        assert_eq!(value["password"], "new-pass");
+        assert_eq!(value["username"], "ops");
+        assert_eq!(value["totp"], "JBSWY3DPEHPK3PXP");
+        assert_eq!(value["favorite"], true);
+        assert_eq!(value["folder_id"], "f-1");
+        assert_eq!(value["attachments"][0]["id"], "a1");
+        // A field this version has never heard of is kept as it was.
+        assert_eq!(value["from_a_newer_app"], json!({"keep": [1, 2, 3]}));
+    }
+
+    #[test]
+    fn a_patch_cannot_change_the_type_version_or_attachments() {
+        for edit in [
+            json!({"type": "note"}),
+            json!({"schema_version": 2}),
+            json!({"attachments": []}),
+        ] {
+            assert_eq!(
+                patch_item_json(&login_json(), &edit),
+                Err(CoreError::InvalidInput)
+            );
+        }
+        assert_eq!(
+            patch_item_json(&login_json(), &json!("password")),
+            Err(CoreError::InvalidInput)
+        );
+    }
+
+    #[test]
+    fn a_patch_that_would_break_the_item_is_refused() {
+        assert_eq!(
+            patch_item_json(&login_json(), &json!({"name": "  "})),
+            Err(CoreError::InvalidInput)
+        );
+        assert_eq!(
+            patch_item_json(&login_json(), &json!({"totp": "not base32 !!"})),
+            Err(CoreError::InvalidTotp)
+        );
+        assert_eq!(
+            patch_item_json(&login_json(), &json!({"password": 5})),
+            Err(CoreError::InvalidInput)
+        );
+    }
+
+    #[test]
+    fn a_patch_stores_cleaned_values_for_the_fields_it_edits() {
+        let patched =
+            patch_item_json(&login_json(), &json!({"totp": "jbsw y3dp-ehpk 3pxp"})).unwrap();
+        let value: Value = serde_json::from_slice(&patched).unwrap();
+        assert_eq!(value["totp"], "JBSWY3DPEHPK3PXP");
+    }
+
+    #[test]
+    fn a_new_item_is_checked_and_cannot_carry_attachments() {
+        let (kind, bytes) = new_item_json(&json!({
+            "type": "card", "name": "Visa", "number": "4111 1111 1111 1111",
+            "exp_month": "7", "exp_year": "27", "code": "123",
+            "attachments": [{"id": "x", "file_name": "f", "size": 1, "mime": ""}]
+        }))
+        .unwrap();
+        assert_eq!(kind, "card");
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["number"], "4111111111111111");
+        assert_eq!(value["exp_month"], "07");
+        assert_eq!(value["exp_year"], "2027");
+        assert!(value.get("attachments").is_none());
+
+        assert!(new_item_json(&json!({"type": "login", "name": "", "username": "", "password": "", "urls": [], "notes": ""})).is_err());
+        assert!(new_item_json(&json!({"type": "unknown"})).is_err());
+    }
+
+    #[test]
+    fn ssh_secrets_are_removed_from_the_view() {
+        let ssh = serde_json::to_vec(&json!({
+            "type": "ssh_key", "name": "deploy", "key_type": "ed25519",
+            "public_key": "ssh-ed25519 AAAA", "private_key": "-----BEGIN-----",
+            "passphrase": "hunter2", "notes": ""
+        }))
+        .unwrap();
+        let view = redacted_view(&ssh).unwrap();
+        assert!(view.get("private_key").is_none());
+        assert!(view.get("passphrase").is_none());
+        assert_eq!(view["public_key"], "ssh-ed25519 AAAA");
+        assert_eq!(view["redacted"], true);
+        let text = view.to_string();
+        assert!(!text.contains("BEGIN") && !text.contains("hunter2"));
+
+        // Other items are shown in full.
+        assert_eq!(
+            redacted_view(&login_json()).unwrap()["password"],
+            "old-pass"
+        );
+    }
+
+    #[test]
+    fn list_entries_carry_no_secrets() {
+        let entry = list_entry(&login_json()).unwrap();
+        assert_eq!(entry.name, "AWS");
+        assert_eq!(entry.username.as_deref(), Some("ops"));
+        assert_eq!(entry.urls, ["https://aws.amazon.com"]);
+        assert!(entry.favorite && entry.has_totp);
+        let text = format!("{entry:?}");
+        assert!(!text.contains("old-pass") && !text.contains("JBSWY3"));
+
+        let card = serde_json::to_vec(&json!({
+            "type": "card", "name": "Corporate Visa", "cardholder_name": "Alex",
+            "number": "4111111111111111", "exp_month": "08", "exp_year": "2028", "code": "123"
+        }))
+        .unwrap();
+        let entry = list_entry(&card).unwrap();
+        assert_eq!(entry.expiry.as_deref(), Some("08/28"));
+        let text = format!("{entry:?}");
+        assert!(text.contains("1111") && !text.contains("4111111111111111"));
     }
 }
