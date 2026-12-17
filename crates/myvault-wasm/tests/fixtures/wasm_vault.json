@@ -1,0 +1,40 @@
+{
+  "password": "wasm side password",
+  "kdf_params": {
+    "version": 1,
+    "algorithm": "argon2id",
+    "m_cost": 512,
+    "t_cost": 1,
+    "p_cost": 1,
+    "salt": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+    ]
+  },
+  "auth_key": "bC4uMQHiy5zC8MCG08ei9ljfIGvJdAt7udaMlSE+nXU=",
+  "vault_key_hex": "5993eb0737133a800eada1e6031b755e80abc3398d33cf9837ede97bbed085b6",
+  "item": {
+    "id": "55555555-5555-4555-8555-555555555555",
+    "item_type": "login",
+    "ciphertext": "8KSQNIoIdn9Hzt79fznZrSBdDubX0/FMc5+zG8WDlLEmAM5tKKHqW/T7iXe3rXL7THFLulvephXeFtVf0M4ethW20NRQFp3TksIqb35X33R5XhqO2HYbFU0Hku16lL6D+NZoXV6PBN7qUR1UVDbARrVG1fs9yRWGj37y4+Zr8EldKlwtXbvohsArGqEK1pkdf6oGbQvcb+RHnZGiqUlb0U6g3Nu0oARgkYH9tAibsZra9Dyzo1Ke3YvmtlhJvORyaQ6HMF1mYWJ1Mcye4vae3sKB4RKPmm/E/zMm7y0O",
+    "nonce": "BRxxZhN7xm4rOu42"
+  },
+  "expected": {
+    "name": "From WASM",
+    "password": "wasm-written-password"
+  }
+}
