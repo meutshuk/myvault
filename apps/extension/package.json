@@ -18,7 +18,9 @@
     "lint": "eslint .",
     "typecheck": "pnpm wasm:ensure && wxt prepare && tsc --noEmit",
     "wasm:ensure": "test -f src/wasm/pkg/myvault_wasm_bg.wasm || pnpm wasm",
-    "pretest": "pnpm wasm:ensure"
+    "pretest": "pnpm wasm:ensure",
+    "lint:firefox": "web-ext lint -s .output/firefox-mv3 --self-hosted",
+    "test:e2e": "WXT_MYVAULT_SYNC_URL=http://127.0.0.1:8765 pnpm build && playwright test"
   },
   "dependencies": {
     "@fontsource/geist": "^5.3.1",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22",
@@ -46,6 +49,7 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.70.0",
     "vitest": "^5.0.1",
+    "web-ext": "^10.10.0",
     "wxt": "^0.21.5"
   }
 }

@@ -19,6 +19,9 @@
     "extension:build": "pnpm --filter @myvault/extension build",
     "extension:build:firefox": "pnpm --filter @myvault/extension build:firefox",
     "extension:zip": "pnpm --filter @myvault/extension zip",
-    "extension:run:brave": "open -na '/Applications/Brave Browser.app' --args --user-data-dir=/tmp/myvault-brave-dev --load-extension=$(pwd)/apps/extension/.output/chrome-mv3"
+    "extension:run:brave": "open -na '/Applications/Brave Browser.app' --args --user-data-dir=/tmp/myvault-brave-dev --load-extension=$(pwd)/apps/extension/.output/chrome-mv3",
+    "extension:zip:firefox": "pnpm --filter @myvault/extension zip:firefox",
+    "extension:lint:firefox": "pnpm --filter @myvault/extension lint:firefox",
+    "extension:test:e2e": "pnpm --filter @myvault/extension test:e2e"
   }
 }

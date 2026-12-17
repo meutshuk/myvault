@@ -1,0 +1,137 @@
+import { ACCOUNT, expect, SITE, seedAccount, serverLogin, test, type Extension } from "./fixtures";
+
+type Entry = { id: string; name: string; username: string | null; item_type: string };
+
+test.beforeAll(async () => {
+  await seedAccount();
+});
+
+async function signIn(ext: Extension) {
+  const popup = await ext.popup();
+  await popup.getByRole("textbox", { name: /email/i }).fill(ACCOUNT.email);
+  await popup.getByRole("textbox", { name: "Master password" }).fill(ACCOUNT.password);
+  await popup.getByRole("button", { name: /sign in/i }).click();
+  await expect(popup.getByText("AWS Root Console")).toBeVisible({ timeout: 30_000 });
+  return popup;
+}
+
+/** A login for the fixture site, made the way the popup's editor makes one. */
+let counter = 0;
+async function siteLogin(ext: Extension, extra: Record<string, unknown> = {}) {
+  const n = ++counter;
+  const fields = { type: "login", name: `Fixture site ${n}`, username: `alex${n}@site.test`, password: "site-pass-1", urls: [SITE], notes: "", totp: "", folder_id: null, ...extra };
+  const created = await ext.call<{ id: string }>({ type: "create", fields });
+  return { ...created, name: fields.name as string, username: fields.username as string };
+}
+
+test("signs in and shows what the desktop app made", async ({ ext }) => {
+  const popup = await signIn(ext);
+  await expect(popup.getByText("Corporate Visa")).toBeVisible();
+  await expect(popup.getByText("deploy")).toBeVisible();
+  // The SSH key is listed, but nothing about its private key reaches the popup.
+  const key = (await ext.call<Entry[]>({ type: "list" })).find((entry) => entry.item_type === "ssh_key")!;
+  expect(JSON.stringify(await ext.call({ type: "view", id: key.id }))).not.toMatch(/PRIVATE KEY/);
+});
+
+test("fills a login from the inline menu with one click", async ({ ext }) => {
+  await signIn(ext);
+  const login = await siteLogin(ext);
+  const page = await ext.context.newPage();
+  await page.goto(`${SITE}/login`);
+  await page.getByLabel("Email").focus();
+  await page.keyboard.press("ArrowDown"); // the key icon is in a closed shadow root; this opens the same menu
+  await expect.poll(() => ext.frame(page, "inline-menu") !== undefined, { timeout: 10_000 }).toBe(true);
+  await ext.frame(page, "inline-menu")!.getByRole("menuitem", { name: new RegExp(login.name) }).click();
+  await expect(page.getByLabel("Email")).toHaveValue(login.username);
+  await expect(page.getByLabel("Password")).toHaveValue("site-pass-1");
+});
+
+test("the page cannot see the menu, and a hidden field is not filled", async ({ ext }) => {
+  await signIn(ext);
+  const login = await siteLogin(ext);
+  const page = await ext.context.newPage();
+  await page.goto(`${SITE}/hostile`);
+  await page.locator('input[name="email"]').focus();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => ext.frame(page, "inline-menu") !== undefined, { timeout: 10_000 }).toBe(true);
+  // The page's own scripts find no iframe, and cannot reach into the one that exists.
+  expect(await page.evaluate(() => document.querySelectorAll("iframe").length)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.innerHTML.includes("Fixture site"))).toBe(false);
+  await ext.frame(page, "inline-menu")!.getByRole("menuitem", { name: new RegExp(login.name) }).click();
+  await expect(page.locator('input[name="email"]')).toHaveValue(login.username);
+  // Off-screen and display:none password fields stay empty: nothing a person cannot see is filled.
+  await expect(page.locator('input[name="pw"]')).toHaveValue("");
+  await expect(page.locator('input[name="pw2"]')).toHaveValue("");
+});
+
+test("offers to save a new login, and saves it", async ({ ext }) => {
+  await signIn(ext);
+  const page = await ext.context.newPage();
+  await page.goto(`${SITE}/login`);
+  await page.getByLabel("Email").fill("new@site.test");
+  await page.getByLabel("Password").fill("brand-new-pass");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Welcome back")).toBeVisible();
+  await expect.poll(() => ext.frame(page, "save-bar") !== undefined, { timeout: 10_000 }).toBe(true);
+  const bar = ext.frame(page, "save-bar")!;
+  await expect(bar.getByText("Save this login?")).toBeVisible();
+  // The bar shows the account, never the password.
+  expect(await bar.locator("body").innerText()).not.toContain("brand-new-pass");
+  await bar.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await ext.call<Entry[]>({ type: "list" })).some((e) => e.username === "new@site.test")).toBe(true);
+  const saved = (await ext.call<Entry[]>({ type: "list" })).find((e) => e.username === "new@site.test")!;
+  expect(await ext.call({ type: "view", id: saved.id })).toMatchObject({ password: "brand-new-pass" });
+  await expect.poll(() => ext.frame(page, "save-bar")).toBeUndefined();
+});
+
+test("updating a password keeps the one-time code and folder", async ({ ext }) => {
+  await signIn(ext);
+  const created = await siteLogin(ext, { totp: "JBSWY3DPEHPK3PXP", username: "keep@site.test", name: "Keeper" });
+  const page = await ext.context.newPage();
+  await page.goto(`${SITE}/login`);
+  await page.getByLabel("Email").fill("keep@site.test");
+  await page.getByLabel("Password").fill("rotated-pass");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect.poll(() => ext.frame(page, "save-bar") !== undefined, { timeout: 10_000 }).toBe(true);
+  const bar = ext.frame(page, "save-bar")!;
+  await expect(bar.getByText("Update password?")).toBeVisible();
+  await bar.getByRole("button", { name: "Update" }).click();
+  await expect.poll(async () => (await ext.call<{ password: string }>({ type: "view", id: created.id })).password).toBe("rotated-pass");
+  expect(await ext.call({ type: "view", id: created.id })).toMatchObject({ totp: "JBSWY3DPEHPK3PXP", name: "Keeper" });
+});
+
+test("never fills a card on a page that is not https", async ({ ext }) => {
+  await signIn(ext);
+  const page = await ext.context.newPage();
+  // Cards are filled only on https pages; the fixture site is plain http, so nothing is offered.
+  await page.goto(`${SITE}/card`);
+  await page.locator('input[name="cardnumber"]').focus();
+  await page.waitForTimeout(1500);
+  expect(await page.locator('input[name="cardnumber"]').inputValue()).toBe("");
+});
+
+test("locking stops fills and the menu asks to unlock", async ({ ext }) => {
+  const popup = await signIn(ext);
+  await siteLogin(ext);
+  await ext.call({ type: "lock" });
+  const page = await ext.context.newPage();
+  await page.goto(`${SITE}/login`);
+  await page.getByLabel("Email").focus();
+  await page.keyboard.press("ArrowDown"); // the key icon is in a closed shadow root; this opens the same menu
+  await expect.poll(() => ext.frame(page, "inline-menu") !== undefined, { timeout: 10_000 }).toBe(true);
+  await expect(ext.frame(page, "inline-menu")!.getByText(/Unlock MyVault/)).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveValue("");
+  await popup.reload();
+  await expect(popup.getByRole("textbox", { name: "Master password" })).toBeVisible();
+});
+
+test("a password change elsewhere signs this device out on the next sync", async ({ ext }) => {
+  const popup = await signIn(ext);
+  const { access, devices } = await serverLogin();
+  for (const device of devices.filter((d) => d.name !== "e2e-admin")) {
+    await fetch(`http://127.0.0.1:8765/api/v1/devices/${device.id}`, { method: "DELETE", headers: { authorization: `Bearer ${access}` } });
+  }
+  await ext.call({ type: "sync_now" }).catch(() => undefined);
+  await popup.reload();
+  await expect(popup.getByRole("textbox", { name: /email/i })).toBeVisible({ timeout: 15_000 });
+});

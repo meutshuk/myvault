@@ -35,6 +35,15 @@ describe("manifest", () => {
     expect(resources.some((r) => r.endsWith(".wasm") || r.startsWith("wasm"))).toBe(false);
   });
 
+  it("declares its data collection for Firefox", () => {
+    const gecko = buildManifest({ browser: "firefox", syncUrl: "http://127.0.0.1:8000" }).browser_specific_settings?.gecko as unknown as {
+      data_collection_permissions: { required: string[] };
+      strict_min_version: string;
+    };
+    expect(gecko.data_collection_permissions.required).toEqual(["authenticationInfo"]);
+    expect(Number.parseInt(gecko.strict_min_version, 10)).toBeGreaterThanOrEqual(142);
+  });
+
   it("sets a Firefox add-on id only for Firefox", () => {
     const opts = { syncUrl: "http://127.0.0.1:8000" };
     expect(buildManifest({ browser: "firefox", ...opts }).browser_specific_settings?.gecko?.id).toBeTruthy();

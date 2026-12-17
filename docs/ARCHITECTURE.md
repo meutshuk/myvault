@@ -46,7 +46,7 @@ docker-compose.yml  operator backend (api; external PostgreSQL)
 
 ## Browser extension (Phase 6)
 
-A second client, planned in `docs/PHASE6_EXTENSION_PLAN.md`. It does not talk to the
+A second client (`docs/PHASE6_EXTENSION_PLAN.md`, `apps/extension/README.md`). It does not talk to the
 desktop app. It signs in to the sync server itself and holds its own device record.
 
 ```
@@ -220,11 +220,11 @@ Set `MYVAULT_LOG=0` to silence it.
 | 5C    | Encrypted attachments + sync             | done        |
 | 5D    | Change password, recovery kit, reset     | done        |
 | 5E    | Touch ID unlock                          | dropped     |
-| 6A    | Shared Rust core crate + WASM build      | planned     |
-| 6B    | Extension foundation: session, sync      | planned     |
-| 6C    | Extension popup UI                       | planned     |
-| 6D    | In-page autofill, save and update        | planned     |
-| 6E    | Firefox, end-to-end tests, release prep  | planned     |
+| 6A    | Shared Rust core crate + WASM build      | done        |
+| 6B    | Extension foundation: session, sync      | done        |
+| 6C    | Extension popup UI                       | done        |
+| 6D    | In-page autofill, save and update        | done        |
+| 6E    | Firefox, end-to-end tests, release prep  | done        |
 
 5E was dropped: Touch ID-protected Keychain items need an app signed with an Apple
 Developer team ID and a `keychain-access-groups` entitlement, and the owner chose not

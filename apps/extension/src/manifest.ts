@@ -37,7 +37,14 @@ export function buildManifest({ browser, syncUrl }: Options): UserManifest {
   };
   if (browser === "firefox") {
     manifest.browser_specific_settings = {
-      gecko: { id: "myvault-extension@myvault.local" },
+      gecko: {
+        id: "myvault-extension@myvault.local",
+        // data_collection_permissions needs Firefox 140, and 142 on Android.
+        strict_min_version: "142.0",
+        // What leaves the browser: the email, a key derived from the master password (not the
+        // password) and encrypted items, all to the sync server the extension was built for.
+        data_collection_permissions: { required: ["authenticationInfo"] },
+      },
     };
   }
   return manifest;

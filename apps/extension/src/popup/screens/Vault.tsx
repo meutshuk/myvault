@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Button, Chip, Icon, IconButton, ListRow, TotpBadge } from "../../ui";
 import { activeTabUrl, autofillActiveTab, hostOf } from "../activeTab";
+import { HostAccess } from "../HostAccess";
 import { copyText } from "../clipboard";
 import { useTotp } from "../hooks";
 import { send, type IndexEntry } from "../ipc";
@@ -38,6 +39,7 @@ export function Vault({ items, onOpen }: Props) {
 
   return (
     <>
+      <HostAccess />
       <div className="mv-search">
         <Icon name="search" size={16} className="mv-input-icon" />
         <input

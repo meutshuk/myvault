@@ -2,19 +2,44 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { send, type IndexEntry } from "./ipc";
 
-/** The decrypted list (names, usernames, addresses; never passwords). Reloads on demand. */
+type SyncTime = { lastSyncedAt: number | null } | null;
+
+/** The decrypted list (names, usernames, addresses; never passwords). Reloads on demand, and
+ * when a sync completes: the first sync after signing in finishes after this popup opened,
+ * and a sync of another device's changes lands at any time. */
 export function useItems() {
   const [items, setItems] = useState<IndexEntry[] | null>(null);
   const [round, setRound] = useState(0);
+  const loadedAfter = useRef<number | null>(null);
+
   useEffect(() => {
     let live = true;
-    send<IndexEntry[]>({ type: "list" })
-      .then((next) => live && setItems(next))
-      .catch(() => live && setItems([]));
+    (async () => {
+      // Note when the last sync was *before* reading, so a sync finishing in between is noticed.
+      const sync = await send<SyncTime>({ type: "sync_status" }).catch(() => null);
+      loadedAfter.current = sync?.lastSyncedAt ?? null;
+      const next = await send<IndexEntry[]>({ type: "list" });
+      if (live) setItems(next);
+    })().catch(() => live && setItems([]));
     return () => {
       live = false;
     };
   }, [round]);
+
+  useEffect(() => {
+    let live = true;
+    const timer = setInterval(() => {
+      send<SyncTime>({ type: "sync_status" })
+        .then((sync) => {
+          if (live && sync && sync.lastSyncedAt !== loadedAfter.current) setRound((n) => n + 1);
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, []);
   return { items, reload: useCallback(() => setRound((n) => n + 1), []) };
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Icon, PopupShell, SecretField, TextField } from "../../ui";
+import { HostAccess } from "../HostAccess";
 import { IpcError, describeError, send, type Settings, type Status } from "../ipc";
 
 type Props = {
@@ -75,6 +76,7 @@ export function Unlock({ status, onChange }: Props) {
         </header>
       }
     >
+      <HostAccess />
       <form className="mv-stack" onSubmit={submit}>
         <div>
           <h1 className="mv-title">{returning ? "Unlock your vault" : "Sign in to unlock"}</h1>
