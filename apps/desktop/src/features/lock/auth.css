@@ -118,32 +118,11 @@
   justify-content: center;
 }
 
-.auth-wide .soon {
-  margin-left: var(--space-1);
-}
-
 .auth-links {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
-}
-
-.auth-or {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: calc(var(--space-2) * -1) 0;
-  color: var(--on-surface-variant);
-  font-size: var(--text-xs);
-}
-
-.auth-or::before,
-.auth-or::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--outline-variant);
 }
 
 .auth-status {

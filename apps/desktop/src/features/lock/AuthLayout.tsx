@@ -50,22 +50,6 @@ export function AuthLayout({ title, sub, above, children, after }: Props) {
   );
 }
 
-/** Features in the design that are not built yet: shown, but switched off. */
-export function SoonButton({ icon, children }: { icon: "fingerprint"; children: string }) {
-  return (
-    <>
-      <div className="auth-or" aria-hidden="true">
-        <span>or</span>
-      </div>
-      <button type="button" className="btn btn-large auth-wide" disabled aria-label={`${children}, coming soon`}>
-        <Icon name={icon} />
-        {children}
-        <span className="soon">Soon</span>
-      </button>
-    </>
-  );
-}
-
 /** A quiet way into the last-resort reset, for someone who has forgotten the master password. */
 export function RecoveryKeyLink({ onClick }: { onClick: () => void }) {
   return (

@@ -19,9 +19,10 @@ describe("LockScreen", () => {
     expect(screen.getByRole("button", { name: /^unlock$/i })).toBeInTheDocument();
   });
 
-  it("shows passkey unlock as coming soon", () => {
+  it("offers the master password and nothing marked as coming soon", () => {
     render(<LockScreen onUnlocked={() => {}} />);
-    expect(screen.getByRole("button", { name: /unlock with passkey, coming soon/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /passkey|touch id|coming soon/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^soon$/i)).not.toBeInTheDocument();
   });
 
   it("offers the last-resort reset as a quiet link, which opens the recovery flow", () => {

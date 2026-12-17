@@ -6,7 +6,7 @@ import { formatDuration } from "../../lib/format";
 import { api, toMessage, type SyncStatus } from "../../lib/ipc";
 import { RecoveryFlow } from "../recovery/RecoveryFlow";
 import { SignOutConfirm } from "../sync/SignOutConfirm";
-import { AuthLayout, RecoveryKeyLink, SoonButton } from "./AuthLayout";
+import { AuthLayout, RecoveryKeyLink } from "./AuthLayout";
 
 type Props = {
   onUnlocked: () => void;
@@ -138,7 +138,6 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
             {busy ? "Unlocking…" : "Unlock"}
           </button>
         </form>
-        <SoonButton icon="fingerprint">Unlock with passkey</SoonButton>
       </AuthLayout>
 
       {confirmingSignOut && (

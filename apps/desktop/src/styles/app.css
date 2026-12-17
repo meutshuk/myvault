@@ -545,19 +545,6 @@ select.input {
   color: var(--on-primary);
 }
 
-/* Features the vault does not support yet */
-.soon {
-  padding: 1px 6px;
-  border-radius: var(--radius-full);
-  background: var(--surface-container-high);
-  color: var(--on-surface-variant);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 14px;
-  letter-spacing: 0.3px;
-  white-space: nowrap;
-}
-
 /* Segmented control: pill track, raised white thumb */
 
 .segmented {
