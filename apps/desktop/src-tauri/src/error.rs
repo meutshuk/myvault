@@ -67,6 +67,15 @@ impl From<russh::Error> for AppError {
     }
 }
 
+impl From<myvault_core::CoreError> for AppError {
+    fn from(error: myvault_core::CoreError) -> Self {
+        match error {
+            myvault_core::CoreError::Crypto => AppError::Crypto,
+            myvault_core::CoreError::Decryption => AppError::Decryption,
+        }
+    }
+}
+
 impl Serialize for AppError {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where

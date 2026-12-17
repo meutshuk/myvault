@@ -2742,12 +2742,11 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 name = "myvault"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
  "arboard",
- "argon2",
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hkdf",
+ "myvault-core",
  "printpdf",
  "reqwest",
  "rusqlite",
@@ -2763,6 +2762,20 @@ dependencies = [
  "tokio",
  "totp-rs",
  "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "myvault-core"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "getrandom 0.4.3",
+ "hkdf",
+ "serde",
+ "sha2 0.11.0",
+ "thiserror 2.0.20",
  "zeroize",
 ]
 
