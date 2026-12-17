@@ -299,6 +299,40 @@ describe("save and update prompts", () => {
     expect(await ask({ type: "bar_save" }, bar())).toEqual({ ok: false, error: "forbidden" });
   });
 
+  describe("naming the saved login", () => {
+    const save = async (over: Record<string, unknown> = {}, url = shop) => {
+      await submit(over, page(url));
+      await ask({ type: "bar_save" }, bar());
+      return stack.items.list().find((entry) => entry.username === "bob@shop.test")!;
+    };
+
+    it("is the name the page gives itself", async () => {
+      const saved = await save({ hints: { site_name: "Shop", title: "Sign in to Shop" } });
+      expect(saved.name).toBe("Shop");
+    });
+
+    it("is the site's own name from the title when the page gives none", async () => {
+      const saved = await save({ hints: { title: "Log in - Example" } });
+      expect(saved.name).toBe("Example");
+    });
+
+    it("is the plain domain, never a subdomain or a URL, when the page says nothing", async () => {
+      expect((await save()).name).toBe("example.test");
+    });
+
+    it("does not trust what a page sends: wrong types and huge text fall back or are cut", async () => {
+      expect((await save({ hints: { site_name: 42, title: { x: 1 } } })).name).toBe("example.test");
+    });
+
+    it("keeps the page's name out of the update offer, which names the existing login", async () => {
+      const entry = stack.items.list().find((e) => e.id === LOGIN.id)!;
+      await ask({ type: "capture_submit", username: entry.username, password: "rotated-pass", changing: false, hints: { site_name: "Imposter" } }, page(loginUrl));
+      expect(await ask({ type: "bar_state" }, bar())).toMatchObject({ ok: true, data: { mode: "update", name: "AWS Root Console" } });
+      await ask({ type: "bar_save" }, bar());
+      expect((await stack.items.view(LOGIN.id)).name).toBe("AWS Root Console");
+    });
+  });
+
   it("the bar never receives the password", async () => {
     await submit();
     expect(JSON.stringify(await ask({ type: "bar_state" }, bar()))).not.toContain("bob-pass-1");

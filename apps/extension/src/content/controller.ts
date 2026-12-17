@@ -5,6 +5,7 @@
 import type { FillData, MenuKind, PushedMessage, Reply } from "../background/messages";
 import { detectForms, isVisible, type FieldKind, type FormGroup } from "./detect";
 import { fillCard, fillLogin, fillOtp } from "./fill";
+import { readSiteHints } from "./siteHints";
 
 export type Env = {
   doc: Document;
@@ -108,7 +109,7 @@ export class AutofillController {
     if (this.lastCapture && this.lastCapture.key === key && now - this.lastCapture.at < 1000) return;
     this.lastCapture = { key, at: now };
     void this.env
-      .send({ type: "capture_submit", username: group.username?.value ?? "", password, changing: group.kind === "change_password" })
+      .send({ type: "capture_submit", username: group.username?.value ?? "", password, changing: group.kind === "change_password", hints: readSiteHints(this.env.doc) })
       .then(() => {
         // A page that does not reload (a single-page app) is still here shortly after.
         const win = this.env.doc.defaultView;

@@ -4,25 +4,24 @@
 // (so it survives a redirect and the browser stopping this worker, and is gone when the browser
 // closes), and shown only by our own bar frame, which asks for a yes or no. The password never
 // goes back to the web page. Every decision is made here from the vault, not by the bar.
-import { getDomain } from "tldts";
 import { browser } from "wxt/browser";
 
 import type { VaultIndex } from "./index";
 import type { ItemsService } from "./items";
 import { anyUrlMatches } from "./match";
-import type { BarState, PushedMessage } from "./messages";
+import type { BarState, PushedMessage, SiteHints } from "./messages";
 import type { VaultSession } from "./session";
 import { getSettings, updateSettings } from "./settings";
+import { registrableDomain, siteNameFor } from "./siteName";
 
-export type Capture = { origin: string; username: string; password: string; changing: boolean; at: number };
+export type Capture = { origin: string; username: string; password: string; changing: boolean; at: number; hints?: SiteHints };
 
 const LIFETIME_MS = 2 * 60_000;
 const key = (tabId: number) => `capture:${tabId}`;
 
 /** The site a setting like "never for this site" applies to. */
 export function siteOf(url: string): string {
-  const { hostname } = new URL(url);
-  return getDomain(hostname, { allowPrivateDomains: true }) ?? hostname;
+  return registrableDomain(new URL(url).hostname);
 }
 
 type Deps = {
@@ -42,7 +41,7 @@ export class SavePrompts {
     return (this.deps.now ?? Date.now)();
   }
 
-  async capture(tabId: number, origin: string, input: { username: string; password: string; changing: boolean }): Promise<boolean> {
+  async capture(tabId: number, origin: string, input: { username: string; password: string; changing: boolean; hints?: SiteHints }): Promise<boolean> {
     const settings = await getSettings();
     if (!settings.offerToSave || settings.neverSave.includes(siteOf(origin))) return false;
     if (!input.password) return false;
@@ -110,10 +109,9 @@ export class SavePrompts {
     if (decision.mode === "update") {
       await this.deps.items.update(decision.id, { password: capture.password });
     } else if (decision.mode === "save") {
-      const host = new URL(capture.origin).hostname.replace(/^www\./, "");
       await this.deps.items.create({
         type: "login",
-        name: host,
+        name: siteNameFor(capture.origin, capture.hints),
         username: capture.username,
         password: capture.password,
         urls: [capture.origin],

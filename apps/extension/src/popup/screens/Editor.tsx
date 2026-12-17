@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Icon, PopupShell, ScreenHeader, SecretField, TextField } from "../../ui";
-import { hostOf } from "../activeTab";
+import { suggestedSiteName } from "../activeTab";
+import { siteNameFor } from "../../background/siteName";
 import { IpcError, describeError, send, type IndexEntry } from "../ipc";
 import { splitExpiry, strengthLabel } from "../items";
 import type { Kind } from "./NewItem";
@@ -49,13 +50,27 @@ export function Editor({ id, kind, folders, prefillUrl, prefillPassword, tabUrl,
     ...EMPTY,
     password: prefillPassword ?? "",
     url: prefillUrl ?? "",
-    name: prefillUrl ? hostOf(prefillUrl).replace(/^www\./, "") : "",
+    name: prefillUrl ? siteNameFor(prefillUrl) : "",
   }));
   const [otherUrls, setOtherUrls] = useState<string[]>([]);
   const [loading, setLoading] = useState(id !== null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [bits, setBits] = useState<number | null>(null);
+
+  // A new login for the open page starts named after its domain; once the page says what it
+  // calls itself, use that, unless the person has already typed a name of their own.
+  useEffect(() => {
+    if (id !== null || !prefillUrl) return;
+    const start = siteNameFor(prefillUrl);
+    let live = true;
+    void suggestedSiteName(prefillUrl).then((name) => {
+      if (live) setForm((current) => (current.name === start ? { ...current, name } : current));
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, prefillUrl]);
 
   useEffect(() => {
     if (id === null) return;

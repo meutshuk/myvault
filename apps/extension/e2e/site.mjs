@@ -1,7 +1,7 @@
 // Plain pages for the tests to sign in on. Not the extension's concern: they are what a website is.
 import { createServer } from "node:http";
 
-const page = (body) => `<!doctype html><meta charset="utf-8"><title>Fixture</title>${body}`;
+const page = (body) => `<!doctype html><meta charset="utf-8"><title>Fixture</title><meta property="og:site_name" content="Fixture Co">${body}`;
 const LOGIN = page(`
   <h1>Sign in</h1>
   <form method="post" action="/done">

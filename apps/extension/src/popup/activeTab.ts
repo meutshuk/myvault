@@ -1,6 +1,8 @@
 import { browser } from "wxt/browser";
 
 import { createDelivery } from "../background/delivery";
+import type { SiteHints } from "../background/messages";
+import { cleanHints, siteNameFor } from "../background/siteName";
 import { IpcError } from "./ipc";
 
 /** The address of the page the popup was opened on, if it is a web page. */
@@ -56,4 +58,24 @@ export async function injectIntoActiveTab(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * A name for a login about to be added by hand for the open page: what the page calls itself, or
+ * failing that its domain. The tab's title is free (the popup was opened on it); the page's own
+ * site name needs its content script, which may not be there, and then the title and domain do.
+ */
+export async function suggestedSiteName(url: string): Promise<string> {
+  const hints: SiteHints = {};
+  try {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (tab?.title) hints.title = tab.title;
+    if (tab?.id !== undefined) {
+      const reply = (await browser.tabs.sendMessage(tab.id, { type: "site_hints" })) as SiteHints | undefined;
+      if (reply?.site_name) hints.site_name = reply.site_name;
+    }
+  } catch {
+    // No content script in this page: the title and the domain are enough.
+  }
+  return siteNameFor(url, cleanHints(hints));
 }

@@ -237,7 +237,22 @@ describe("save prompt capture", () => {
     typed();
     document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await nextTick();
-    expect(captured(send)).toEqual([{ type: "capture_submit", username: "alex@acme.dev", password: "n3w-pass", changing: false }]);
+    expect(captured(send)).toEqual([{ type: "capture_submit", username: "alex@acme.dev", password: "n3w-pass", changing: false, hints: {} }]);
+    controller.stop();
+  });
+
+  it("sends what the page calls itself along with it, so the saved login can be named after the site", async () => {
+    document.head.insertAdjacentHTML("beforeend", '<meta property="og:site_name" content="Acme">');
+    document.title = "Sign in to Acme";
+    const { controller, send } = setup(LOGIN);
+    typed();
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await nextTick();
+    expect(captured(send)).toEqual([
+      { type: "capture_submit", username: "alex@acme.dev", password: "n3w-pass", changing: false, hints: { site_name: "Acme", title: "Sign in to Acme" } },
+    ]);
+    document.head.querySelector('meta[property="og:site_name"]')!.remove();
+    document.title = "";
     controller.stop();
   });
 
@@ -257,7 +272,7 @@ describe("save prompt capture", () => {
     document.querySelector<HTMLInputElement>('input[name="fresh"]')!.value = "fresh-pass";
     document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true }));
     await nextTick();
-    expect(captured(send)).toEqual([{ type: "capture_submit", username: "", password: "fresh-pass", changing: true }]);
+    expect(captured(send)).toEqual([{ type: "capture_submit", username: "", password: "fresh-pass", changing: true, hints: {} }]);
     controller.stop();
   });
 

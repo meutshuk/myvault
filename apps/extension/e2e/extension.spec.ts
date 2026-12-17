@@ -80,6 +80,8 @@ test("offers to save a new login, and saves it", async ({ ext }) => {
   await bar.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await ext.call<Entry[]>({ type: "list" })).some((e) => e.username === "new@site.test")).toBe(true);
   const saved = (await ext.call<Entry[]>({ type: "list" })).find((e) => e.username === "new@site.test")!;
+  // Named after the site (what its page calls itself), not its address.
+  expect(saved.name).toBe("Fixture Co");
   expect(await ext.call({ type: "view", id: saved.id })).toMatchObject({ password: "brand-new-pass" });
   await expect.poll(() => ext.frame(page, "save-bar")).toBeUndefined();
 });

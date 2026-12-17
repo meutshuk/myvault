@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { siteNameFor } from "../../src/background/siteName";
 import { IpcError } from "../../src/popup/ipc";
 import { splitExpiry, strengthLabel } from "../../src/popup/items";
 import { Editor } from "../../src/popup/screens/Editor";
@@ -11,6 +12,12 @@ vi.mock("../../src/popup/ipc", async (original) => ({
   send: (message: unknown) => send(message),
 }));
 
+const suggest = vi.fn();
+vi.mock("../../src/popup/activeTab", async (original) => ({
+  ...(await original<typeof import("../../src/popup/activeTab")>()),
+  suggestedSiteName: (url: string) => suggest(url),
+}));
+
 const folders = [{ id: "f1", name: "Work", item_type: "folder" }] as never[];
 
 function setup(props: Partial<React.ComponentProps<typeof Editor>> = {}) {
@@ -20,6 +27,7 @@ function setup(props: Partial<React.ComponentProps<typeof Editor>> = {}) {
 }
 
 beforeEach(() => {
+  suggest.mockReset().mockImplementation(async (url: string) => siteNameFor(url));
   send.mockReset();
   send.mockImplementation(async (message: { type: string }) => {
     switch (message.type) {
@@ -57,6 +65,34 @@ describe("NewItem", () => {
   it("has no quick add when the tab is not a web page", () => {
     render(<NewItem tabUrl={null} onBack={() => {}} onPick={() => {}} />);
     expect(screen.queryByRole("button", { name: "Add Login" })).not.toBeInTheDocument();
+  });
+});
+
+describe("naming a new login after the open site", () => {
+  it("starts with the plain domain, not the address", () => {
+    setup({ prefillUrl: "https://accounts.google.com/v3/signin/identifier?flow=x", tabUrl: null });
+    expect(screen.getByLabelText("Item name")).toHaveValue("google.com");
+  });
+
+  it("switches to what the page calls itself once it answers", async () => {
+    suggest.mockResolvedValue("GitHub");
+    setup({ prefillUrl: "https://github.com/login", tabUrl: null });
+    await waitFor(() => expect(screen.getByLabelText("Item name")).toHaveValue("GitHub"));
+  });
+
+  it("leaves a name the person typed while the page was still answering", async () => {
+    let answer!: (name: string) => void;
+    suggest.mockReturnValue(new Promise<string>((resolve) => (answer = resolve)));
+    setup({ prefillUrl: "https://github.com/login", tabUrl: null });
+    fireEvent.change(screen.getByLabelText("Item name"), { target: { value: "My work GitHub" } });
+    answer("GitHub");
+    await Promise.resolve();
+    expect(screen.getByLabelText("Item name")).toHaveValue("My work GitHub");
+  });
+
+  it("looks nothing up for a login that has no site", () => {
+    setup({ prefillUrl: undefined });
+    expect(suggest).not.toHaveBeenCalled();
   });
 });
 
