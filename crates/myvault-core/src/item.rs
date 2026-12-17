@@ -43,10 +43,19 @@ pub struct SshHostKey {
     pub added_at: String,
 }
 
-/// Data every item carries besides its own fields: where it is filed and which files it
-/// holds. It is flattened into the payload JSON, so `favorite`, `folder_id` and
-/// `attachments` sit next to `name`, and payloads written before these existed still
-/// decode (each falls back to its default).
+/// The most a site icon may take, counting the whole `data:` URL. A 32x32 PNG is 1-3 KiB;
+/// the limit keeps one item from carrying a large file into every list and every sync.
+pub const MAX_ICON_LEN: usize = 12 * 1024;
+
+const ICON_PREFIX: &str = "data:image/png;base64,";
+
+/// The first bytes of any PNG (`\x89PNG\r\n\x1a\n`), in base64.
+const PNG_SIGNATURE_B64: &str = "iVBORw0KGgo";
+
+/// Data every item carries besides its own fields: where it is filed, which files it
+/// holds and a small picture of its site. It is flattened into the payload JSON, so
+/// `favorite`, `folder_id`, `attachments` and `icon` sit next to `name`, and payloads
+/// written before these existed still decode (each falls back to its default).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ItemMeta {
     #[serde(default)]
@@ -56,6 +65,23 @@ pub struct ItemMeta {
     /// The files attached to the item. Only the attachment commands change this.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentRef>,
+    /// A small picture of the site a login belongs to, as a `data:image/png;base64,` URL.
+    /// The browser extension sets it from the page it saved the login on, so nobody else is
+    /// asked for it. It is only for show: nothing matches or fills by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// Whether `icon` is a small PNG in a `data:` URL, and nothing else. The apps show it in an
+/// `<img>`, so anything else (another type, SVG, a web address) is refused.
+fn valid_icon(icon: &str) -> bool {
+    icon.len() <= MAX_ICON_LEN
+        && icon.strip_prefix(ICON_PREFIX).is_some_and(|data| {
+            data.starts_with(PNG_SIGNATURE_B64)
+                && data
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+        })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -150,6 +176,7 @@ static NO_META: ItemMeta = ItemMeta {
     favorite: false,
     folder_id: None,
     attachments: Vec::new(),
+    icon: None,
 };
 
 fn default_schema_version() -> u32 {
@@ -362,6 +389,13 @@ impl ItemPayload {
         if let ItemPayload::Login { totp, .. } = self {
             *totp = totp::normalize(totp);
         }
+        if let Some(meta) = self.meta_mut() {
+            meta.icon = meta
+                .icon
+                .take()
+                .map(|icon| icon.trim().to_string())
+                .filter(|icon| !icon.is_empty());
+        }
         if let ItemPayload::Card {
             cardholder_name,
             number,
@@ -383,6 +417,14 @@ impl ItemPayload {
 
     pub fn validate(&self) -> Result<()> {
         if self.name().trim().is_empty() {
+            return Err(CoreError::InvalidInput);
+        }
+        if self
+            .meta()
+            .icon
+            .as_deref()
+            .is_some_and(|icon| !valid_icon(icon))
+        {
             return Err(CoreError::InvalidInput);
         }
         match self {
@@ -553,6 +595,8 @@ pub struct ListEntry {
     pub has_totp: bool,
     /// A card's expiry as `MM/YY`, for the row's second line.
     pub expiry: Option<String>,
+    /// The site's small picture (a `data:` URL), if the login has one. Not a secret.
+    pub icon: Option<String>,
 }
 
 pub fn list_entry(plaintext: &[u8]) -> Result<ListEntry> {
@@ -581,6 +625,7 @@ pub fn list_entry(plaintext: &[u8]) -> Result<ListEntry> {
         folder_id: payload.meta().folder_id.clone(),
         has_totp,
         expiry,
+        icon: payload.meta().icon.clone(),
     })
 }
 
@@ -728,5 +773,96 @@ mod tests {
         assert_eq!(entry.expiry.as_deref(), Some("08/28"));
         let text = format!("{entry:?}");
         assert!(text.contains("1111") && !text.contains("4111111111111111"));
+    }
+
+    /// A real 1x1 PNG, as the browser extension would store a site's icon.
+    const PNG_ICON: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    fn login_fields(extra: Value) -> Value {
+        let mut fields = json!({
+            "type": "login", "name": "GitHub", "username": "alex", "password": "pw",
+            "urls": ["https://github.com"], "notes": "", "totp": ""
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            fields[key] = value.clone();
+        }
+        fields
+    }
+
+    #[test]
+    fn a_login_can_carry_a_small_png_icon_that_shows_in_the_list_and_the_view() {
+        let (_, plain) = new_item_json(&login_fields(json!({"icon": PNG_ICON}))).unwrap();
+        assert_eq!(list_entry(&plain).unwrap().icon.as_deref(), Some(PNG_ICON));
+        assert_eq!(redacted_view(&plain).unwrap()["icon"], PNG_ICON);
+    }
+
+    #[test]
+    fn an_item_without_an_icon_writes_no_icon_key_so_older_apps_see_the_same_payload() {
+        let (_, plain) = new_item_json(&login_fields(json!({}))).unwrap();
+        let value: Value = serde_json::from_slice(&plain).unwrap();
+        assert!(value.get("icon").is_none());
+        assert_eq!(list_entry(&plain).unwrap().icon, None);
+        // And a payload written before icons existed still decodes.
+        assert_eq!(list_entry(&login_json()).unwrap().icon, None);
+    }
+
+    #[test]
+    fn an_icon_that_is_not_a_small_png_data_url_is_refused() {
+        let too_big = format!(
+            "data:image/png;base64,iVBORw0KGgo{}",
+            "A".repeat(MAX_ICON_LEN)
+        );
+        for bad in [
+            "https://github.com/favicon.ico",
+            "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+            "data:image/png;base64,",
+            "data:image/png;base64,not base64!",
+            "data:image/png;base64,AAAAAAAAAAAA", // base64, but not a PNG
+            "javascript:alert(1)",
+            too_big.as_str(),
+        ] {
+            let result = new_item_json(&login_fields(json!({"icon": bad})));
+            assert!(
+                matches!(result, Err(CoreError::InvalidInput)),
+                "accepted {bad:.40}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_icon_is_the_same_as_none() {
+        let (_, plain) = new_item_json(&login_fields(json!({"icon": "  "}))).unwrap();
+        assert_eq!(list_entry(&plain).unwrap().icon, None);
+        let value: Value = serde_json::from_slice(&plain).unwrap();
+        assert!(value.get("icon").is_none());
+    }
+
+    #[test]
+    fn a_patch_can_set_and_clear_the_icon_and_touches_nothing_else() {
+        let with_icon = patch_item_json(&login_json(), &json!({"icon": PNG_ICON})).unwrap();
+        let value: Value = serde_json::from_slice(&with_icon).unwrap();
+        assert_eq!(value["icon"], PNG_ICON);
+        assert_eq!(value["password"], "old-pass");
+        assert_eq!(value["attachments"][0]["id"], "a1");
+        assert_eq!(value["from_a_newer_app"], json!({"keep": [1, 2, 3]}));
+
+        // Editing something else leaves the icon alone.
+        let later = patch_item_json(&with_icon, &json!({"password": "newer"})).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&later).unwrap()["icon"],
+            PNG_ICON
+        );
+
+        // Clearing it works, and a bad one is refused without changing the item.
+        let cleared = patch_item_json(&with_icon, &json!({"icon": null})).unwrap();
+        assert_eq!(list_entry(&cleared).unwrap().icon, None);
+        assert!(patch_item_json(&with_icon, &json!({"icon": "http://x/y.png"})).is_err());
+    }
+
+    #[test]
+    fn a_copy_for_a_sync_conflict_keeps_the_icon() {
+        let (_, plain) = new_item_json(&login_fields(json!({"icon": PNG_ICON}))).unwrap();
+        let copy = copy_item_json(&plain, " (conflict)").unwrap();
+        assert_eq!(list_entry(&copy).unwrap().icon.as_deref(), Some(PNG_ICON));
     }
 }
