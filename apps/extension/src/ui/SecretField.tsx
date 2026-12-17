@@ -14,6 +14,7 @@ type Props = {
   labelAction?: ReactNode;
   error?: string;
   hint?: string;
+  inputMode?: "numeric" | "text";
 };
 
 /** A masked input with a show/hide button and a Caps Lock warning. */

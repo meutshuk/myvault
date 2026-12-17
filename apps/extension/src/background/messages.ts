@@ -2,6 +2,14 @@
 // of each one; nothing a web page can reach is in `ExtensionMessage`.
 import type { Settings } from "./settings";
 
+export type PasswordOptions = {
+  length: number;
+  uppercase: boolean;
+  lowercase: boolean;
+  digits: boolean;
+  symbols: boolean;
+};
+
 /** Messages from our own pages: the popup, settings, and our iframes inside web pages. */
 export type ExtensionMessage =
   | { type: "status" }
@@ -16,6 +24,9 @@ export type ExtensionMessage =
   | { type: "create"; fields: Record<string, unknown> }
   | { type: "update"; id: string; edit: Record<string, unknown> }
   | { type: "remove"; id: string }
+  | { type: "generate_password"; options: PasswordOptions }
+  | { type: "password_strength"; password: string }
+  | { type: "check_totp"; secret: string }
   | { type: "sync_now" }
   | { type: "sync_status" }
   | { type: "get_settings" }
@@ -35,7 +46,7 @@ export type Reply<T = unknown> = { ok: true; data: T } | { ok: false; error: str
 
 export const EXTENSION_TYPES: ReadonlySet<string> = new Set<ExtensionMessage["type"]>([
   "status", "sign_in", "unlock", "lock", "sign_out", "list", "matches", "view", "totp",
-  "create", "update", "remove", "sync_now", "sync_status", "get_settings", "set_settings",
+  "create", "update", "remove", "generate_password", "password_strength", "check_totp", "sync_now", "sync_status", "get_settings", "set_settings",
   "mint_fill_token",
 ]);
 

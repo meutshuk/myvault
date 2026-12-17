@@ -8,6 +8,7 @@
 //    search or read items, and get a password only for one item the person just chose.
 import type { Browser } from "wxt/browser";
 
+import type { Core } from "./core";
 import type { IndexEntry, VaultIndex } from "./index";
 import type { ItemsService } from "./items";
 import { anyUrlMatches } from "./match";
@@ -25,6 +26,7 @@ type FillToken = { itemId: string; tabId: number; frameId: number; expires: numb
 export type PendingCapture = { origin: string; username: string; password: string; at: number };
 
 type Deps = {
+  core: () => Promise<Core>;
   runtimeId: string;
   /** e.g. "chrome-extension://abc/" or "moz-extension://uuid/" */
   extensionBase: string;
@@ -106,10 +108,26 @@ export class Router {
         case "totp":
           return done(await items.totp(message.id, Math.floor(this.now() / 1000)));
         case "create":
-          return done({ id: await items.create(message.fields) });
+          return await this.invalidAsCode(async () => done({ id: await items.create(message.fields) }));
         case "update":
-          await items.update(message.id, message.edit);
-          return done(null);
+          return await this.invalidAsCode(async () => {
+            await items.update(message.id, message.edit);
+            return done(null);
+          });
+        case "generate_password": {
+          session.unlocked();
+          const core = await this.deps.core();
+          const options = JSON.stringify(message.options);
+          return done({ password: core.generate_password(options), bits: core.options_entropy_bits(options) });
+        }
+        case "password_strength":
+          return done({ bits: (await this.deps.core()).password_entropy_bits(String(message.password)) });
+        case "check_totp":
+          try {
+            return done({ secret: (await this.deps.core()).normalize_totp_secret(String(message.secret)) });
+          } catch {
+            return fail("invalid_totp");
+          }
         case "remove":
           await items.remove(message.id);
           return done(null);
@@ -126,6 +144,16 @@ export class Router {
       }
     } catch (error) {
       return fail(error instanceof SessionError ? error.code : error instanceof Error ? error.name : "error");
+    }
+  }
+
+  /** The core refuses an item with bad details; say so in one code instead of its message. */
+  private async invalidAsCode(run: () => Promise<Reply>): Promise<Reply> {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof SessionError || (error instanceof Error && error.name === "ItemNotFoundError")) throw error;
+      return fail("invalid_item");
     }
   }
 

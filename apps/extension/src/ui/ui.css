@@ -354,3 +354,317 @@ button:disabled {
     transition: none !important;
   }
 }
+
+/* Screens */
+.mv-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.mv-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.mv-sub {
+  margin: var(--space-1) 0 0;
+  color: var(--on-surface-variant);
+  font-size: var(--text-sm);
+}
+
+.mv-card {
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+
+.mv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.mv-tag {
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.mv-account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-container-low);
+  font-size: var(--text-sm);
+  word-break: break-all;
+}
+
+.mv-link {
+  align-self: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--secondary);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+}
+
+.mv-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface-variant);
+  font-size: 11px;
+}
+
+/* Vault list */
+.mv-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mv-search .mv-input-icon {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+.mv-search .mv-input {
+  width: 100%;
+  padding: 8px 12px 8px 34px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest);
+}
+.mv-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--on-surface-variant);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+.mv-select {
+  max-width: 150px;
+  padding: 2px 6px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest);
+  font-size: 11px;
+  text-transform: none;
+}
+.mv-match {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+.mv-match .mv-row {
+  border: 0;
+  padding: var(--space-1) var(--space-1);
+}
+.mv-chips {
+  display: flex;
+  gap: var(--space-2);
+}
+.mv-star {
+  color: var(--warning);
+}
+.mv-empty {
+  margin: var(--space-4) 0;
+  text-align: center;
+  color: var(--on-surface-variant);
+  font-size: var(--text-sm);
+}
+
+/* Item detail */
+.mv-itemhead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.mv-row-glyph-lg {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+}
+.mv-title-sm {
+  font-size: 20px;
+  line-height: 26px;
+  word-break: break-word;
+}
+.mv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.mv-tag-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  font-size: 11px;
+  font-weight: 500;
+}
+.mv-fields {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.mv-fields > * + *,
+.mv-fields > .mv-fieldrow + .mv-fieldrow {
+  border-top: 1px solid var(--outline-variant);
+}
+.mv-fieldrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.mv-card:not(.mv-fields) > .mv-fieldrow {
+  padding: 0;
+}
+.mv-fieldrow-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.mv-fieldrow-label {
+  color: var(--on-surface-variant);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+}
+.mv-fieldrow-value {
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.mv-fieldrow-actions {
+  display: flex;
+  flex: none;
+}
+.mv-url {
+  display: block;
+  margin-top: var(--space-1);
+}
+.mv-fields .mv-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+}
+.mv-confirm {
+  padding: var(--space-3);
+  border: 1px solid var(--error);
+  border-radius: var(--radius-lg);
+  background: var(--error-container);
+  color: var(--on-error-container);
+  font-size: var(--text-sm);
+}
+.mv-confirm p {
+  margin: 0 0 var(--space-3);
+}
+
+/* Editor */
+.mv-select-wide {
+  width: 100%;
+  max-width: none;
+  padding: 8px 10px;
+  font-size: var(--text-sm);
+}
+.mv-textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.mv-link-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+.mv-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+/* Generator and settings */
+.mv-generated {
+  display: block;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-container-low);
+  font-size: 15px;
+  word-break: break-all;
+  user-select: all;
+}
+.mv-slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.mv-slider input {
+  width: 100%;
+  accent-color: var(--primary);
+}
+.mv-check,
+.mv-radio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+.mv-radio {
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+.mv-radio small {
+  display: block;
+  color: var(--on-surface-variant);
+  font-size: 11px;
+}
+.mv-check input,
+.mv-radio input {
+  accent-color: var(--primary);
+}
+.mv-syncline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--on-surface-variant);
+  font-size: var(--text-sm);
+}
