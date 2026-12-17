@@ -1,10 +1,9 @@
 mod attachments;
-mod card;
 mod clipboard;
 mod commands;
+pub use myvault_core::{card, generator, totp};
 mod crypto;
 mod error;
-mod generator;
 mod impex;
 mod logging;
 mod recovery;
@@ -12,7 +11,6 @@ mod ssh;
 mod state;
 mod storage;
 mod sync;
-mod totp;
 mod vault;
 
 use std::time::Duration;

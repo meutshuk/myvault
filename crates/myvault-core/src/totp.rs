@@ -5,12 +5,13 @@
 //! value; the secret is never sent to the webview.
 
 use std::ops::RangeInclusive;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use totp_rs::{Builder, Secret, Totp};
 
-use crate::error::{AppError, Result};
+use crate::error::{CoreError, Result};
 
 /// 80 bits, the size Google Authenticator and many sites hand out. totp-rs's checked
 /// constructor insists on 128, which would refuse those, so the checks are done here.
@@ -52,9 +53,9 @@ pub fn normalize(input: &str) -> String {
 fn parse(input: &str) -> Result<Totp> {
     let input = normalize(input);
     let totp = if is_link(&input) {
-        Totp::from_url_unchecked(&input).map_err(|_| AppError::InvalidTotp)?
+        Totp::from_url_unchecked(&input).map_err(|_| CoreError::InvalidTotp)?
     } else {
-        let secret = Secret::try_from_base32(&input).map_err(|_| AppError::InvalidTotp)?;
+        let secret = Secret::try_from_base32(&input).map_err(|_| CoreError::InvalidTotp)?;
         Builder::new().with_secret(secret).build_noncompliant()
     };
     // Only SHA-1, SHA-256 and SHA-512 exist in this build, so the algorithm is
@@ -63,7 +64,7 @@ fn parse(input: &str) -> Result<Totp> {
         || !DIGITS.contains(&totp.digits())
         || !PERIOD_SECS.contains(&totp.step())
     {
-        return Err(AppError::InvalidTotp);
+        return Err(CoreError::InvalidTotp);
     }
     Ok(totp)
 }
@@ -87,10 +88,13 @@ pub fn code_at(input: &str, unix_time: u64) -> Result<TotpCode> {
     })
 }
 
+/// Not built for WebAssembly, where there is no system clock: callers pass the time
+/// to `code_at` instead.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn current_code(input: &str) -> Result<TotpCode> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| AppError::Internal)?
+        .map_err(|_| CoreError::Internal)?
         .as_secs();
     code_at(input, now)
 }
@@ -188,7 +192,7 @@ mod tests {
     fn nothing_is_valid_as_no_codes() {
         assert!(validate("").is_ok());
         assert!(validate("   ").is_ok());
-        assert!(matches!(code_at("", 0), Err(AppError::InvalidTotp)));
+        assert!(matches!(code_at("", 0), Err(CoreError::InvalidTotp)));
     }
 
     #[test]
@@ -211,7 +215,7 @@ mod tests {
             "https://example.com/?secret=JBSWY3DPEHPK3PXP",
         ] {
             assert!(
-                matches!(validate(bad), Err(AppError::InvalidTotp)),
+                matches!(validate(bad), Err(CoreError::InvalidTotp)),
                 "{bad:?} should be rejected"
             );
         }

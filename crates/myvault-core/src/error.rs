@@ -7,6 +7,12 @@ pub enum CoreError {
     Crypto,
     #[error("decryption failed")]
     Decryption,
+    #[error("invalid input")]
+    InvalidInput,
+    #[error("invalid 2FA secret")]
+    InvalidTotp,
+    #[error("internal error")]
+    Internal,
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

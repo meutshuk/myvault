@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::random_bytes;
-use crate::error::{AppError, Result};
+use crate::error::{CoreError, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PasswordOptions {
@@ -31,7 +31,7 @@ const SYMBOLS: &[u8] = b"!@#$%^&*()-_=+[]{};:,.?";
 
 fn uniform(upper: u32) -> Result<u32> {
     if upper == 0 {
-        return Err(AppError::InvalidInput);
+        return Err(CoreError::InvalidInput);
     }
     let zone = u32::MAX - (u32::MAX % upper);
     loop {
@@ -44,7 +44,7 @@ fn uniform(upper: u32) -> Result<u32> {
 
 pub fn generate_password(options: &PasswordOptions) -> Result<String> {
     if options.length < 8 || options.length > 128 {
-        return Err(AppError::InvalidInput);
+        return Err(CoreError::InvalidInput);
     }
 
     let mut sets: Vec<&[u8]> = Vec::new();
@@ -61,7 +61,7 @@ pub fn generate_password(options: &PasswordOptions) -> Result<String> {
         sets.push(SYMBOLS);
     }
     if sets.is_empty() {
-        return Err(AppError::InvalidInput);
+        return Err(CoreError::InvalidInput);
     }
 
     let pool: Vec<u8> = sets.iter().flat_map(|set| set.iter().copied()).collect();
@@ -80,7 +80,7 @@ pub fn generate_password(options: &PasswordOptions) -> Result<String> {
         chars.swap(i, j);
     }
 
-    String::from_utf8(chars).map_err(|_| AppError::Internal)
+    String::from_utf8(chars).map_err(|_| CoreError::Internal)
 }
 
 #[cfg(test)]
@@ -130,7 +130,7 @@ mod tests {
         };
         assert!(matches!(
             generate_password(&short),
-            Err(AppError::InvalidInput)
+            Err(CoreError::InvalidInput)
         ));
 
         let long = PasswordOptions {
@@ -139,7 +139,7 @@ mod tests {
         };
         assert!(matches!(
             generate_password(&long),
-            Err(AppError::InvalidInput)
+            Err(CoreError::InvalidInput)
         ));
     }
 
@@ -154,7 +154,7 @@ mod tests {
         };
         assert!(matches!(
             generate_password(&options),
-            Err(AppError::InvalidInput)
+            Err(CoreError::InvalidInput)
         ));
     }
 

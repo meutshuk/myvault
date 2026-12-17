@@ -72,6 +72,9 @@ impl From<myvault_core::CoreError> for AppError {
         match error {
             myvault_core::CoreError::Crypto => AppError::Crypto,
             myvault_core::CoreError::Decryption => AppError::Decryption,
+            myvault_core::CoreError::InvalidInput => AppError::InvalidInput,
+            myvault_core::CoreError::InvalidTotp => AppError::InvalidTotp,
+            myvault_core::CoreError::Internal => AppError::Internal,
         }
     }
 }

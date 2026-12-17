@@ -159,7 +159,7 @@ pub fn item_totp(state: State<AppState>, id: String) -> Result<TotpCode> {
 
 #[tauri::command]
 pub fn generator_generate(options: PasswordOptions) -> Result<String> {
-    generator::generate_password(&options)
+    Ok(generator::generate_password(&options)?)
 }
 
 #[tauri::command]
