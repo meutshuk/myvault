@@ -26,6 +26,9 @@ pub struct ItemIndexEntry {
     pub subtitle: Option<String>,
     pub favorite: bool,
     pub folder_id: Option<String>,
+    /// A small picture of the site (a PNG `data:` URL) the browser extension saved with a login.
+    /// Cosmetic and not a secret; the editor never sets it (see `save_edited_item`).
+    pub icon: Option<String>,
     pub updated_at: String,
 }
 
@@ -458,15 +461,22 @@ pub fn save_edited_item(
     payload: &ItemPayload,
 ) -> Result<String> {
     let mut payload = payload.clone();
-    let kept = match &id {
-        Some(existing) => get_item(conn, session, existing)?
-            .meta()
-            .attachments
-            .clone(),
-        None => Vec::new(),
+    // What the editor does not own: the files an item holds (the attachment commands change
+    // those) and the site icon (the browser extension sets it). Both come from what is stored,
+    // never from what the editor sent, so an edit neither loses them nor invents them.
+    let (attachments, icon) = match &id {
+        Some(existing) => {
+            let stored = get_item(conn, session, existing)?;
+            (
+                stored.meta().attachments.clone(),
+                stored.meta().icon.clone(),
+            )
+        }
+        None => (Vec::new(), None),
     };
     if let Some(meta) = payload.meta_mut() {
-        meta.attachments = kept;
+        meta.attachments = attachments;
+        meta.icon = icon;
     }
     save_item(conn, session, id, &payload)
 }
@@ -555,6 +565,7 @@ fn index_entry(key: &Key, record: &ItemRecord) -> Result<ItemIndexEntry> {
         subtitle: payload.subtitle(),
         favorite: payload.meta().favorite,
         folder_id: payload.meta().folder_id.clone(),
+        icon: payload.meta().icon.clone(),
         updated_at: record.updated_at.clone(),
     })
 }
@@ -935,6 +946,84 @@ mod tests {
 
         let back: ItemPayload = serde_json::from_value(value).unwrap();
         assert_eq!(back, payload);
+    }
+
+    /// A real 1x1 PNG, as the browser extension stores a site's icon.
+    const ICON: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    #[test]
+    fn a_site_icon_set_by_the_extension_shows_in_the_list() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let mut with_icon = login("GitHub");
+        with_icon.meta_mut().unwrap().icon = Some(ICON.to_string());
+        let with_id = save_item(&conn, &session, None, &with_icon).unwrap();
+        let without_id = save_item(&conn, &session, None, &login("Plain")).unwrap();
+
+        let list = list_items(&conn, &session).unwrap();
+        let icon_of = |id: &str| {
+            list.iter()
+                .find(|entry| entry.id == id)
+                .unwrap()
+                .icon
+                .clone()
+        };
+        assert_eq!(icon_of(&with_id).as_deref(), Some(ICON));
+        assert_eq!(icon_of(&without_id), None);
+    }
+
+    #[test]
+    fn an_icon_that_is_not_a_small_png_is_refused() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        for bad in [
+            "https://github.com/favicon.ico",
+            "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+        ] {
+            let mut payload = login("GitHub");
+            payload.meta_mut().unwrap().icon = Some(bad.to_string());
+            assert!(matches!(
+                save_item(&conn, &session, None, &payload),
+                Err(AppError::InvalidInput)
+            ));
+        }
+    }
+
+    #[test]
+    fn editing_a_login_in_the_editor_keeps_the_icon_the_extension_gave_it() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let mut original = login("GitHub");
+        original.meta_mut().unwrap().icon = Some(ICON.to_string());
+        let id = save_item(&conn, &session, None, &original).unwrap();
+
+        // The editor knows nothing of icons: it sends the form back as it built it.
+        let mut edited = login("GitHub (work)");
+        edited.meta_mut().unwrap().favorite = true;
+        save_edited_item(&conn, &session, Some(id.clone()), &edited).unwrap();
+
+        let saved = get_item(&conn, &session, &id).unwrap();
+        assert_eq!(saved.name(), "GitHub (work)");
+        assert!(saved.meta().favorite);
+        assert_eq!(saved.meta().icon.as_deref(), Some(ICON));
+    }
+
+    #[test]
+    fn the_editor_cannot_set_or_swap_an_icon() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("Plain")).unwrap();
+
+        let mut edited = login("Plain");
+        edited.meta_mut().unwrap().icon = Some(ICON.to_string());
+        save_edited_item(&conn, &session, Some(id.clone()), &edited).unwrap();
+        assert_eq!(get_item(&conn, &session, &id).unwrap().meta().icon, None);
+
+        let new_id = save_edited_item(&conn, &session, None, &edited).unwrap();
+        assert_eq!(
+            get_item(&conn, &session, &new_id).unwrap().meta().icon,
+            None
+        );
     }
 
     #[test]

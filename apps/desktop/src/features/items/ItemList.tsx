@@ -56,7 +56,7 @@ export function ItemList({
             aria-current={item.id === selectedId}
             onClick={() => onSelect(item.id)}
           >
-            <ItemGlyph type={item.item_type} />
+            <ItemGlyph type={item.item_type} icon={item.icon} />
             <span className="row-text">
               <span className="row-top">
                 <span className="row-name">{item.name}</span>

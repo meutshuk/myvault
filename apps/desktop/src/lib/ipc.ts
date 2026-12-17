@@ -20,12 +20,14 @@ export type AttachmentInfo = AttachmentRef & { state: AttachmentState };
 /**
  * Data every item carries besides its own fields. Missing means "not a favorite, no
  * folder, no files". Files change only through the attachment commands; whatever an
- * editor sends back for `attachments` is ignored.
+ * editor sends back for `attachments` is ignored. The same goes for `icon`: a small picture
+ * of the site (a PNG data URL) that the browser extension saves with a login. Only shown.
  */
 export type ItemMeta = {
   favorite?: boolean;
   folder_id?: string | null;
   attachments?: AttachmentRef[];
+  icon?: string | null;
 };
 
 export type LoginItem = ItemMeta & {
@@ -104,6 +106,8 @@ export type ItemIndexEntry = {
   subtitle?: string | null;
   favorite?: boolean;
   folder_id?: string | null;
+  /** A small picture of the site a login belongs to (a PNG data URL), if it has one. */
+  icon?: string | null;
   updated_at: string;
 };
 

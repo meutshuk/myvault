@@ -20,7 +20,7 @@ export function DetailHeader({ item, kind, folderName, onToggleFavorite, onEdit,
   return (
     <header className="detail-head">
       <div className="detail-identity">
-        <ItemGlyph type={item.type} size="large" />
+        <ItemGlyph type={item.type} size="large" icon={item.icon} />
         <div className="detail-heading">
           <div className="detail-meta">
             <span className="detail-kind">{kind}</span>

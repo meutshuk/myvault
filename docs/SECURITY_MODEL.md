@@ -284,6 +284,7 @@ background accepts only from the extension origin.
 | One-time codes | Filled only on the next page after a fill from the same item on the same site, within 5 minutes. Otherwise the user copies it |
 | Save and update prompts | Shown by an extension iframe. Pending credentials sit in `storage.session` per tab for at most 2 minutes. The password is never sent back to the page. "Never for this site" is stored |
 | Page DOM | Extension UI is built with `textContent` or React, never `innerHTML` with vault or page data |
+| Site names and icons | A login saved from a page is named after the site (what the page calls itself, else its registrable domain). The page's own short text is only ever a label: the background cleans and caps it. The icon is read by the content script from the page the person is already on, only from that page's own origin and without cookies, so no third party learns which sites are in the vault. It is drawn to a 32x32 PNG and stored inside the encrypted item. The background and the core both accept only a small PNG `data:` URL, so a bad icon is dropped and cannot stop a save. It is cosmetic: nothing is ever matched, filled or trusted by it |
 
 ### Other extension policies
 

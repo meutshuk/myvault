@@ -54,6 +54,14 @@ drops its bytes at once and leaves the row as `pending_delete` until the server 
 been told. Only the attachment commands change the list; saving an item from the
 editor keeps the stored list, and importing items starts them without files.
 
+A login may also carry `icon`: a small picture of its site as a
+`data:image/png;base64,...` URL (at most 12 KiB, PNG only, no SVG or web address),
+flattened next to `favorite` and `folder_id` and omitted when there is none. It is a
+new optional field, so `schema_version` did not change and older payloads decode as
+before. The browser extension sets it from the page the login was saved on; the apps
+only show it. Saving an item from the desktop editor keeps the stored icon and ignores
+whatever the editor sends, as it does for `attachments`.
+
 Trusted SSH host keys are not a separate table: they live in the encrypted
 `ssh_host` payload as `host_keys: [{ key_type, fingerprint, added_at }]`, so they
 sync with the host in Phase 3 and require no local-only trust store.
