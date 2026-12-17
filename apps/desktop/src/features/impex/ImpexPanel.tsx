@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { api, toMessage, type ImportSummary } from "../../lib/ipc";
 
 type Props = {
@@ -247,9 +248,9 @@ export function ImpexPanel({ onImported }: Props) {
           )}
 
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={importBusy || !content.trim()}>
+            <Button variant="primary" type="submit" disabled={importBusy || !content.trim()}>
               {importBusy ? "Importing…" : "Import items"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -297,13 +298,13 @@ export function ImpexPanel({ onImported }: Props) {
               </p>
             )}
             <div className="form-actions">
-              <button
+              <Button
+                variant="primary"
                 type="submit"
-                className="btn btn-primary"
                 disabled={exportBusy || exportPassphrase.length < 8 || exportPassphrase !== exportConfirm}
               >
                 {exportBusy ? "Exporting…" : "Download encrypted backup"}
-              </button>
+              </Button>
             </div>
           </form>
 
@@ -327,14 +328,13 @@ export function ImpexPanel({ onImported }: Props) {
               </p>
             )}
             <div className="form-actions">
-              <button
-                type="button"
-                className="btn btn-danger"
+              <Button
+                variant="danger"
                 disabled={csvBusy || !csvConfirmed}
                 onClick={submitCsvExport}
               >
                 {csvBusy ? "Exporting…" : "Export plaintext CSV"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

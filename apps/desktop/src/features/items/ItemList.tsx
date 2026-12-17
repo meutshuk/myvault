@@ -1,5 +1,6 @@
 import { Icon } from "../../components/Icon";
 import { ItemGlyph } from "../../components/ItemGlyph";
+import { Button } from "../../components/Button";
 import { formatAgo } from "../../lib/format";
 import type { ItemIndexEntry } from "../../lib/ipc";
 import { useNow } from "../../lib/useNow";
@@ -75,9 +76,9 @@ export function ItemList({
           <div className="list-empty" role="status">
             <p className="list-empty-title">Nothing matches “{query.trim()}”</p>
             <p className="hint">Search looks at names, usernames, websites and hostnames.</p>
-            <button type="button" className="btn btn-small" onClick={onClearQuery}>
+            <Button size="small" onClick={onClearQuery}>
               Clear search
-            </button>
+            </Button>
           </div>
         )}
         {items.length === 0 && !searching && totalCount === 0 && (

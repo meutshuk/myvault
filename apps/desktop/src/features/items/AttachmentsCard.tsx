@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { formatBytes } from "../../lib/format";
 import { api, toMessage, type AttachmentInfo } from "../../lib/ipc";
 
@@ -109,10 +110,10 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
           Attachments
         </span>
         {manage && (
-          <button type="button" className="btn btn-small" onClick={addFile} disabled={busy}>
+          <Button size="small" onClick={addFile} disabled={busy}>
             <Icon name="plus" size={16} />
             Add file
-          </button>
+          </Button>
         )}
       </div>
 
@@ -132,40 +133,39 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
                 </div>
                 {manage && !confirming && (
                   <div className="attachment-actions">
-                    <button
-                      type="button"
-                      className="btn btn-small"
+                    <Button
+                      size="small"
                       onClick={() => saveFile(file)}
                       disabled={busy || file.state === "missing"}
                       aria-label={`Save ${file.file_name} as…`}
                       title={file.state === "missing" ? "Not downloaded to this device yet" : undefined}
                     >
                       Save as…
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger"
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="small"
                       onClick={() => setConfirmingRemove(file.id)}
                       disabled={busy}
                       aria-label={`Remove ${file.file_name}`}
                     >
                       Remove
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {manage && confirming && (
                   <div className="attachment-confirm" role="alertdialog" aria-label={`Remove ${file.file_name}?`}>
                     <span>Remove from all your devices?</span>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger-solid"
+                    <Button
+                      variant="danger-solid"
+                      size="small"
                       onClick={() => removeFile(file)}
                     >
                       Remove file
-                    </button>
-                    <button type="button" className="btn btn-small" onClick={() => setConfirmingRemove(null)} autoFocus>
+                    </Button>
+                    <Button size="small" onClick={() => setConfirmingRemove(null)} autoFocus>
                       Keep it
-                    </button>
+                    </Button>
                   </div>
                 )}
               </li>

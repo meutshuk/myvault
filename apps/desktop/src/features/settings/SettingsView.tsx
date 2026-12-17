@@ -1,4 +1,5 @@
 import { Icon, type IconName } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import type { Settings } from "../../lib/ipc";
 import { ImpexPanel } from "../impex/ImpexPanel";
 import { AccountPanel } from "../sync/AccountPanel";
@@ -35,10 +36,10 @@ export function SettingsView({
   return (
     <div className="settings-screen">
       <header className="settings-head">
-        <button type="button" className="btn btn-small" onClick={onClose}>
+        <Button size="small" onClick={onClose}>
           <Icon name="back" size={16} />
           Back to vault
-        </button>
+        </Button>
         <h1 className="settings-title">Settings</h1>
       </header>
       <div className="settings-layout">

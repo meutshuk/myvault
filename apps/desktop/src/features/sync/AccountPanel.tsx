@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { formatDate, formatRelative } from "../../lib/format";
 import { api, toMessage, type SyncDevice, type SyncStatus } from "../../lib/ipc";
 import { SignOutConfirm } from "./SignOutConfirm";
@@ -191,13 +192,13 @@ export function AccountPanel({ onChanged }: Props) {
               <span className="settings-help">Syncs with {status.server_url}</span>
             </span>
             <span className="account-actions">
-              <button type="button" className="btn" onClick={syncNow} disabled={busy !== null}>
+              <Button onClick={syncNow} disabled={busy !== null}>
                 <Icon name="sync" />
                 {busy === "sync" ? "Syncing…" : "Sync now"}
-              </button>
-              <button type="button" className="btn btn-danger" onClick={() => void openSignOut()}>
+              </Button>
+              <Button variant="danger" onClick={() => void openSignOut()}>
                 Sign out
-              </button>
+              </Button>
             </span>
           </div>
 
@@ -224,14 +225,13 @@ export function AccountPanel({ onChanged }: Props) {
                     </span>
                   </span>
                   {!device.revoked && !isCurrent && (
-                    <button
-                      type="button"
-                      className="btn btn-danger"
+                    <Button
+                      variant="danger"
                       onClick={() => revoke(device.id)}
                       aria-label={`Revoke ${device.name}`}
                     >
                       Revoke
-                    </button>
+                    </Button>
                   )}
                 </li>
               );
@@ -294,21 +294,19 @@ export function AccountPanel({ onChanged }: Props) {
             </>
           )}
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={!canSubmit || busy !== null}>
+            <Button variant="primary" type="submit" disabled={!canSubmit || busy !== null}>
               {busy === "connect"
                 ? "Connecting…"
                 : needsVerification
                   ? "Verify and create account"
                   : "Sign in"}
-            </button>
-            <button
-              type="button"
-              className="btn"
+            </Button>
+            <Button
               onClick={requestCode}
               disabled={email.trim().length === 0 || busy !== null}
             >
               {busy === "code" ? "Sending…" : "Email me a code"}
-            </button>
+            </Button>
           </div>
         </form>
       )}

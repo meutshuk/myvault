@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { Complexity } from "../../components/PasswordComplexity";
 import { PasswordField } from "../../components/PasswordField";
 import { StepProgress, type Step } from "../../components/StepProgress";
+import { Button } from "../../components/Button";
 import { api } from "../../lib/ipc";
 import { AuthLayout } from "../lock/AuthLayout";
 import { explainRecoveryCheck, explainRecoveryComplete } from "./explain";
@@ -161,18 +162,19 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             onClick={() => setStep("key")}
           >
             <Icon name="forward" />
             I have my recovery kit
-          </button>
+          </Button>
           <div className="auth-links">
-            <button type="button" className="btn-link" onClick={() => void cancel()}>
+            <Button variant="link" onClick={() => void cancel()}>
               Back to sign in
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -221,18 +223,20 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
               {error}
             </p>
           )}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={!email.trim() || !keyText.trim() || busy !== null}
           >
             <Icon name="check" />
             {busy === "check" ? "Checking…" : "Check recovery key"}
-          </button>
+          </Button>
           <div className="auth-links">
-            <button type="button" className="btn-link" onClick={() => void cancel()}>
+            <Button variant="link" onClick={() => void cancel()}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -273,18 +277,20 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
               {error}
             </p>
           )}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={password.length < 8 || password !== confirm || busy !== null}
           >
             <Icon name="unlock" />
             {busy === "complete" ? "Resetting…" : "Reset master password"}
-          </button>
+          </Button>
           <div className="auth-links">
-            <button type="button" className="btn-link" onClick={() => void cancel()}>
+            <Button variant="link" onClick={() => void cancel()}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}

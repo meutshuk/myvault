@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
+import { Button, IconButton } from "../../components/Button";
 import { toMessage, type FolderEntry } from "../../lib/ipc";
 import "./folders.css";
 
@@ -98,12 +99,12 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                       onChange={(event) => setDraft(event.target.value)}
                       onKeyDown={renameKeys}
                     />
-                    <button type="submit" className="btn btn-small btn-primary" disabled={busy || !draft.trim()}>
+                    <Button variant="primary" size="small" type="submit" disabled={busy || !draft.trim()}>
                       Save
-                    </button>
-                    <button type="button" className="btn btn-small" onClick={() => setAction(null)}>
+                    </Button>
+                    <Button size="small" onClick={() => setAction(null)}>
                       Cancel
-                    </button>
+                    </Button>
                   </form>
                 ) : (
                   <>
@@ -112,24 +113,21 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                       <span className="folder-name-text">{folder.name}</span>
                     </span>
                     <span className="folder-count">{itemsLabel(count)}</span>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Rename ${folder.name}`}
+                    <IconButton
+                      icon="edit"
+                      label={`Rename ${folder.name}`}
+                      iconSize={16}
                       title="Rename"
                       onClick={() => startRename(folder)}
-                    >
-                      <Icon name="edit" size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn is-danger"
-                      aria-label={`Delete ${folder.name}`}
+                    />
+                    <IconButton
+                      icon="trash"
+                      label={`Delete ${folder.name}`}
+                      tone="danger"
+                      iconSize={16}
                       title="Delete"
                       onClick={() => startDelete(folder)}
-                    >
-                      <Icon name="trash" size={16} />
-                    </button>
+                    />
                   </>
                 )}
                 {deleting && (
@@ -141,17 +139,17 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                         : `The ${itemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`}
                     </p>
                     <div className="folder-confirm-actions">
-                      <button
-                        type="button"
-                        className="btn btn-small btn-danger-solid"
+                      <Button
+                        variant="danger-solid"
+                        size="small"
                         disabled={busy}
                         onClick={() => void run(() => onDelete(folder.id))}
                       >
                         {busy ? "Deleting…" : "Delete folder"}
-                      </button>
-                      <button type="button" className="btn btn-small" onClick={() => setAction(null)}>
+                      </Button>
+                      <Button size="small" onClick={() => setAction(null)}>
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 )}
@@ -167,9 +165,9 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
         </p>
       )}
       <div className="dialog-actions">
-        <button ref={done} type="button" className="btn btn-primary" onClick={onClose}>
+        <Button variant="primary" ref={done} onClick={onClose}>
           Done
-        </button>
+        </Button>
       </div>
     </Dialog>
   );

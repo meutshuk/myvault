@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { hasCommandKey, shortcutLabel } from "../../lib/platform";
 
 type Props = {
@@ -71,10 +72,10 @@ export function TopBar({ email, search, onNewItem }: Props) {
 
       <div className="topbar-end">
         {email && <span className="topbar-email mono">{email}</span>}
-        <button type="button" className="btn btn-primary" onClick={onNewItem}>
+        <Button variant="primary" onClick={onNewItem}>
           <Icon name="plus" />
           New item
-        </button>
+        </Button>
       </div>
     </header>
   );

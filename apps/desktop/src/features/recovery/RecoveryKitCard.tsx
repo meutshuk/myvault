@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
+import { Button } from "../../components/Button";
 import { api, toMessage, type RecoveryStatus } from "../../lib/ipc";
 import { explainCreate } from "./explain";
 import { RecoveryKitStep } from "./RecoveryKitStep";
@@ -103,9 +104,9 @@ export function RecoveryKitCard() {
             </span>
           </div>
           {phase.offline && (
-            <button type="button" className="btn btn-small" onClick={load}>
+            <Button size="small" onClick={load}>
               Try again
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -134,13 +135,12 @@ export function RecoveryKitCard() {
                 </>
               )}
             </div>
-            <button
-              type="button"
-              className={`btn ${phase.status.configured ? "btn-tonal" : "btn-primary"}`}
+            <Button
+              variant={phase.status.configured ? "tonal" : "primary"}
               onClick={() => setPhase({ name: "password", status: phase.status })}
             >
               {phase.status.configured ? "Replace recovery kit" : "Create recovery kit"}
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -167,17 +167,16 @@ export function RecoveryKitCard() {
             </p>
           )}
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={!password || busy}>
+            <Button variant="primary" type="submit" disabled={!password || busy}>
               {busy ? "Checking…" : "Continue"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-quiet"
+            </Button>
+            <Button
+              variant="quiet"
               onClick={() => startOver(phase.status)}
               disabled={busy}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}

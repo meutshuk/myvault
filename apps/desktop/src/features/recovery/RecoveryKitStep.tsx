@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { api } from "../../lib/ipc";
 import { explainActivation, explainSave, type ActivationProblem } from "./explain";
 import "./recovery.css";
@@ -93,9 +94,9 @@ export function RecoveryKitStep({
               : "Your old recovery kit no longer works, so make a new one in Settings as soon as your vault is open."}
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => onLost(reason)}>
+        <Button variant="primary" onClick={() => onLost(reason)}>
           {reason === "locked" ? "Unlock vault" : "Continue"}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -122,14 +123,13 @@ export function RecoveryKitStep({
       </div>
 
       <div className="kit-save">
-        <button
-          type="button"
-          className="btn btn-tonal"
+        <Button
+          variant="tonal"
           onClick={() => void save()}
           disabled={busy !== null}
         >
           {busy === "save" ? "Saving…" : saved ? "Save another copy" : "Download recovery kit (PDF)"}
-        </button>
+        </Button>
         {saved && (
           <p className="success-text kit-saved" role="status">
             <Icon name="checkCircle" size={16} />
@@ -155,18 +155,17 @@ export function RecoveryKitStep({
 
       <div className="form-actions">
         {onCancel && (
-          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy !== null}>
+          <Button variant="quiet" onClick={onCancel} disabled={busy !== null}>
             Cancel
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="btn btn-primary"
+        <Button
+          variant="primary"
           onClick={() => void proceed()}
           disabled={!saved || !confirmed || busy !== null}
         >
           {busy === "activate" ? "Saving…" : continueLabel}
-        </button>
+        </Button>
       </div>
     </div>
   );

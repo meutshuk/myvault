@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 
 import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { formatDate } from "../../lib/format";
 import {
   toMessage,
@@ -244,14 +245,14 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
                   </span>
                   <span className="hint">Trusted since {formatDate(key.added_at)}</span>
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-small btn-danger"
+                <Button
+                  variant="danger"
+                  size="small"
                   onClick={() => forget(key)}
                   aria-label={`Forget ${key.key_type} key`}
                 >
                   Forget
-                </button>
+                </Button>
               </div>
             ))}
           </div>

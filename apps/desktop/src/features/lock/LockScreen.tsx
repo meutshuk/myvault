@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
+import { Button } from "../../components/Button";
 import { formatDuration } from "../../lib/format";
 import { api, toMessage, type SyncStatus } from "../../lib/ipc";
 import { RecoveryFlow } from "../recovery/RecoveryFlow";
@@ -101,9 +102,9 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
         sub={sub}
         after={
           <div className="auth-after">
-            <button type="button" className="btn-link btn-link-danger" onClick={() => setConfirmingSignOut(true)}>
+            <Button variant="link-danger" onClick={() => setConfirmingSignOut(true)}>
               {configured ? "Sign out and remove this device’s copy…" : "Remove this vault from this device…"}
-            </button>
+            </Button>
           </div>
         }
       >
@@ -133,10 +134,10 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
               {error}
             </p>
           )}
-          <button className="btn btn-primary btn-large auth-wide" type="submit" disabled={!canSubmit}>
+          <Button variant="primary" size="large" className="auth-wide" type="submit" disabled={!canSubmit}>
             <Icon name="unlock" />
             {busy ? "Unlocking…" : "Unlock"}
-          </button>
+          </Button>
         </form>
       </AuthLayout>
 

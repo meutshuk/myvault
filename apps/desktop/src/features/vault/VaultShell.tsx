@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import {
   api,
   onMenu,
@@ -457,9 +458,9 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
         <div className="empty">
           <h1 className="empty-title">Nothing saved yet</h1>
           <p className="muted">Add a login, a credit card, a secure note, an SSH host or an SSH key to get started.</p>
-          <button type="button" className="btn btn-primary" onClick={() => setView({ mode: "chooser" })}>
+          <Button variant="primary" onClick={() => setView({ mode: "chooser" })}>
             Add your first item
-          </button>
+          </Button>
         </div>
       );
     }
@@ -560,9 +561,9 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
           {error && (
             <div className="banner" role="alert">
               <p>{error}</p>
-              <button type="button" className="btn-link" onClick={() => setError(null)}>
+              <Button variant="link" onClick={() => setError(null)}>
                 Dismiss
-              </button>
+              </Button>
             </div>
           )}
 

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import { Icon } from "../../components/Icon";
+import { IconButton } from "../../components/Button";
 import { toMessage, type CardItem, type FolderEntry, type ItemPayload } from "../../lib/ipc";
 import { cardProblem, formatExpiry, groupNumber, parseExpiry } from "./cardFields";
 import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
@@ -45,16 +45,14 @@ function SecretCell({ id, label, value, onChange, placeholder }: SecretCellProps
             onChange={(event) => onChange(event.target.value)}
           />
         </div>
-        <button
-          type="button"
-          className="icon-btn is-small"
+        <IconButton
+          icon={shown ? "eyeOff" : "eye"}
+          label={toggle}
+          size="small"
+          iconSize={16}
           aria-pressed={shown}
-          aria-label={toggle}
-          title={toggle}
           onClick={() => setShown((current) => !current)}
-        >
-          <Icon name={shown ? "eyeOff" : "eye"} size={16} />
-        </button>
+        />
       </div>
     </div>
   );

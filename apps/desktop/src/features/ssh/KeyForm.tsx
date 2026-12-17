@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { api, toMessage, type FolderEntry, type ItemPayload, type SshKeyItem } from "../../lib/ipc";
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
 import "../items/editor.css";
 
@@ -270,10 +271,10 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
               />
               <div className="file-row">
                 <input ref={fileInputRef} type="file" hidden aria-label="Private key file" onChange={chooseKeyFile} />
-                <button type="button" className="btn btn-small" onClick={() => fileInputRef.current?.click()}>
+                <Button size="small" onClick={() => fileInputRef.current?.click()}>
                   <Icon name="upload" size={16} />
                   Choose key file…
-                </button>
+                </Button>
                 <span className="hint">Or paste the key above.</span>
               </div>
             </div>

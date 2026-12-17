@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
 import { ItemGlyph } from "../../components/ItemGlyph";
+import { Button, IconButton } from "../../components/Button";
 import { publicKeyFingerprint } from "../../lib/fingerprint";
 import { formatDate } from "../../lib/format";
 import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
@@ -302,16 +303,12 @@ export function ItemDetail({
         actions={
           value ? (
             <>
-              <button
-                type="button"
-                className="icon-btn"
+              <IconButton
+                icon={visible ? "eyeOff" : "eye"}
+                label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
                 aria-pressed={visible}
                 onClick={() => toggleCardSecret(field)}
-                aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
-                title={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
-              >
-                <Icon name={visible ? "eyeOff" : "eye"} />
-              </button>
+              />
               {copyButton(field, label.toLowerCase())}
             </>
           ) : undefined
@@ -333,15 +330,12 @@ export function ItemDetail({
   function copyButton(field: CopyField, label: string) {
     const done = activeCopy === field;
     return (
-      <button
-        type="button"
-        className={`icon-btn${done ? " is-done" : ""}`}
+      <IconButton
+        icon={done ? "check" : "copy"}
+        label={`Copy ${label}`}
+        done={done}
         onClick={() => void copy(field)}
-        aria-label={`Copy ${label}`}
-        title={`Copy ${label}`}
-      >
-        <Icon name={done ? "check" : "copy"} />
-      </button>
+      />
     );
   }
 
@@ -383,19 +377,18 @@ export function ItemDetail({
         </div>
         <div className="detail-actions">
           <FavoriteButton favorite={payload.favorite ?? false} onToggle={() => void toggleFavorite()} />
-          <button type="button" className="btn btn-small" onClick={() => onEdit(payload)}>
+          <Button size="small" onClick={() => onEdit(payload)}>
             <Icon name="edit" size={16} />
             Edit
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon is-danger"
-            aria-label={`Delete ${kind.toLowerCase()}…`}
+          </Button>
+          <IconButton
+            icon="trash"
+            label={`Delete ${kind.toLowerCase()}…`}
+            bordered
+            tone="danger"
             title={`Delete ${kind.toLowerCase()}`}
             onClick={() => setConfirmingDelete(true)}
-          >
-            <Icon name="trash" />
-          </button>
+          />
         </div>
       </header>
 
@@ -403,12 +396,12 @@ export function ItemDetail({
         <div className="delete-confirm" role="alertdialog" aria-labelledby="delete-question">
           <p id="delete-question">Delete {payload.name} from all your devices? You can’t undo this.</p>
           <div className="form-actions">
-            <button type="button" className="btn btn-danger-solid btn-small" onClick={() => void remove()}>
+            <Button variant="danger-solid" size="small" onClick={() => void remove()}>
               Delete {kind.toLowerCase()}
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => setConfirmingDelete(false)} autoFocus>
+            </Button>
+            <Button size="small" onClick={() => setConfirmingDelete(false)} autoFocus>
               Keep it
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -430,15 +423,11 @@ export function ItemDetail({
               actions={
                 payload.password ? (
                   <>
-                    <button
-                      type="button"
-                      className="icon-btn"
+                    <IconButton
+                      icon={revealed ? "eyeOff" : "eye"}
+                      label={revealed ? "Hide password" : "Show password"}
                       onClick={() => setRevealed((value) => !value)}
-                      aria-label={revealed ? "Hide password" : "Show password"}
-                      title={revealed ? "Hide password" : "Show password"}
-                    >
-                      <Icon name={revealed ? "eyeOff" : "eye"} />
-                    </button>
+                    />
                     {copyButton("password", "password")}
                   </>
                 ) : undefined
@@ -505,10 +494,10 @@ export function ItemDetail({
             <div className="cell-head">
               <span className="cell-label">Encrypted note</span>
               {payload.content && (
-                <button type="button" className="btn-link" onClick={() => void copy("content")} aria-label="Copy note">
+                <Button variant="link" onClick={() => void copy("content")} aria-label="Copy note">
                   <Icon name={activeCopy === "content" ? "check" : "copy"} size={16} />
                   Copy
-                </button>
+                </Button>
               )}
             </div>
             <pre className="note-content">{payload.content}</pre>
@@ -566,10 +555,10 @@ export function ItemDetail({
                 {payload.port === 22 ? "" : ` -p ${payload.port}`}
               </code>
             </div>
-            <button type="button" className="btn btn-primary btn-small" onClick={() => onConnect(id)}>
+            <Button variant="primary" size="small" onClick={() => onConnect(id)}>
               <Icon name="terminal" size={16} />
               Connect
-            </button>
+            </Button>
           </section>
 
           <FieldCard>

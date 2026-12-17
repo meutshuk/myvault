@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { PasswordField } from "../../components/PasswordField";
 import { Complexity } from "../../components/PasswordComplexity";
 import { StepProgress } from "../../components/StepProgress";
+import { Button } from "../../components/Button";
 import { api, toMessage } from "../../lib/ipc";
 import { AuthLayout, RecoveryKeyLink } from "../lock/AuthLayout";
 import { explainCreate } from "../recovery/explain";
@@ -356,14 +357,16 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
         <form className="auth-form" onSubmit={handleCreateEmailSubmit}>
           {emailField}
           {feedback}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={email.trim().length === 0 || busy !== null}
           >
             <Icon name="mail" />
             {busy === "code" ? "Sending code…" : "Continue"}
-          </button>
+          </Button>
         </form>
       )}
 
@@ -403,9 +406,8 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
             </div>
           </div>
           <div className="auth-links">
-            <button
-              type="button"
-              className="btn-link"
+            <Button
+              variant="link"
               onClick={() => {
                 setCreateStep("email");
                 setError(null);
@@ -413,20 +415,22 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
               }}
             >
               Change email
-            </button>
-            <button type="button" className="btn-link" onClick={handleResendCode} disabled={busy !== null}>
+            </Button>
+            <Button variant="link" onClick={handleResendCode} disabled={busy !== null}>
               Resend code
-            </button>
+            </Button>
           </div>
           {feedback}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={code.trim().length !== 6 || busy !== null}
           >
             <Icon name="check" />
             {busy === "verify" ? "Verifying…" : "Verify code"}
-          </button>
+          </Button>
         </form>
       )}
 
@@ -481,14 +485,16 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
           {mismatch && <p className="hint">Those passwords don't match yet.</p>}
           {feedback}
 
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={password.length < 8 || password !== confirm || busy !== null}
           >
             <Icon name="addModerator" />
             {busy === "connect" ? "Creating vault…" : "Create encrypted vault"}
-          </button>
+          </Button>
         </form>
       )}
 
@@ -512,22 +518,24 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
                 <p>
                   No account found for <strong>{email.trim()}</strong>.
                 </p>
-                <button type="button" className="btn btn-small" onClick={() => switchMode("create")}>
+                <Button size="small" onClick={() => switchMode("create")}>
                   Create an account with this email
-                </button>
+                </Button>
               </div>
             </div>
           )}
 
           {feedback}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={email.trim().length === 0 || busy !== null}
           >
             <Icon name="forward" />
             {busy === "prelogin" ? "Checking…" : "Continue"}
-          </button>
+          </Button>
         </form>
       )}
 
@@ -546,12 +554,11 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
           />
 
           <div className="auth-links">
-            <button type="button" className="btn-link" onClick={handleSendHint} disabled={busy !== null}>
+            <Button variant="link" onClick={handleSendHint} disabled={busy !== null}>
               Send my password hint
-            </button>
-            <button
-              type="button"
-              className="btn-link"
+            </Button>
+            <Button
+              variant="link"
               onClick={() => {
                 setSigninStep("email");
                 setPassword("");
@@ -560,18 +567,20 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
               }}
             >
               Switch account
-            </button>
+            </Button>
           </div>
 
           {feedback}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={password.length === 0 || busy !== null}
           >
             <Icon name="unlock" />
             {busy === "connect" ? "Unlocking…" : "Unlock vault"}
-          </button>
+          </Button>
         </form>
       )}
     </AuthLayout>
