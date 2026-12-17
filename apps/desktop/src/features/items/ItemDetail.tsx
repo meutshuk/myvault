@@ -175,7 +175,14 @@ export function ItemDetail({
         <SshKeyDetail id={id} item={payload} items={items} copy={copyControls} onSelect={onSelect} />
       )}
       {payload.type === "ssh_host" && (
-        <SshHostDetail id={id} item={payload} items={items} onConnect={onConnect} onSelect={onSelect} />
+        <SshHostDetail
+          id={id}
+          item={payload}
+          items={items}
+          copy={copyControls}
+          onConnect={onConnect}
+          onSelect={onSelect}
+        />
       )}
 
       <AttachmentsCard itemId={id} mode="manage" refreshKey={refreshKey} onChanged={onChanged} />

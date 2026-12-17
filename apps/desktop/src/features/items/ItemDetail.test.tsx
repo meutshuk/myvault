@@ -391,12 +391,44 @@ describe("ItemDetail", () => {
     const onSelect = vi.fn();
     renderDetail({ id: "h1", onConnect, onSelect });
 
-    fireEvent.click(await screen.findByRole("button", { name: /connect/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
     expect(onConnect).toHaveBeenCalledWith("h1");
 
     fireEvent.click(screen.getByRole("button", { name: /laptop-ed25519/i }));
     expect(onSelect).toHaveBeenCalledWith("k1");
     expect(screen.getByText(/host key not checked yet/i)).toBeInTheDocument();
+  });
+
+  it("copies the connect command and the username through the Rust core", async () => {
+    fakeApi.itemGet.mockResolvedValue(host([]));
+    fakeApi.itemCopyField.mockResolvedValue(undefined);
+    renderDetail({ id: "h1" });
+    await screen.findByText("prod-web-01");
+
+    // The page shows the command; Rust builds the text that goes on the clipboard.
+    expect(screen.getByText("ssh deploy@10.0.0.4")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy connect command" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("h1", "connect_command"));
+    expect(await screen.findByRole("status")).toHaveTextContent(/connect command copied/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy username" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("h1", "username"));
+    expect(await screen.findByText(/username copied/i)).toBeInTheDocument();
+    expect(fakeApi.itemCopyField).toHaveBeenCalledTimes(2);
+  });
+
+  it("ticks only the button that was copied", async () => {
+    fakeApi.itemGet.mockResolvedValue(host([]));
+    fakeApi.itemCopyField.mockResolvedValue(undefined);
+    renderDetail({ id: "h1" });
+    await screen.findByText("prod-web-01");
+
+    const command = screen.getByRole("button", { name: "Copy connect command" });
+    const username = screen.getByRole("button", { name: "Copy username" });
+    fireEvent.click(username);
+    await screen.findByRole("status");
+    expect(username).toHaveClass("is-done");
+    expect(command).not.toHaveClass("is-done");
   });
 
   it("draws the trusted host key as a picture", async () => {

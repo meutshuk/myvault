@@ -10,7 +10,8 @@ export type CopyField =
   | "number"
   | "code"
   | "pin"
-  | "totp";
+  | "totp"
+  | "connect_command";
 
 export const COPY_LABEL: Record<CopyField, string> = {
   username: "Username",
@@ -22,6 +23,7 @@ export const COPY_LABEL: Record<CopyField, string> = {
   code: "Security code",
   pin: "PIN",
   totp: "One-time code",
+  connect_command: "Connect command",
 };
 
 /** What a section of the detail view needs to offer copying; the item view owns the state. */

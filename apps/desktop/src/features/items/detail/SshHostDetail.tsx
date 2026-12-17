@@ -5,6 +5,7 @@ import { Tag } from "../../../components/Tag";
 import { formatDate } from "../../../lib/format";
 import type { ItemIndexEntry, SshHostItem } from "../../../lib/ipc";
 import { FieldCard, ValueRow } from "../../../components/ItemParts";
+import type { CopyControls } from "./copy";
 import { LinkedItem, NoteBlock } from "./parts";
 
 function HostKeyCard({ host }: { host: SshHostItem }) {
@@ -55,11 +56,12 @@ type Props = {
   id: string;
   item: SshHostItem;
   items: ItemIndexEntry[];
+  copy: CopyControls;
   onConnect: (id: string) => void;
   onSelect?: (id: string) => void;
 };
 
-export function SshHostDetail({ id, item, items, onConnect, onSelect }: Props) {
+export function SshHostDetail({ id, item, items, copy, onConnect, onSelect }: Props) {
   return (
     <>
       <section className="card connect-card" aria-label="Connect command">
@@ -70,10 +72,13 @@ export function SshHostDetail({ id, item, items, onConnect, onSelect }: Props) {
             {item.port === 22 ? "" : ` -p ${item.port}`}
           </code>
         </div>
-        <Button variant="primary" size="small" onClick={() => onConnect(id)}>
-          <Icon name="terminal" size={16} />
-          Connect
-        </Button>
+        <div className="connect-actions">
+          {copy.button("connect_command", "connect command")}
+          <Button variant="primary" size="small" onClick={() => onConnect(id)}>
+            <Icon name="terminal" size={16} />
+            Connect
+          </Button>
+        </div>
       </section>
 
       <FieldCard>
@@ -85,7 +90,7 @@ export function SshHostDetail({ id, item, items, onConnect, onSelect }: Props) {
             {item.port}
           </ValueRow>
         </div>
-        <ValueRow label="Username" mono>
+        <ValueRow label="Username" mono actions={copy.button("username", "username")}>
           {item.username}
         </ValueRow>
         <ValueRow label={item.auth.method === "key" ? "Identity key" : "Password from login"}>
