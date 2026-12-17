@@ -365,12 +365,12 @@ impl ItemPayload {
                 pin,
                 ..
             } => {
-                if !card::valid_number(number)
-                    || !card::valid_month(exp_month)
-                    || !card::valid_year(exp_year)
-                    || !card::valid_code(code)
-                    || !card::valid_pin(pin)
-                {
+                let valid = card::valid_number(number)
+                    && card::valid_month(exp_month)
+                    && card::valid_year(exp_year)
+                    && card::valid_code(code)
+                    && card::valid_pin(pin);
+                if !valid {
                     return Err(AppError::InvalidInput);
                 }
             }
