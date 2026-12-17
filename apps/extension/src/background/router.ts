@@ -9,10 +9,19 @@
 import type { Browser } from "wxt/browser";
 
 import type { Core } from "./core";
-import type { IndexEntry, VaultIndex } from "./index";
+import type { VaultIndex } from "./index";
 import type { ItemsService } from "./items";
 import { anyUrlMatches } from "./match";
-import { CONTENT_TYPES, EXTENSION_TYPES, type ContentMessage, type ExtensionMessage, type Reply } from "./messages";
+import {
+  CONTENT_TYPES,
+  EXTENSION_TYPES,
+  type ContentMessage,
+  type ExtensionMessage,
+  type FillData,
+  type MenuKind,
+  type PushedMessage,
+  type Reply,
+} from "./messages";
 import { SessionError, type VaultSession } from "./session";
 import { getSettings, updateSettings } from "./settings";
 import type { SyncEngine } from "./sync";
@@ -21,7 +30,10 @@ type Sender = Pick<Browser.runtime.MessageSender, "id" | "url" | "tab" | "frameI
 
 export const FILL_TOKEN_LIFETIME_MS = 15_000;
 
-type FillToken = { itemId: string; tabId: number; frameId: number; expires: number };
+type FillToken = { itemId: string; tabId: number; frameId: number; intent: MenuKind; expires: number };
+
+/** Which frame of which tab opened the inline menu, and for what. The menu iframe cannot change it. */
+type MenuContext = { frameId: number; url: string; kind: MenuKind; at: number };
 
 export type PendingCapture = { origin: string; username: string; password: string; at: number };
 
@@ -35,6 +47,8 @@ type Deps = {
   index: VaultIndex;
   sync: SyncEngine;
   openPopup?: () => Promise<void>;
+  /** Sends a message to one frame of a tab. */
+  deliver?: (tabId: number, frameId: number, message: PushedMessage) => Promise<void>;
   now?: () => number;
 };
 
@@ -45,6 +59,7 @@ export class Router {
   private tokens = new Map<string, FillToken>();
   /** The last submitted login per tab, waiting for the person to decide to save it. */
   readonly captures = new Map<number, PendingCapture>();
+  private menus = new Map<number, MenuContext>();
 
   constructor(private readonly deps: Deps) {}
 
@@ -55,6 +70,7 @@ export class Router {
 
     if (this.isExtensionPage(sender)) {
       if (!EXTENSION_TYPES.has(type)) return fail("bad_message");
+      if (type.startsWith("menu_") && !this.isMenuFrame(sender)) return fail("forbidden");
       return this.extension(message as ExtensionMessage, sender);
     }
     if (this.isContentFrame(sender)) {
@@ -71,6 +87,17 @@ export class Router {
     return sender.id === this.deps.runtimeId && typeof sender.url === "string" && sender.url.startsWith(this.deps.extensionBase);
   }
 
+  /** Our inline menu: an extension page that sits in a frame of a web page. */
+  private isMenuFrame(sender: Sender): boolean {
+    return (
+      typeof sender.tab?.id === "number" &&
+      sender.tab.id >= 0 &&
+      (sender.frameId ?? 0) > 0 &&
+      typeof sender.url === "string" &&
+      sender.url.startsWith(`${this.deps.extensionBase}inline-menu.html`)
+    );
+  }
+
   /** A frame of a web page, as reported by the browser. */
   private isContentFrame(sender: Sender): boolean {
     if (sender.id !== this.deps.runtimeId || !sender.tab?.id || sender.tab.id < 0 || !sender.url) return false;
@@ -80,7 +107,7 @@ export class Router {
   // --- our own pages ---------------------------------------------------------------
 
   private async extension(message: ExtensionMessage, sender: Sender): Promise<Reply> {
-    const { session, items, sync, index } = this.deps;
+    const { session, items, sync } = this.deps;
     try {
       switch (message.type) {
         case "status":
@@ -139,8 +166,14 @@ export class Router {
           return done(await getSettings());
         case "set_settings":
           return done(await updateSettings(message.settings));
-        case "mint_fill_token":
-          return this.mint(message, sender, index.get(message.itemId));
+        case "menu_state":
+          return await this.menuState(sender.tab!.id!);
+        case "menu_pick":
+          return await this.menuPick(sender.tab!.id!, message.itemId);
+        case "menu_size":
+          return await this.menuPush(sender.tab!.id!, { type: "resize_menu", height: Math.max(40, Math.min(360, Math.round(Number(message.height)) || 40)) });
+        case "menu_close":
+          return await this.menuPush(sender.tab!.id!, { type: "hide_menu" });
       }
     } catch (error) {
       return fail(error instanceof SessionError ? error.code : error instanceof Error ? error.name : "error");
@@ -157,15 +190,47 @@ export class Router {
     }
   }
 
-  /** Called by our inline menu iframe after the person clicked an entry in it. */
-  private mint(message: Extract<ExtensionMessage, { type: "mint_fill_token" }>, sender: Sender, entry: IndexEntry | undefined): Reply {
+  // --- the inline menu -------------------------------------------------------------
+
+  private menuFor(tabId: number): MenuContext | null {
+    const menu = this.menus.get(tabId);
+    return menu && this.now() - menu.at < 5 * 60_000 ? menu : null;
+  }
+
+  /** What the open menu may offer: logins for the page that opened it, or the cards. */
+  private async menuState(tabId: number): Promise<Reply> {
+    const { session, items } = this.deps;
+    const menu = this.menuFor(tabId);
+    if (!menu) return fail("forbidden");
+    const status = session.status();
+    const host = new URL(menu.url).hostname;
+    if (status.state !== "unlocked") return done({ state: status.state, kind: menu.kind, host, items: [] });
+    const mode = (await getSettings()).matchMode;
+    const entries = items.list();
+    const shown =
+      menu.kind === "card"
+        ? entries.filter((entry) => entry.item_type === "card")
+        : entries.filter((entry) => entry.item_type === "login" && anyUrlMatches(entry.urls, menu.url, mode) && (menu.kind !== "otp" || entry.has_totp));
+    return done({ state: "unlocked", kind: menu.kind, host, items: shown });
+  }
+
+  /** The person clicked an entry. Mint a one-use token and hand it to the frame that opened the menu. */
+  private async menuPick(tabId: number, itemId: string): Promise<Reply> {
     this.deps.session.unlocked();
-    const tabId = sender.tab?.id;
-    // Only an iframe that lives inside a web page can vouch for a click in that page.
-    if (!entry || tabId === undefined || tabId < 0) return fail("forbidden");
+    const menu = this.menuFor(tabId);
+    const entry = this.deps.index.get(itemId);
+    if (!menu || !entry) return fail("forbidden");
     const token = crypto.randomUUID();
-    this.tokens.set(token, { itemId: message.itemId, tabId, frameId: message.frameId, expires: this.now() + FILL_TOKEN_LIFETIME_MS });
-    return done({ token });
+    this.tokens.set(token, { itemId, tabId, frameId: menu.frameId, intent: menu.kind, expires: this.now() + FILL_TOKEN_LIFETIME_MS });
+    await this.deps.deliver?.(tabId, menu.frameId, { type: "fill", itemId, token, intent: menu.kind });
+    return done(null);
+  }
+
+  private async menuPush(tabId: number, message: PushedMessage): Promise<Reply> {
+    const menu = this.menuFor(tabId);
+    if (!menu) return fail("forbidden");
+    await this.deps.deliver?.(tabId, menu.frameId, message);
+    return done(null);
   }
 
   // --- content scripts -------------------------------------------------------------
@@ -182,6 +247,11 @@ export class Router {
           const mode = (await getSettings()).matchMode;
           const matches = this.deps.items.list().filter((entry) => entry.item_type === "login" && anyUrlMatches(entry.urls, pageUrl, mode));
           return done({ state: "unlocked", matches: matches.length });
+        }
+        case "open_menu": {
+          if (!["login", "otp", "card"].includes(message.kind)) return fail("bad_message");
+          this.menus.set(tabId, { frameId: sender.frameId ?? 0, url: pageUrl, kind: message.kind, at: this.now() });
+          return done(null);
         }
         case "fill_request":
           return await this.fill(message, tabId, sender.frameId ?? 0, pageUrl);
@@ -204,8 +274,8 @@ export class Router {
     }
   }
 
-  /** A password leaves the background only for a token the person's click created. */
-  private async fill(message: Extract<ContentMessage, { type: "fill_request" }>, tabId: number, frameId: number, pageUrl: string): Promise<Reply> {
+  /** A secret leaves the background only for a token the person's click created. */
+  private async fill(message: Extract<ContentMessage, { type: "fill_request" }>, tabId: number, frameId: number, pageUrl: string): Promise<Reply<FillData> | Reply> {
     const grant = this.tokens.get(message.token);
     this.tokens.delete(message.token); // one use, success or not
     if (!grant || grant.expires < this.now()) return fail("forbidden");
@@ -213,11 +283,29 @@ export class Router {
 
     this.deps.session.unlocked();
     const item = await this.deps.items.view(grant.itemId);
-    const urls = Array.isArray(item.urls) ? (item.urls as string[]) : [];
     const mode = (await getSettings()).matchMode;
-    // The page asking must be the page this login belongs to.
+    const urls = Array.isArray(item.urls) ? (item.urls as string[]) : [];
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+    if (grant.intent === "card") {
+      // A card is not tied to a site, so the page must at least be a secure one.
+      if (item.type !== "card" || !/^https:/.test(pageUrl)) return fail("forbidden");
+      return done<FillData>({
+        kind: "card",
+        cardholder_name: text(item.cardholder_name),
+        number: text(item.number),
+        exp_month: text(item.exp_month),
+        exp_year: text(item.exp_year),
+        code: text(item.code),
+      });
+    }
+    // Logins and codes: the page asking must be the page this login belongs to.
     if (item.type !== "login" || !anyUrlMatches(urls, pageUrl, mode)) return fail("forbidden");
-    return done({ username: String(item.username ?? ""), password: String(item.password ?? "") });
+    if (grant.intent === "otp") {
+      const { code } = await this.deps.items.totp(grant.itemId, Math.floor(this.now() / 1000));
+      return done<FillData>({ kind: "otp", code });
+    }
+    return done<FillData>({ kind: "login", username: text(item.username), password: text(item.password) });
   }
 
   private now(): number {

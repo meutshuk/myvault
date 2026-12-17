@@ -1,7 +1,25 @@
+import { browser } from "wxt/browser";
+
+import type { PushedMessage } from "../background/messages";
+import { AutofillController } from "../content/controller";
+
 export default defineContentScript({
   matches: ["<all_urls>"],
+  allFrames: true,
   runAt: "document_idle",
   main() {
-    // Field detection and filling arrive in Phase 6D. Content scripts hold no keys.
+    const controller = new AutofillController({
+      doc: document,
+      send: (message) => browser.runtime.sendMessage(message).catch(() => undefined),
+      menuUrl: browser.runtime.getURL("/inline-menu.html"),
+      confirm: (text) => window.confirm(text),
+    });
+    controller.start();
+
+    // Only the background pushes messages to a content script; a page cannot.
+    browser.runtime.onMessage.addListener((message, sender) => {
+      if (sender.id !== browser.runtime.id || sender.tab) return;
+      void controller.receive(message as PushedMessage);
+    });
   },
 });

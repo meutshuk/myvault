@@ -2,6 +2,8 @@
 // of each one; nothing a web page can reach is in `ExtensionMessage`.
 import type { Settings } from "./settings";
 
+export type MenuKind = "login" | "otp" | "card";
+
 export type PasswordOptions = {
   length: number;
   uppercase: boolean;
@@ -31,25 +33,40 @@ export type ExtensionMessage =
   | { type: "sync_status" }
   | { type: "get_settings" }
   | { type: "set_settings"; settings: Partial<Settings> }
-  // An inline menu (our iframe in a page) vouches for one click by the person. The content
-  // script of that same frame can then ask for exactly that item, once, within seconds.
-  | { type: "mint_fill_token"; itemId: string; frameId: number };
+  // From our inline menu iframe, which is inside a web page. The page it serves is the one
+  // whose content script opened it (the background remembers that), never one it names.
+  | { type: "menu_state" }
+  | { type: "menu_pick"; itemId: string }
+  | { type: "menu_size"; height: number }
+  | { type: "menu_close" };
 
 /** Messages from content scripts, which run inside web pages and are not trusted. */
 export type ContentMessage =
   | { type: "frame_context" }
+  | { type: "open_menu"; kind: MenuKind; rect: { x: number; y: number; width: number; height: number } }
   | { type: "fill_request"; itemId: string; token: string }
   | { type: "capture_submit"; username: string; password: string }
   | { type: "open_popup" };
+
+/** What the background pushes into a page frame. Only that frame's content script reads it. */
+export type PushedMessage =
+  | { type: "resize_menu"; height: number }
+  | { type: "hide_menu" }
+  | { type: "fill"; itemId: string; token: string; intent: MenuKind };
+
+export type FillData =
+  | { kind: "login"; username: string; password: string }
+  | { kind: "otp"; code: string }
+  | { kind: "card"; cardholder_name: string; number: string; exp_month: string; exp_year: string; code: string };
 
 export type Reply<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
 
 export const EXTENSION_TYPES: ReadonlySet<string> = new Set<ExtensionMessage["type"]>([
   "status", "sign_in", "unlock", "lock", "sign_out", "list", "matches", "view", "totp",
   "create", "update", "remove", "generate_password", "password_strength", "check_totp", "sync_now", "sync_status", "get_settings", "set_settings",
-  "mint_fill_token",
+  "menu_state", "menu_pick", "menu_size", "menu_close",
 ]);
 
 export const CONTENT_TYPES: ReadonlySet<string> = new Set<ContentMessage["type"]>([
-  "frame_context", "fill_request", "capture_submit", "open_popup",
+  "frame_context", "open_menu", "fill_request", "capture_submit", "open_popup",
 ]);

@@ -44,4 +44,7 @@ export const router = new Router({
   openPopup: async () => {
     await browser.action.openPopup?.();
   },
+  deliver: async (tabId, frameId, message) => {
+    await browser.tabs.sendMessage(tabId, message, { frameId }).catch(() => {});
+  },
 });

@@ -1,0 +1,226 @@
+// The page side of autofill. It shows a small icon in fields it can fill, opens the inline
+// menu (a frame of our own page) under the field, and fills a field when the background says
+// the person picked something. It holds no keys, never learns the list of items, and asks the
+// background for a secret only after being told about a click in the menu.
+import type { FillData, MenuKind, PushedMessage, Reply } from "../background/messages";
+import { detectForms, isVisible, type FieldKind, type FormGroup } from "./detect";
+import { fillCard, fillLogin, fillOtp } from "./fill";
+
+export type Env = {
+  doc: Document;
+  /** Sends a message to the background. */
+  send: (message: unknown) => Promise<Reply | undefined>;
+  menuUrl: string;
+  confirm: (text: string) => boolean;
+  isVisible?: (element: HTMLElement) => boolean;
+};
+
+const KEY_PATH =
+  "M280-240q-100 0-170-70T40-480q0-100 70-170t170-70q78 0 131.5 37.5T491-583h429v206H814v137H628v-137H491q-26 62-79.5 99.5T280-240Zm0-60q71 0 116.5-47t53.5-90h242v137h62v-137h106v-86H450q-8-43-53.5-90T280-660q-75 0-127.5 52.5T100-480q0 75 52.5 127.5T280-300Zm0-112q29 0 48.5-19.5T348-480q0-29-19.5-48.5T280-548q-29 0-48.5 19.5T212-480q0 29 19.5 48.5T280-412Zm0-68Z";
+
+const MENU_WIDTH = 300;
+const ICON_SIZE = 22;
+
+/** What menu a field gets, if any. A new-password field gets none: there is nothing saved for it. */
+export function menuKindFor(kind: FieldKind): MenuKind | null {
+  if (kind === "username" || kind === "password") return "login";
+  if (kind === "otp") return "otp";
+  if (kind.startsWith("cc_")) return "card";
+  return null;
+}
+
+export class AutofillController {
+  private icon: { host: HTMLElement; button: HTMLButtonElement; target: HTMLInputElement; kind: MenuKind } | null = null;
+  private menu: { host: HTMLElement; frame: HTMLIFrameElement; target: HTMLInputElement; kind: MenuKind } | null = null;
+  private readonly cleanups: (() => void)[] = [];
+
+  constructor(private readonly env: Env) {}
+
+  start(): void {
+    const { doc } = this.env;
+    const on = <K extends keyof DocumentEventMap>(type: K, handler: (event: DocumentEventMap[K]) => void) => {
+      doc.addEventListener(type, handler as EventListener, true);
+      this.cleanups.push(() => doc.removeEventListener(type, handler as EventListener, true));
+    };
+    on("focusin", (event) => this.onFocus(event));
+    on("keydown", (event) => {
+      if (event.key === "Escape" && (this.menu || this.icon)) this.closeMenu();
+      if (event.key === "ArrowDown" && this.icon && event.target === this.icon.target) void this.openMenu();
+    });
+    on("pointerdown", (event) => {
+      const path = event.composedPath();
+      if (this.menu && !path.includes(this.menu.host) && !(this.icon && path.includes(this.icon.host))) this.closeMenu();
+    });
+    on("scroll", () => this.reposition());
+    const win = doc.defaultView;
+    win?.addEventListener("resize", () => this.reposition());
+    win?.addEventListener("scroll", () => this.reposition(), true);
+  }
+
+  stop(): void {
+    this.cleanups.forEach((cleanup) => cleanup());
+    this.cleanups.length = 0;
+    this.closeMenu();
+    this.removeIcon();
+  }
+
+  /** The background pushed something for this frame. */
+  async receive(message: PushedMessage): Promise<void> {
+    if (message.type === "resize_menu" && this.menu) this.menu.frame.style.height = `${message.height}px`;
+    else if (message.type === "hide_menu") this.closeMenu();
+    else if (message.type === "fill") await this.fill(message.itemId, message.token, message.intent);
+  }
+
+  // --- icon -----------------------------------------------------------------------
+
+  private onFocus(event: FocusEvent): void {
+    const target = event.composedPath()[0];
+    if (!(target instanceof HTMLInputElement)) return;
+    if (this.menu && target === this.menu.target) return;
+    const group = this.groupOf(target);
+    const field = group?.fields.find((candidate) => candidate.element === target);
+    const kind = field ? menuKindFor(field.kind) : null;
+    if (!group || !field || !kind || group.kind === "signup") {
+      this.removeIcon();
+      return;
+    }
+    this.showIcon(target, kind);
+  }
+
+  private groupOf(target: HTMLInputElement): FormGroup | undefined {
+    return detectForms(this.env.doc, { isVisible: this.env.isVisible ?? isVisible }).find((group) =>
+      group.fields.some((field) => field.element === target),
+    );
+  }
+
+  private showIcon(target: HTMLInputElement, kind: MenuKind): void {
+    this.removeIcon();
+    const { doc } = this.env;
+    const host = doc.createElement("div");
+    host.style.cssText = "all:initial;position:fixed;z-index:2147483646;";
+    const shadow = host.attachShadow({ mode: "closed" });
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", "Open MyVault");
+    button.style.cssText = `all:initial;display:grid;place-items:center;width:${ICON_SIZE}px;height:${ICON_SIZE}px;border-radius:6px;background:#112534;cursor:pointer;`;
+    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 -960 960 960");
+    svg.setAttribute("width", "14");
+    svg.setAttribute("height", "14");
+    const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", KEY_PATH);
+    path.setAttribute("fill", "#ecf1ff");
+    svg.append(path);
+    button.append(svg);
+    // Mouse down would move focus out of the field and remove the icon before the click.
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.openMenu();
+    });
+    shadow.append(button);
+    doc.documentElement.append(host);
+    this.icon = { host, button, target, kind };
+    this.reposition();
+  }
+
+  private removeIcon(): void {
+    this.icon?.host.remove();
+    this.icon = null;
+  }
+
+  private reposition(): void {
+    const viewportWidth = this.env.doc.defaultView?.innerWidth ?? 1024;
+    const viewportHeight = this.env.doc.defaultView?.innerHeight ?? 768;
+    if (this.icon) {
+      const rect = this.icon.target.getBoundingClientRect();
+      const left = Math.max(0, rect.right - ICON_SIZE - 6);
+      const top = rect.top + Math.max(0, (rect.height - ICON_SIZE) / 2);
+      this.icon.host.style.left = `${left}px`;
+      this.icon.host.style.top = `${top}px`;
+    }
+    if (this.menu) {
+      const rect = this.menu.target.getBoundingClientRect();
+      const left = Math.min(Math.max(0, rect.left), Math.max(0, viewportWidth - MENU_WIDTH - 8));
+      const below = rect.bottom + 4;
+      const top = below + 80 > viewportHeight ? Math.max(0, rect.top - 4 - 80) : below;
+      this.menu.host.style.left = `${left}px`;
+      this.menu.host.style.top = `${top}px`;
+    }
+  }
+
+  // --- menu -----------------------------------------------------------------------
+
+  async openMenu(): Promise<void> {
+    if (!this.icon) return;
+    const { target, kind } = this.icon;
+    this.closeMenu();
+    const rect = target.getBoundingClientRect();
+    // The background learns which frame and page opened the menu from the browser, not from us.
+    const reply = await this.env.send({ type: "open_menu", kind, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } });
+    if (!reply?.ok) return;
+
+    const { doc } = this.env;
+    const host = doc.createElement("div");
+    host.style.cssText = "all:initial;position:fixed;z-index:2147483647;";
+    const shadow = host.attachShadow({ mode: "closed" });
+    const frame = doc.createElement("iframe");
+    frame.src = this.env.menuUrl;
+    frame.title = "MyVault";
+    frame.setAttribute("allowtransparency", "true");
+    frame.style.cssText = `all:initial;display:block;border:0;width:${MENU_WIDTH}px;height:64px;background:transparent;color-scheme:normal;`;
+    shadow.append(frame);
+    doc.documentElement.append(host);
+    this.menu = { host, frame, target, kind };
+    this.reposition();
+  }
+
+  /** The menu frame, for tests: it sits in a closed shadow root a test cannot reach. */
+  get menuFrame(): HTMLIFrameElement | null {
+    return this.menu?.frame ?? null;
+  }
+
+  closeMenu(): void {
+    this.menu?.host.remove();
+    this.menu = null;
+  }
+
+  // --- filling --------------------------------------------------------------------
+
+  private async fill(itemId: string, token: string, intent: MenuKind): Promise<void> {
+    const target = this.menu?.target ?? this.icon?.target;
+    this.closeMenu();
+    if (!target) return;
+    const group = this.groupOf(target);
+    if (!group) return;
+    if (!this.safeToFill()) return;
+
+    const reply = await this.env.send({ type: "fill_request", itemId, token });
+    if (!reply?.ok) return;
+    const data = reply.data as FillData;
+    if (data.kind !== intent) return;
+    if (data.kind === "login") fillLogin(group, data);
+    else if (data.kind === "otp") fillOtp(group, data.code);
+    else fillCard(group.fields, data);
+  }
+
+  /** Asks first on a page without HTTPS or in a frame of another site, where the person may not
+   *  expect their secrets to go. */
+  private safeToFill(): boolean {
+    const win = this.env.doc.defaultView;
+    if (!win) return true;
+    if (win.location.protocol === "http:" && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(win.location.hostname)) {
+      if (!this.env.confirm("This page is not secure (no HTTPS). Fill anyway?")) return false;
+    }
+    const crossOrigin = (() => {
+      try {
+        return win.top !== null && win.top !== win && win.top.location.origin !== win.location.origin;
+      } catch {
+        return true; // reading the top page's address was refused: it is another site
+      }
+    })();
+    if (crossOrigin && !this.env.confirm("This form is embedded from a different site than the page around it. Fill anyway?")) return false;
+    return true;
+  }
+}
