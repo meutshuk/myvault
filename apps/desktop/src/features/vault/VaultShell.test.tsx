@@ -48,9 +48,37 @@ beforeEach(() => {
 async function renderShell() {
   const onLocked = vi.fn();
   render(<VaultShell settings={settings} onLocked={onLocked} />);
-  await screen.findByText(/nothing saved yet/i);
+  await screen.findByRole("heading", { name: /your vault is ready/i });
   return { onLocked };
 }
+
+describe("VaultShell with nothing saved", () => {
+  it("offers a starter card for each common kind of item", async () => {
+    await renderShell();
+    for (const action of ["Add first login", "Add SSH key", "Add SSH host", "Add note"]) {
+      expect(screen.getByRole("button", { name: action })).toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ["Add first login", /new login/i],
+    ["Add SSH key", /new ssh key/i],
+    ["Add SSH host", /new ssh host/i],
+    ["Add note", /new (secure )?note/i],
+  ])("opens the right form from the %s card", async (action, heading) => {
+    await renderShell();
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /your vault is ready/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the full list of item types, which has credit cards", async () => {
+    await renderShell();
+    fireEvent.click(screen.getByRole("button", { name: "See every kind of item" }));
+    expect(await screen.findByRole("heading", { name: /create a vault item/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a credit card" })).toBeInTheDocument();
+  });
+});
 
 describe("VaultShell menu actions", () => {
   it("opens the server form from the File menu", async () => {

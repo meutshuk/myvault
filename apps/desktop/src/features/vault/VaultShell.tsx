@@ -30,6 +30,7 @@ import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
 import { Sidebar, type Filter } from "./Sidebar";
 import { PickerOption } from "./PickerOption";
+import { StarterCards } from "./StarterCards";
 import { TopBar } from "./TopBar";
 import "./shell.css";
 
@@ -441,13 +442,16 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
     }
     if (items.length === 0) {
       return (
-        <div className="empty">
-          <h1 className="empty-title">Nothing saved yet</h1>
-          <p className="muted">Add a login, a credit card, a secure note, an SSH host or an SSH key to get started.</p>
-          <Button variant="primary" onClick={() => setView({ mode: "chooser" })}>
-            Add your first item
-          </Button>
-        </div>
+        <StarterCards
+          onChoose={(kind) =>
+            setView(
+              kind === "login" || kind === "note"
+                ? { mode: "editor", id: null, item: null, initialType: kind }
+                : { mode: kind, id: null, item: null },
+            )
+          }
+          onMore={() => setView({ mode: "chooser" })}
+        />
       );
     }
     if (!shownId) {

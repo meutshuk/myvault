@@ -53,7 +53,7 @@ describe("App", () => {
     render(<App />);
 
     expect(await screen.findByRole("button", { name: /new item/i })).toBeInTheDocument();
-    expect(await screen.findByText(/nothing saved yet/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /your vault is ready/i })).toBeInTheDocument();
     expect(fakeApi.itemList).toHaveBeenCalled();
   });
 
