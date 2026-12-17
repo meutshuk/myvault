@@ -9,12 +9,18 @@ export type Settings = {
   lockOnSystemLock: boolean;
   /** How closely a page has to match the address saved on a login. */
   matchMode: MatchMode;
+  /** Offer to save or update a login after a sign-in form is submitted. */
+  offerToSave: boolean;
+  /** Sites (registrable domains) the person said never to offer for. */
+  neverSave: string[];
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   autoLockMinutes: 15,
   lockOnSystemLock: true,
   matchMode: "base_domain",
+  offerToSave: true,
+  neverSave: [],
 };
 
 const KEY = "settings";
@@ -34,6 +40,10 @@ export function sanitize(change: Partial<Settings>): Partial<Settings> {
   if (typeof change.lockOnSystemLock === "boolean") clean.lockOnSystemLock = change.lockOnSystemLock;
   if (change.matchMode === "base_domain" || change.matchMode === "host" || change.matchMode === "exact") {
     clean.matchMode = change.matchMode;
+  }
+  if (typeof change.offerToSave === "boolean") clean.offerToSave = change.offerToSave;
+  if (Array.isArray(change.neverSave)) {
+    clean.neverSave = [...new Set(change.neverSave.filter((site): site is string => typeof site === "string" && site.length > 0 && site.length < 256))].slice(0, 500);
   }
   return clean;
 }

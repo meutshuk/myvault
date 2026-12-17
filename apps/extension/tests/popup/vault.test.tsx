@@ -13,6 +13,10 @@ const tab = vi.fn();
 vi.mock("../../src/popup/activeTab", async (original) => ({
   ...(await original<typeof import("../../src/popup/activeTab")>()),
   activeTabUrl: () => tab(),
+  autofillActiveTab: async (post: (m: unknown) => Promise<unknown>, itemId: string) => {
+    await post({ type: "autofill_tab", itemId, tabId: 5 });
+    return true;
+  },
 }));
 const copyText = vi.fn();
 vi.mock("../../src/popup/clipboard", () => ({ copyText: (text: string) => copyText(text) }));
@@ -94,6 +98,9 @@ describe("Vault screen", () => {
     const section = await screen.findByRole("region", { name: "Current site match" });
     expect(within(section).getByText("console.aws.amazon.com")).toBeInTheDocument();
     expect(await within(section).findByText("482 910")).toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole("button", { name: "Autofill" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ type: "autofill_tab", itemId: "b", tabId: 5 }));
 
     fireEvent.click(within(section).getByRole("button", { name: "Copy password of Alpha" }));
     await waitFor(() => expect(copyText).toHaveBeenCalledWith("s3cret-pass"));

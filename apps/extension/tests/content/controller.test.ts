@@ -6,7 +6,7 @@ function setup(html: string, over: Partial<Env> = {}) {
   document.body.innerHTML = html;
   const send = vi.fn(async (message: unknown) => ({ ok: true as const, data: message as unknown }));
   const confirm = vi.fn(() => true);
-  const controller = new AutofillController({ doc: document, send, menuUrl: "chrome-extension://x/inline-menu.html", confirm, isVisible: visible, ...over });
+  const controller = new AutofillController({ doc: document, send, menuUrl: "chrome-extension://x/inline-menu.html", barUrl: "chrome-extension://x/save-bar.html", confirm, isVisible: visible, ...over });
   controller.start();
   return { controller, send, confirm };
 }
@@ -180,6 +180,77 @@ describe("filling", () => {
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "fill_request" }));
     Object.defineProperty(document, "defaultView", { configurable: true, get: () => window });
     vi.unstubAllGlobals();
+    controller.stop();
+  });
+});
+
+
+describe("save prompt capture", () => {
+  const typed = () => {
+    document.querySelector<HTMLInputElement>('input[name="email"]')!.value = "alex@acme.dev";
+    document.querySelector<HTMLInputElement>('input[name="pw"]')!.value = "n3w-pass";
+  };
+  const captured = (send: ReturnType<typeof vi.fn>) => send.mock.calls.map((c) => c[0] as { type: string }).filter((m) => m.type === "capture_submit");
+
+  it("sends what was typed when the form is submitted", async () => {
+    const { controller, send } = setup(LOGIN);
+    typed();
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await nextTick();
+    expect(captured(send)).toEqual([{ type: "capture_submit", username: "alex@acme.dev", password: "n3w-pass", changing: false }]);
+    controller.stop();
+  });
+
+  it("also on Enter in a field and on a click of the submit button", async () => {
+    const { controller, send } = setup(LOGIN.replace("</form>", '<button type="submit">Go</button></form>'));
+    typed();
+    document.querySelector('input[name="pw"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    document.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    await nextTick();
+    expect(captured(send)).toHaveLength(1); // Enter, click and submit are one submission
+    controller.stop();
+  });
+
+  it("sends the new password of a sign-up or a change-password form, and says it is a change", async () => {
+    const { controller, send } = setup('<form><input type="password" name="old"><input type="password" autocomplete="new-password" name="fresh"></form>');
+    document.querySelector<HTMLInputElement>('input[name="old"]')!.value = "old-pass";
+    document.querySelector<HTMLInputElement>('input[name="fresh"]')!.value = "fresh-pass";
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true }));
+    await nextTick();
+    expect(captured(send)).toEqual([{ type: "capture_submit", username: "", password: "fresh-pass", changing: true }]);
+    controller.stop();
+  });
+
+  it("sends nothing for an empty password, a search box or a card form", async () => {
+    const { controller, send } = setup(LOGIN);
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true }));
+    controller.stop();
+    const second = setup('<form><input type="search" name="q"></form><form id="c"><input autocomplete="cc-number"></form>');
+    document.querySelector("#c")!.dispatchEvent(new Event("submit", { bubbles: true }));
+    await nextTick();
+    expect(captured(send)).toEqual([]);
+    expect(captured(second.send)).toEqual([]);
+    second.controller.stop();
+  });
+
+  it("shows the bar when the background says there is something to save, only in the top frame", async () => {
+    const send = vi.fn(async (message: unknown) => ({ ok: true as const, data: (message as { type: string }).type === "frame_context" ? { bar: true } : null }));
+    const { controller } = setup("<p>welcome</p>", { send });
+    await controller.checkBar();
+    expect(controller.barOpen).toBe(true);
+    await controller.receive({ type: "hide_bar" });
+    expect(controller.barOpen).toBe(false);
+    controller.stop();
+  });
+
+  it("shows no bar when the background refuses to open it", async () => {
+    const send = vi.fn(async (message: unknown) => {
+      const type = (message as { type: string }).type;
+      return type === "open_bar" ? { ok: false as const, error: "forbidden" } : { ok: true as const, data: { bar: true } };
+    });
+    const { controller } = setup("<p>welcome</p>", { send });
+    await controller.checkBar();
+    expect(controller.barOpen).toBe(false);
     controller.stop();
   });
 });

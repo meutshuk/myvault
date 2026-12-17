@@ -11,6 +11,7 @@ export type Env = {
   /** Sends a message to the background. */
   send: (message: unknown) => Promise<Reply | undefined>;
   menuUrl: string;
+  barUrl: string;
   confirm: (text: string) => boolean;
   isVisible?: (element: HTMLElement) => boolean;
 };
@@ -32,6 +33,8 @@ export function menuKindFor(kind: FieldKind): MenuKind | null {
 export class AutofillController {
   private icon: { host: HTMLElement; button: HTMLButtonElement; target: HTMLInputElement; kind: MenuKind } | null = null;
   private menu: { host: HTMLElement; frame: HTMLIFrameElement; target: HTMLInputElement; kind: MenuKind } | null = null;
+  private bar: HTMLElement | null = null;
+  private lastCapture: { key: string; at: number } | null = null;
   private readonly cleanups: (() => void)[] = [];
 
   constructor(private readonly env: Env) {}
@@ -52,6 +55,16 @@ export class AutofillController {
       if (this.menu && !path.includes(this.menu.host) && !(this.icon && path.includes(this.icon.host))) this.closeMenu();
     });
     on("scroll", () => this.reposition());
+    on("submit", (event) => this.onSubmit(event.target as Element | null));
+    on("keydown", (event) => {
+      if (event.key === "Enter" && event.target instanceof HTMLInputElement) this.onSubmit(event.target);
+    });
+    on("click", (event) => {
+      const target = event.composedPath()[0];
+      if (target instanceof Element && target.closest('button[type="submit"], input[type="submit"], button:not([type])')) this.onSubmit(target);
+    });
+    // After a sign-in the next page loads fresh: show the bar there if something was captured.
+    if (this.isTop()) void this.checkBar();
     const win = doc.defaultView;
     win?.addEventListener("resize", () => this.reposition());
     win?.addEventListener("scroll", () => this.reposition(), true);
@@ -62,13 +75,74 @@ export class AutofillController {
     this.cleanups.length = 0;
     this.closeMenu();
     this.removeIcon();
+    this.hideBar();
   }
 
   /** The background pushed something for this frame. */
   async receive(message: PushedMessage): Promise<void> {
     if (message.type === "resize_menu" && this.menu) this.menu.frame.style.height = `${message.height}px`;
     else if (message.type === "hide_menu") this.closeMenu();
+    else if (message.type === "hide_bar") this.hideBar();
     else if (message.type === "fill") await this.fill(message.itemId, message.token, message.intent);
+  }
+
+  // --- save prompt ----------------------------------------------------------------
+
+  private isTop(): boolean {
+    const win = this.env.doc.defaultView;
+    return !win || win.top === win;
+  }
+
+  /** A form was submitted (button, Enter or submit event). Tell the background what was typed. */
+  private onSubmit(origin: Element | null): void {
+    if (!origin) return;
+    const form = origin.closest("form");
+    const groups = detectForms(this.env.doc, { isVisible: this.env.isVisible ?? isVisible });
+    const group = groups.find((candidate) => (form ? candidate.form === form : candidate.form === null || candidate.fields.some((f) => f.element === origin)));
+    if (!group || (group.kind !== "login" && group.kind !== "signup" && group.kind !== "change_password")) return;
+    const password = group.newPassword[0]?.value || group.password?.value || "";
+    if (!password) return;
+    // A click, Enter and the form's own submit event are one submission.
+    const key = `${group.username?.value ?? ""}\u0000${password}`;
+    const now = Date.now();
+    if (this.lastCapture && this.lastCapture.key === key && now - this.lastCapture.at < 1000) return;
+    this.lastCapture = { key, at: now };
+    void this.env
+      .send({ type: "capture_submit", username: group.username?.value ?? "", password, changing: group.kind === "change_password" })
+      .then(() => {
+        // A page that does not reload (a single-page app) is still here shortly after.
+        const win = this.env.doc.defaultView;
+        win?.setTimeout(() => void this.checkBar(), 1500);
+      });
+  }
+
+  async checkBar(): Promise<void> {
+    if (!this.isTop() || this.bar) return;
+    const context = await this.env.send({ type: "frame_context" });
+    if (!context?.ok || !(context.data as { bar?: boolean } | null)?.bar) return;
+    const open = await this.env.send({ type: "open_bar" });
+    if (!open?.ok) return;
+    const { doc } = this.env;
+    const host = doc.createElement("div");
+    host.style.cssText = "all:initial;position:fixed;top:12px;right:12px;z-index:2147483647;";
+    const shadow = host.attachShadow({ mode: "closed" });
+    const frame = doc.createElement("iframe");
+    frame.src = this.env.barUrl;
+    frame.title = "MyVault";
+    frame.setAttribute("allowtransparency", "true");
+    frame.style.cssText = "all:initial;display:block;border:0;width:340px;height:176px;background:transparent;color-scheme:normal;";
+    shadow.append(frame);
+    doc.documentElement.append(host);
+    this.bar = host;
+  }
+
+  get barOpen(): boolean {
+    return this.bar !== null;
+  }
+
+  hideBar(): void {
+    this.bar?.remove();
+    this.bar = null;
   }
 
   // --- icon -----------------------------------------------------------------------

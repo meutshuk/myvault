@@ -46,6 +46,7 @@ export function Home({ status, onChange }: { status: Status; onChange: () => voi
       <Detail
         entry={entry}
         folderName={folder?.name ?? null}
+        tabUrl={tabUrl}
         onBack={() => setView({ name: "list" })}
         onEdit={() => setView({ name: "edit", id: entry.id, kind: entry.item_type as Kind })}
         onDeleted={() => {

@@ -12,6 +12,7 @@ export default defineContentScript({
       doc: document,
       send: (message) => browser.runtime.sendMessage(message).catch(() => undefined),
       menuUrl: browser.runtime.getURL("/inline-menu.html"),
+      barUrl: browser.runtime.getURL("/save-bar.html"),
       confirm: (text) => window.confirm(text),
     });
     controller.start();

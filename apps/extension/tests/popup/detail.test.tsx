@@ -87,6 +87,16 @@ describe("Detail", () => {
     expect(screen.queryByRole("button", { name: /Edit/ })).not.toBeInTheDocument();
   });
 
+  it("offers Autofill when the item fits the open tab, and not otherwise", async () => {
+    send.mockImplementation(async (message: { type: string }) => (message.type === "view" ? VIEWS.login : message.type === "matches" ? [entry({})] : null));
+    const { rerender } = render(<Detail entry={entry({})} folderName={null} tabUrl="https://console.aws.amazon.com/x" onBack={() => {}} onEdit={() => {}} onDeleted={() => {}} />);
+    expect(await screen.findByRole("button", { name: /Autofill on console.aws.amazon.com/ })).toBeInTheDocument();
+    send.mockImplementation(async (message: { type: string }) => (message.type === "view" ? VIEWS.login : message.type === "matches" ? [] : null));
+    rerender(<Detail entry={entry({ id: "other" })} folderName={null} tabUrl="https://elsewhere.test/" onBack={() => {}} onEdit={() => {}} onDeleted={() => {}} />);
+    await screen.findByText("ops@acme.dev");
+    expect(screen.queryByRole("button", { name: /Autofill on/ })).not.toBeInTheDocument();
+  });
+
   it("goes back and to edit", async () => {
     const props = setup({});
     await screen.findByText("ops@acme.dev");

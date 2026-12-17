@@ -11,6 +11,7 @@ import type { Browser } from "wxt/browser";
 import type { Core } from "./core";
 import type { VaultIndex } from "./index";
 import type { ItemsService } from "./items";
+import { SavePrompts } from "./capture";
 import { anyUrlMatches } from "./match";
 import {
   CONTENT_TYPES,
@@ -35,8 +36,6 @@ type FillToken = { itemId: string; tabId: number; frameId: number; intent: MenuK
 /** Which frame of which tab opened the inline menu, and for what. The menu iframe cannot change it. */
 type MenuContext = { frameId: number; url: string; kind: MenuKind; at: number };
 
-export type PendingCapture = { origin: string; username: string; password: string; at: number };
-
 type Deps = {
   core: () => Promise<Core>;
   runtimeId: string;
@@ -57,11 +56,14 @@ const done = <T>(data: T): Reply<T> => ({ ok: true, data });
 
 export class Router {
   private tokens = new Map<string, FillToken>();
-  /** The last submitted login per tab, waiting for the person to decide to save it. */
-  readonly captures = new Map<number, PendingCapture>();
+  readonly prompts: SavePrompts;
   private menus = new Map<number, MenuContext>();
+  /** The login last filled in each tab, so its one-time code is offered first on the next page. */
+  private recentLogin = new Map<number, { itemId: string; at: number }>();
 
-  constructor(private readonly deps: Deps) {}
+  constructor(private readonly deps: Deps) {
+    this.prompts = new SavePrompts({ session: deps.session, items: deps.items, index: deps.index, deliver: deps.deliver, now: deps.now });
+  }
 
   /** The one function registered with `runtime.onMessage`. Resolves to the reply. */
   async handle(message: unknown, sender: Sender): Promise<Reply> {
@@ -70,7 +72,8 @@ export class Router {
 
     if (this.isExtensionPage(sender)) {
       if (!EXTENSION_TYPES.has(type)) return fail("bad_message");
-      if (type.startsWith("menu_") && !this.isMenuFrame(sender)) return fail("forbidden");
+      if (type.startsWith("menu_") && !this.isFrameOf(sender, "inline-menu.html")) return fail("forbidden");
+      if (type.startsWith("bar_") && !this.isFrameOf(sender, "save-bar.html")) return fail("forbidden");
       return this.extension(message as ExtensionMessage, sender);
     }
     if (this.isContentFrame(sender)) {
@@ -87,14 +90,14 @@ export class Router {
     return sender.id === this.deps.runtimeId && typeof sender.url === "string" && sender.url.startsWith(this.deps.extensionBase);
   }
 
-  /** Our inline menu: an extension page that sits in a frame of a web page. */
-  private isMenuFrame(sender: Sender): boolean {
+  /** One of our own pages shown in a frame of a web page (the inline menu, the save bar). */
+  private isFrameOf(sender: Sender, page: string): boolean {
     return (
       typeof sender.tab?.id === "number" &&
       sender.tab.id >= 0 &&
       (sender.frameId ?? 0) > 0 &&
       typeof sender.url === "string" &&
-      sender.url.startsWith(`${this.deps.extensionBase}inline-menu.html`)
+      sender.url.startsWith(`${this.deps.extensionBase}${page}`)
     );
   }
 
@@ -174,6 +177,27 @@ export class Router {
           return await this.menuPush(sender.tab!.id!, { type: "resize_menu", height: Math.max(40, Math.min(360, Math.round(Number(message.height)) || 40)) });
         case "menu_close":
           return await this.menuPush(sender.tab!.id!, { type: "hide_menu" });
+        case "bar_state": {
+          this.deps.session.status();
+          const state = await this.prompts.state(sender.tab!.id!);
+          return state ? done(state) : fail("forbidden");
+        }
+        case "bar_save": {
+          const tab = sender.tab!.id!;
+          const saved = await this.prompts.save(tab);
+          await this.deps.deliver?.(tab, 0, { type: "hide_bar" });
+          return saved ? done(null) : fail("forbidden");
+        }
+        case "bar_never":
+          await this.prompts.never(sender.tab!.id!);
+          await this.deps.deliver?.(sender.tab!.id!, 0, { type: "hide_bar" });
+          return done(null);
+        case "bar_dismiss":
+          await this.prompts.clear(sender.tab!.id!);
+          await this.deps.deliver?.(sender.tab!.id!, 0, { type: "hide_bar" });
+          return done(null);
+        case "autofill_tab":
+          return await this.autofillTab(message.tabId, message.itemId);
       }
     } catch (error) {
       return fail(error instanceof SessionError ? error.code : error instanceof Error ? error.name : "error");
@@ -211,6 +235,10 @@ export class Router {
       menu.kind === "card"
         ? entries.filter((entry) => entry.item_type === "card")
         : entries.filter((entry) => entry.item_type === "login" && anyUrlMatches(entry.urls, menu.url, mode) && (menu.kind !== "otp" || entry.has_totp));
+    const recent = this.recentLogin.get(tabId);
+    if (menu.kind === "otp" && recent && this.now() - recent.at < 5 * 60_000) {
+      shown.sort((a, b) => Number(b.id === recent.itemId) - Number(a.id === recent.itemId));
+    }
     return done({ state: "unlocked", kind: menu.kind, host, items: shown });
   }
 
@@ -243,10 +271,11 @@ export class Router {
       switch (message.type) {
         case "frame_context": {
           const status = session.status();
-          if (status.state !== "unlocked") return done({ state: status.state, matches: 0 });
+          const bar = (sender.frameId ?? 0) === 0 && (await this.prompts.pendingFor(tabId, pageUrl));
+          if (status.state !== "unlocked") return done({ state: status.state, matches: 0, bar });
           const mode = (await getSettings()).matchMode;
           const matches = this.deps.items.list().filter((entry) => entry.item_type === "login" && anyUrlMatches(entry.urls, pageUrl, mode));
-          return done({ state: "unlocked", matches: matches.length });
+          return done({ state: "unlocked", matches: matches.length, bar });
         }
         case "open_menu": {
           if (!["login", "otp", "card"].includes(message.kind)) return fail("bad_message");
@@ -257,14 +286,19 @@ export class Router {
           return await this.fill(message, tabId, sender.frameId ?? 0, pageUrl);
         case "capture_submit": {
           if (typeof message.username !== "string" || typeof message.password !== "string") return fail("bad_message");
-          this.captures.set(tabId, {
-            origin: new URL(pageUrl).origin, // never taken from the message
+          // The origin is the browser's account of the frame, never the message's.
+          const origin = new URL(pageUrl).origin;
+          const kept = await this.prompts.capture(tabId, origin, {
             username: message.username.slice(0, 512),
             password: message.password.slice(0, 1024),
-            at: this.now(),
+            changing: message.changing === true,
           });
-          return done(null);
+          return done({ kept });
         }
+        case "open_bar":
+          // Only the top frame shows the bar, and only if this tab has a fresh capture for its site.
+          if ((sender.frameId ?? 0) !== 0 || !(await this.prompts.pendingFor(tabId, pageUrl))) return fail("forbidden");
+          return done(null);
         case "open_popup":
           await this.deps.openPopup?.();
           return done(null);
@@ -305,7 +339,29 @@ export class Router {
       const { code } = await this.deps.items.totp(grant.itemId, Math.floor(this.now() / 1000));
       return done<FillData>({ kind: "otp", code });
     }
+    this.recentLogin.set(tabId, { itemId: grant.itemId, at: this.now() });
     return done<FillData>({ kind: "login", username: text(item.username), password: text(item.password) });
+  }
+
+  /** The popup's Autofill button: fill the open tab's top frame with this login. */
+  async autofillTab(tabId: number, itemId: string): Promise<Reply> {
+    this.deps.session.unlocked();
+    if (!this.deps.index.get(itemId) || !Number.isInteger(tabId) || tabId < 0) return fail("forbidden");
+    const token = crypto.randomUUID();
+    this.tokens.set(token, { itemId, tabId, frameId: 0, intent: "login", expires: this.now() + FILL_TOKEN_LIFETIME_MS });
+    await this.deps.deliver?.(tabId, 0, { type: "fill", itemId, token, intent: "login" });
+    return done(null);
+  }
+
+  /** The keyboard shortcut and the context menu: fill the login for the page if there is exactly one. */
+  async autofillBest(tabId: number, pageUrl: string): Promise<"filled" | "choose" | "none" | "locked"> {
+    if (this.deps.session.status().state !== "unlocked") return "locked";
+    const mode = (await getSettings()).matchMode;
+    const logins = this.deps.items.list().filter((entry) => entry.item_type === "login" && anyUrlMatches(entry.urls, pageUrl, mode));
+    if (logins.length === 0) return "none";
+    if (logins.length > 1) return "choose";
+    await this.autofillTab(tabId, logins[0]!.id);
+    return "filled";
   }
 
   private now(): number {

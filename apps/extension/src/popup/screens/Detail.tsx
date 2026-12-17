@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 
+import { autofillActiveTab, hostOf } from "../activeTab";
 import { Button, FieldRow, Icon, PopupShell, ScreenHeader, TotpBadge } from "../../ui";
 import { copyText } from "../clipboard";
 import { useTotp } from "../hooks";
@@ -19,17 +20,20 @@ function expiry(item: Item): string {
 type Props = {
   entry: IndexEntry;
   folderName: string | null;
+  /** The page the popup was opened on, if it is a web page. */
+  tabUrl?: string | null;
   onBack: () => void;
   onEdit: () => void;
   /** After the item was deleted. */
   onDeleted: () => void;
 };
 
-export function Detail({ entry, folderName, onBack, onEdit, onDeleted }: Props) {
+export function Detail({ entry, folderName, tabUrl = null, onBack, onEdit, onDeleted }: Props) {
   const [item, setItem] = useState<Item | null>(null);
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const totp = useTotp(entry.id, entry.has_totp);
+  const [fitsTab, setFitsTab] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -40,6 +44,17 @@ export function Detail({ entry, folderName, onBack, onEdit, onDeleted }: Props) 
       live = false;
     };
   }, [entry.id]);
+
+  useEffect(() => {
+    if (!tabUrl || entry.item_type !== "login") return;
+    let live = true;
+    send<IndexEntry[]>({ type: "matches", url: tabUrl })
+      .then((found) => live && setFitsTab(found.some((candidate) => candidate.id === entry.id)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [tabUrl, entry.id, entry.item_type]);
 
   async function remove() {
     await send({ type: "remove", id: entry.id }).catch(() => {});
@@ -77,6 +92,12 @@ export function Detail({ entry, folderName, onBack, onEdit, onDeleted }: Props) 
           </div>
         </div>
       </div>
+
+      {fitsTab && tabUrl ? (
+        <Button icon="autofill" onClick={() => void autofillActiveTab(send, entry.id)}>
+          Autofill on {hostOf(tabUrl)}
+        </Button>
+      ) : null}
 
       {failed ? <p className="mv-note mv-note-error" role="alert">This item could not be opened.</p> : null}
       {!item && !failed ? <p className="mv-sub">Opening…</p> : null}

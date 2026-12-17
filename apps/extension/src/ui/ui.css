@@ -723,3 +723,43 @@ button:disabled {
   color: var(--on-surface-variant);
   font-size: var(--text-sm);
 }
+
+.mv-bar {
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.mv-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.mv-bar-text {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  gap: 2px;
+  font-size: var(--text-sm);
+  word-break: break-all;
+}
+.mv-bar-text span {
+  color: var(--on-surface-variant);
+  font-size: 11px;
+}
+.mv-bar .mv-chips {
+  flex-wrap: wrap;
+}
+
+.mv-never {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.mv-never li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

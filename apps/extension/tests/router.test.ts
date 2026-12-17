@@ -117,32 +117,20 @@ describe("who may talk to the vault", () => {
 describe("what a web page may ask", () => {
   it("learns only whether the vault is locked and how many logins fit its own address", async () => {
     const reply = await ask({ type: "frame_context" }, page(loginUrl));
-    expect(reply).toEqual({ ok: true, data: { state: "unlocked", matches: 1 } });
+    expect(reply).toEqual({ ok: true, data: { state: "unlocked", matches: 1, bar: false } });
     const elsewhere = await ask({ type: "frame_context" }, page("https://unrelated.test/"));
-    expect(elsewhere).toEqual({ ok: true, data: { state: "unlocked", matches: 0 } });
+    expect(elsewhere).toEqual({ ok: true, data: { state: "unlocked", matches: 0, bar: false } });
     expect(JSON.stringify(reply)).not.toContain("hunter2");
   });
 
   it("learns nothing but the lock state while locked", async () => {
     await stack.session.lock();
-    expect(await ask({ type: "frame_context" }, page(loginUrl))).toEqual({ ok: true, data: { state: "locked", matches: 0 } });
+    expect(await ask({ type: "frame_context" }, page(loginUrl))).toEqual({ ok: true, data: { state: "locked", matches: 0, bar: false } });
   });
 
   it("ignores a url or origin put in the message: the browser's word is the one used", async () => {
     const reply = await ask({ type: "frame_context", url: loginUrl, origin: new URL(loginUrl).origin }, page("https://unrelated.test/"));
-    expect(reply).toEqual({ ok: true, data: { state: "unlocked", matches: 0 } });
-  });
-
-  it("keeps a captured login for the tab, with the origin from the sender", async () => {
-    await ask(
-      { type: "capture_submit", username: "bob", password: "pw", origin: "https://spoofed.test" },
-      page("https://shop.test/login", 9),
-    );
-    expect(router.captures.get(9)).toMatchObject({ origin: "https://shop.test", username: "bob", password: "pw" });
-    expect(await ask({ type: "capture_submit", username: 1, password: "x" }, page("https://shop.test/", 9))).toEqual({
-      ok: false,
-      error: "bad_message",
-    });
+    expect(reply).toEqual({ ok: true, data: { state: "unlocked", matches: 0, bar: false } });
   });
 
   it("never gets an item by asking for it", async () => {
@@ -247,6 +235,16 @@ describe("the inline menu and filling", () => {
     expect(reply.data.code).toMatch(/^\d{6}$/);
   });
 
+  it("offers the login just filled first when a code is asked for on the next page", async () => {
+    await stack.items.create({ type: "login", name: "Aardvark", username: "z", password: "p", urls: [loginUrl], notes: "", totp: "JBSWY3DPEHPK3PXP", folder_id: null });
+    const token = await pick();
+    await request(token, page(loginUrl));
+    await ask({ type: "open_menu", kind: "otp", rect }, page(loginUrl));
+    const reply = (await ask({ type: "menu_state" }, inlineMenu())) as { data: { items: { id: string }[] } };
+    expect(reply.data.items[0]?.id).toBe(LOGIN.id);
+    expect(reply.data.items).toHaveLength(2);
+  });
+
   it("a card only on a secure page, only through the menu", async () => {
     const t1 = await pick({ itemId: CARD.id, kind: "card", pageUrl: "https://shop.test/pay" });
     expect(await request(t1, page("https://shop.test/pay"), CARD.id)).toMatchObject({ ok: true, data: { kind: "card", number: expect.stringMatching(/^\d+$/) } });
@@ -273,6 +271,126 @@ describe("the inline menu and filling", () => {
     expect(deliver).toHaveBeenCalledWith(7, 2, { type: "resize_menu", height: 360 });
     await ask({ type: "menu_close" }, inlineMenu());
     expect(deliver).toHaveBeenCalledWith(7, 2, { type: "hide_menu" });
+  });
+});
+
+describe("save and update prompts", () => {
+  const bar = (tab = 7) => ({ id: RUNTIME_ID, url: `${BASE}save-bar.html`, tab: { id: tab }, frameId: 2 });
+  const shop = "https://shop.example.test/login";
+  const submit = (over: Record<string, unknown> = {}, sender: object = page(shop)) =>
+    ask({ type: "capture_submit", username: "bob@shop.test", password: "bob-pass-1", changing: false, ...over }, sender);
+
+  it("a new login: the bar offers to save it, and saving stores it with the page's site", async () => {
+    await submit();
+    expect(await ask({ type: "frame_context" }, page(shop))).toMatchObject({ ok: true, data: { bar: true } });
+    expect(await ask({ type: "open_bar" }, page(shop))).toEqual({ ok: true, data: null });
+    expect(await ask({ type: "bar_state" }, bar())).toEqual({ ok: true, data: { mode: "save", host: "shop.example.test", username: "bob@shop.test" } });
+
+    expect(await ask({ type: "bar_save" }, bar())).toEqual({ ok: true, data: null });
+    expect(deliver).toHaveBeenCalledWith(7, 0, { type: "hide_bar" });
+    const saved = stack.items.list().find((entry) => entry.username === "bob@shop.test")!;
+    expect(saved.urls).toEqual(["https://shop.example.test"]);
+    const view = await stack.items.view(saved.id);
+    expect(view.password).toBe("bob-pass-1");
+    // The capture is gone: a second yes does nothing.
+    expect(await ask({ type: "bar_save" }, bar())).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("the bar never receives the password", async () => {
+    await submit();
+    expect(JSON.stringify(await ask({ type: "bar_state" }, bar()))).not.toContain("bob-pass-1");
+  });
+
+  it("an existing login with a new password: offers to update, and keeps its other fields", async () => {
+    const entry = stack.items.list().find((e) => e.id === LOGIN.id)!;
+    await ask({ type: "capture_submit", username: entry.username, password: "rotated-pass", changing: false }, page(loginUrl));
+    const state = (await ask({ type: "bar_state" }, bar())) as { data: { mode: string; name: string } };
+    expect(state.data).toMatchObject({ mode: "update", name: "AWS Root Console" });
+    await ask({ type: "bar_save" }, bar());
+    const view = await stack.items.view(LOGIN.id);
+    expect(view.password).toBe("rotated-pass");
+    expect(view.totp).toBe("JBSWY3DPEHPK3PXP");
+    expect(view.from_a_newer_app).toEqual({ keep: true });
+  });
+
+  it("the same password again: nothing to offer", async () => {
+    const entry = stack.items.list().find((e) => e.id === LOGIN.id)!;
+    await ask({ type: "capture_submit", username: entry.username, password: "hunter2-hunter2", changing: false }, page(loginUrl));
+    expect(await ask({ type: "bar_state" }, bar())).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("a change-password form with no username updates the one login for the site", async () => {
+    await ask({ type: "capture_submit", username: "", password: "changed-pass", changing: true }, page(loginUrl));
+    expect(await ask({ type: "bar_state" }, bar())).toMatchObject({ ok: true, data: { mode: "update" } });
+  });
+
+  it("while locked it asks to unlock, and keeps the capture", async () => {
+    await submit();
+    await stack.session.lock();
+    expect(await ask({ type: "bar_state" }, bar())).toMatchObject({ ok: true, data: { mode: "locked" } });
+    expect(await ask({ type: "bar_save" }, bar())).toMatchObject({ ok: false });
+  });
+
+  it("'never for this site' remembers the site and stops later offers", async () => {
+    await submit();
+    await ask({ type: "bar_never" }, bar());
+    expect(((await ask({ type: "get_settings" }, popup)) as { data: { neverSave: string[] } }).data.neverSave).toEqual(["example.test"]);
+    await submit({}, page("https://other.example.test/login"));
+    expect(await ask({ type: "open_bar" }, page("https://other.example.test/"))).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("does nothing when the person turned the offer off", async () => {
+    await ask({ type: "set_settings", settings: { offerToSave: false } }, popup);
+    expect(await submit()).toEqual({ ok: true, data: { kept: false } });
+  });
+
+  it("only offers on the site that was submitted, in the top frame, and expires", async () => {
+    await submit();
+    expect(await ask({ type: "open_bar" }, page("https://unrelated.test/"))).toEqual({ ok: false, error: "forbidden" });
+    expect(await ask({ type: "open_bar" }, page(shop, 7, 3))).toEqual({ ok: false, error: "forbidden" });
+    clock += 3 * 60_000;
+    expect(await ask({ type: "open_bar" }, page(shop))).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("takes the origin from the browser, not from the message", async () => {
+    await submit({ origin: "https://spoofed.test" });
+    expect(((await ask({ type: "bar_state" }, bar())) as { data: { host: string } }).data.host).toBe("shop.example.test");
+  });
+
+  it("the bar buttons work only from our save bar frame, not from a page, the popup or the menu", async () => {
+    await submit();
+    for (const sender of [page(shop), popup, inlineMenu(), { ...bar(), frameId: 0 }]) {
+      expect(await ask({ type: "bar_save" }, sender)).toEqual({ ok: false, error: "forbidden" });
+      expect(await ask({ type: "bar_never" }, sender)).toEqual({ ok: false, error: "forbidden" });
+    }
+    expect(stack.items.list().some((e) => e.username === "bob@shop.test")).toBe(false);
+  });
+
+  it("a page can submit captures but nothing else about prompts", async () => {
+    expect(await ask({ type: "bar_state" }, page(shop))).toEqual({ ok: false, error: "forbidden" });
+  });
+});
+
+describe("autofill from the popup, the shortcut and the right-click menu", () => {
+  it("the popup fills the open tab's top frame", async () => {
+    expect(await ask({ type: "autofill_tab", itemId: LOGIN.id, tabId: 7 }, popup)).toEqual({ ok: true, data: null });
+    expect(deliver).toHaveBeenCalledWith(7, 0, expect.objectContaining({ type: "fill", itemId: LOGIN.id, intent: "login" }));
+    const token = (deliver.mock.calls[0]![2] as { token: string }).token;
+    expect(await ask({ type: "fill_request", itemId: LOGIN.id, token }, page(loginUrl))).toMatchObject({ ok: true, data: { kind: "login" } });
+  });
+
+  it("a page cannot ask for it", async () => {
+    expect(await ask({ type: "autofill_tab", itemId: LOGIN.id, tabId: 7 }, page(loginUrl))).toEqual({ ok: false, error: "forbidden" });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("the shortcut fills when exactly one login fits, otherwise asks the person", async () => {
+    expect(await router.autofillBest(7, loginUrl)).toBe("filled");
+    expect(await router.autofillBest(7, "https://nothing.test/")).toBe("none");
+    await stack.items.create({ type: "login", name: "Second", username: "x", password: "y", urls: [loginUrl], notes: "", totp: "", folder_id: null });
+    expect(await router.autofillBest(7, loginUrl)).toBe("choose");
+    await stack.session.lock();
+    expect(await router.autofillBest(7, loginUrl)).toBe("locked");
   });
 });
 

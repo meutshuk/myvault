@@ -105,6 +105,28 @@ export function Settings({ status, onChange }: { status: Status; onChange: () =>
         ))}
       </section>
 
+      <section className="mv-card mv-stack" aria-label="Saving">
+        <div className="mv-section-head">
+          <span>Saving logins</span>
+        </div>
+        <label className="mv-check">
+          <span>Offer to save and update logins</span>
+          <input type="checkbox" checked={settings.offerToSave} onChange={(event) => change({ offerToSave: event.target.checked })} />
+        </label>
+        {settings.neverSave.length > 0 ? (
+          <ul className="mv-never" aria-label="Sites never offered">
+            {settings.neverSave.map((site) => (
+              <li key={site}>
+                <span className="mono">{site}</span>
+                <button type="button" className="mv-link-inline" onClick={() => change({ neverSave: settings.neverSave.filter((other) => other !== site) })}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
+
       <section className="mv-card mv-stack" aria-label="Account">
         <div className="mv-section-head">
           <span>Account</span>

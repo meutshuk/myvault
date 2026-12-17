@@ -1,0 +1,137 @@
+// "Save this login?" / "Update this password?" after a sign-in form was submitted.
+//
+// The content script reports what was typed. It is kept here, in memory-only session storage
+// (so it survives a redirect and the browser stopping this worker, and is gone when the browser
+// closes), and shown only by our own bar frame, which asks for a yes or no. The password never
+// goes back to the web page. Every decision is made here from the vault, not by the bar.
+import { getDomain } from "tldts";
+import { browser } from "wxt/browser";
+
+import type { VaultIndex } from "./index";
+import type { ItemsService } from "./items";
+import { anyUrlMatches } from "./match";
+import type { BarState, PushedMessage } from "./messages";
+import type { VaultSession } from "./session";
+import { getSettings, updateSettings } from "./settings";
+
+export type Capture = { origin: string; username: string; password: string; changing: boolean; at: number };
+
+const LIFETIME_MS = 2 * 60_000;
+const key = (tabId: number) => `capture:${tabId}`;
+
+/** The site a setting like "never for this site" applies to. */
+export function siteOf(url: string): string {
+  const { hostname } = new URL(url);
+  return getDomain(hostname, { allowPrivateDomains: true }) ?? hostname;
+}
+
+type Deps = {
+  session: VaultSession;
+  items: ItemsService;
+  index: VaultIndex;
+  deliver?: (tabId: number, frameId: number, message: PushedMessage) => Promise<void>;
+  now?: () => number;
+};
+
+type Decision = { mode: "save" } | { mode: "update"; id: string; name: string } | { mode: "same" };
+
+export class SavePrompts {
+  constructor(private readonly deps: Deps) {}
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
+  async capture(tabId: number, origin: string, input: { username: string; password: string; changing: boolean }): Promise<boolean> {
+    const settings = await getSettings();
+    if (!settings.offerToSave || settings.neverSave.includes(siteOf(origin))) return false;
+    if (!input.password) return false;
+    const capture: Capture = { origin, ...input, at: this.now() };
+    await browser.storage.session.set({ [key(tabId)]: capture });
+    return true;
+  }
+
+  private async get(tabId: number): Promise<Capture | null> {
+    const capture = (await browser.storage.session.get(key(tabId)))[key(tabId)] as Capture | undefined;
+    if (!capture || this.now() - capture.at > LIFETIME_MS) return null;
+    return capture;
+  }
+
+  async clear(tabId: number): Promise<void> {
+    await browser.storage.session.remove(key(tabId));
+  }
+
+  /** Whether the top frame of this tab should show the bar now: there is a fresh capture for the same site. */
+  async pendingFor(tabId: number, pageUrl: string): Promise<boolean> {
+    const capture = await this.get(tabId);
+    if (!capture) return false;
+    try {
+      return siteOf(capture.origin) === siteOf(pageUrl);
+    } catch {
+      return false;
+    }
+  }
+
+  /** What to do with the capture, from what the vault already holds. */
+  private async decide(capture: Capture): Promise<Decision> {
+    const { items } = this.deps;
+    const mode = (await getSettings()).matchMode;
+    const logins = items.list().filter((entry) => entry.item_type === "login" && anyUrlMatches(entry.urls, capture.origin, mode));
+    const wanted = capture.username.trim().toLowerCase();
+    // A change-password form often has no username: if one login fits the site, it is that one.
+    const candidates = wanted ? logins.filter((entry) => (entry.username ?? "").toLowerCase() === wanted) : capture.changing && logins.length === 1 ? logins : [];
+    for (const entry of candidates) {
+      const item = await items.view(entry.id);
+      if (item.password === capture.password) return { mode: "same" };
+    }
+    const first = candidates[0];
+    return first ? { mode: "update", id: first.id, name: first.name } : { mode: "save" };
+  }
+
+  async state(tabId: number): Promise<BarState | null> {
+    const capture = await this.get(tabId);
+    if (!capture) return null;
+    const host = new URL(capture.origin).hostname;
+    if (this.deps.session.status().state !== "unlocked") return { mode: "locked", host, username: capture.username };
+    const decision = await this.decide(capture);
+    if (decision.mode === "same") {
+      await this.clear(tabId);
+      return null;
+    }
+    return decision.mode === "update"
+      ? { mode: "update", host, username: capture.username, name: decision.name }
+      : { mode: "save", host, username: capture.username };
+  }
+
+  async save(tabId: number): Promise<boolean> {
+    const capture = await this.get(tabId);
+    if (!capture) return false;
+    const decision = await this.decide(capture);
+    if (decision.mode === "update") {
+      await this.deps.items.update(decision.id, { password: capture.password });
+    } else if (decision.mode === "save") {
+      const host = new URL(capture.origin).hostname.replace(/^www\./, "");
+      await this.deps.items.create({
+        type: "login",
+        name: host,
+        username: capture.username,
+        password: capture.password,
+        urls: [capture.origin],
+        notes: "",
+        totp: "",
+        folder_id: null,
+      });
+    }
+    await this.clear(tabId);
+    return true;
+  }
+
+  async never(tabId: number): Promise<void> {
+    const capture = await this.get(tabId);
+    if (capture) {
+      const settings = await getSettings();
+      await updateSettings({ neverSave: [...settings.neverSave, siteOf(capture.origin)] });
+    }
+    await this.clear(tabId);
+  }
+}
