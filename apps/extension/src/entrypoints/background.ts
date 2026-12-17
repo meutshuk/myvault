@@ -20,7 +20,8 @@ export default defineBackground(() => {
     await ready;
     if (!tab?.id || !tab.url) return;
     const result = await router.autofillBest(tab.id, tab.url);
-    if (result === "choose" || result === "locked") await browser.action.openPopup?.().catch(() => {});
+    // Open the popup when it needs the person: pick a login, unlock, or see why this page can't be reached.
+    if (result === "choose" || result === "locked" || result === "unreachable") await browser.action.openPopup?.().catch(() => {});
   }
   browser.commands?.onCommand.addListener(async (command) => {
     if (command !== "fill-login") return;

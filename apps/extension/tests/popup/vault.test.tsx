@@ -10,12 +10,13 @@ vi.mock("../../src/popup/ipc", async (original) => ({
   send: (message: unknown) => send(message),
 }));
 const tab = vi.fn();
+let autofillResult: import("../../src/popup/activeTab").AutofillOutcome = { ok: true };
 vi.mock("../../src/popup/activeTab", async (original) => ({
   ...(await original<typeof import("../../src/popup/activeTab")>()),
   activeTabUrl: () => tab(),
   autofillActiveTab: async (post: (m: unknown) => Promise<unknown>, itemId: string) => {
     await post({ type: "autofill_tab", itemId, tabId: 5 });
-    return true;
+    return autofillResult;
   },
 }));
 const copyText = vi.fn();
@@ -35,6 +36,7 @@ const ITEMS = [
 ];
 
 beforeEach(() => {
+  autofillResult = { ok: true };
   send.mockReset();
   tab.mockReset();
   copyText.mockReset().mockResolvedValue(true);
@@ -107,6 +109,20 @@ describe("Vault screen", () => {
     expect(await within(section).findByText("Copied")).toBeInTheDocument();
     fireEvent.click(within(section).getByRole("button", { name: "Copy username of Alpha" }));
     await waitFor(() => expect(copyText).toHaveBeenCalledWith("al@a.test"));
+  });
+
+  it("says why when Autofill could not reach the page, instead of just closing", async () => {
+    tab.mockResolvedValue("https://console.aws.amazon.com/home");
+    autofillResult = { ok: false, reason: "unreachable" };
+    render(<Vault items={ITEMS} onOpen={() => {}} />);
+    const section = await screen.findByRole("region", { name: "Current site match" });
+    expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(within(section).getByRole("button", { name: "Autofill" }));
+    expect(await within(section).findByRole("alert")).toHaveTextContent(/can't reach this page/i);
+    // Trying again clears the message while it runs.
+    autofillResult = { ok: true };
+    fireEvent.click(within(section).getByRole("button", { name: "Autofill" }));
+    await waitFor(() => expect(within(section).queryByRole("alert")).not.toBeInTheDocument());
   });
 
   it("shows no current-tab card on a page with no login, or a non-web page", async () => {

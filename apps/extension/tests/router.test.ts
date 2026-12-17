@@ -22,13 +22,15 @@ const nobody = {};
 let stack: Stack;
 let router: Router;
 let clock: number;
-let deliver: Mock<(tabId: number, frameId: number, message: PushedMessage) => Promise<void>>;
+let deliver: Mock<(tabId: number, frameId: number, message: PushedMessage) => Promise<boolean>>;
+let inject: Mock<(tabId: number) => Promise<boolean>>;
 let loginUrl: string; // an address the fixture login is saved for
 
 beforeEach(async () => {
   resetBrowser();
   clock = 1_000_000;
-  deliver = vi.fn(async () => {}) as typeof deliver;
+  deliver = vi.fn(async () => true) as typeof deliver;
+  inject = vi.fn(async () => true) as typeof inject;
   const server = new FakeServer();
   for (const item of FIXTURE_ITEMS) server.seed(item);
   stack = newStack(server, { now: () => clock });
@@ -45,6 +47,7 @@ beforeEach(async () => {
     sync: stack.sync,
     now: () => clock,
     deliver,
+    inject,
   });
   const entry = stack.items.list().find((e) => e.id === LOGIN.id)!;
   loginUrl = entry.urls[0]!;
@@ -384,6 +387,38 @@ describe("autofill from the popup, the shortcut and the right-click menu", () =>
     expect(deliver).not.toHaveBeenCalled();
   });
 
+  describe("when the page has no content script (site access not allowed, or a tab opened before install)", () => {
+    it("injects our script and delivers again, so the click still works", async () => {
+      deliver.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      expect(await ask({ type: "autofill_tab", itemId: LOGIN.id, tabId: 7 }, popup)).toEqual({ ok: true, data: null });
+      expect(inject).toHaveBeenCalledWith(7);
+      expect(deliver).toHaveBeenCalledTimes(2);
+      // Both deliveries carry the same one-use token, and it still works once.
+      const [first, second] = deliver.mock.calls.map((call) => (call[2] as { token: string }).token);
+      expect(first).toBe(second);
+      expect(await ask({ type: "fill_request", itemId: LOGIN.id, token: first! }, page(loginUrl))).toMatchObject({ ok: true });
+    });
+
+    it("says so, and leaves no token behind, when it cannot get in either", async () => {
+      deliver.mockResolvedValue(false);
+      inject.mockResolvedValue(false);
+      expect(await ask({ type: "autofill_tab", itemId: LOGIN.id, tabId: 7 }, popup)).toEqual({ ok: false, error: "no_content_script" });
+      const token = (deliver.mock.calls[0]![2] as { token: string }).token;
+      expect(await ask({ type: "fill_request", itemId: LOGIN.id, token }, page(loginUrl))).toEqual({ ok: false, error: "forbidden" });
+    });
+
+    it("says so when it got in but the page still did not answer", async () => {
+      deliver.mockResolvedValue(false);
+      expect(await ask({ type: "autofill_tab", itemId: LOGIN.id, tabId: 7 }, popup)).toEqual({ ok: false, error: "no_content_script" });
+      expect(deliver).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not inject when the page was reached the first time", async () => {
+      await ask({ type: "autofill_tab", itemId: LOGIN.id, tabId: 7 }, popup);
+      expect(inject).not.toHaveBeenCalled();
+    });
+  });
+
   it("the shortcut fills when exactly one login fits, otherwise asks the person", async () => {
     expect(await router.autofillBest(7, loginUrl)).toBe("filled");
     expect(await router.autofillBest(7, "https://nothing.test/")).toBe("none");
@@ -391,6 +426,12 @@ describe("autofill from the popup, the shortcut and the right-click menu", () =>
     expect(await router.autofillBest(7, loginUrl)).toBe("choose");
     await stack.session.lock();
     expect(await router.autofillBest(7, loginUrl)).toBe("locked");
+  });
+
+  it("the shortcut says when the page cannot be reached, so the person is shown why", async () => {
+    deliver.mockResolvedValue(false);
+    inject.mockResolvedValue(false);
+    expect(await router.autofillBest(7, loginUrl)).toBe("unreachable");
   });
 });
 

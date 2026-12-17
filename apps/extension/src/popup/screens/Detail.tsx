@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import { autofillActiveTab, hostOf } from "../activeTab";
+import { hostOf } from "../activeTab";
+import { AutofillNotice } from "../autofill";
 import { Button, FieldRow, Icon, PopupShell, ScreenHeader, TotpBadge } from "../../ui";
 import { copyText } from "../clipboard";
-import { useTotp } from "../hooks";
+import { useAutofill, useTotp } from "../hooks";
 import { send, type IndexEntry } from "../ipc";
 import { TYPE_ICON, TYPE_LABEL } from "../items";
 
@@ -34,6 +35,7 @@ export function Detail({ entry, folderName, tabUrl = null, onBack, onEdit, onDel
   const [confirming, setConfirming] = useState(false);
   const totp = useTotp(entry.id, entry.has_totp);
   const [fitsTab, setFitsTab] = useState(false);
+  const autofill = useAutofill();
 
   useEffect(() => {
     let live = true;
@@ -94,10 +96,11 @@ export function Detail({ entry, folderName, tabUrl = null, onBack, onEdit, onDel
       </div>
 
       {fitsTab && tabUrl ? (
-        <Button icon="autofill" onClick={() => void autofillActiveTab(send, entry.id)}>
+        <Button icon="autofill" onClick={() => void autofill.run(entry.id)}>
           Autofill on {hostOf(tabUrl)}
         </Button>
       ) : null}
+      <AutofillNotice failure={autofill.failure} />
 
       {failed ? <p className="mv-note mv-note-error" role="alert">This item could not be opened.</p> : null}
       {!item && !failed ? <p className="mv-sub">Opening…</p> : null}

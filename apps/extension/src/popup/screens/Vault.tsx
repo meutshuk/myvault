@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Button, Chip, Icon, IconButton, ListRow, TotpBadge } from "../../ui";
-import { activeTabUrl, autofillActiveTab, hostOf } from "../activeTab";
+import { activeTabUrl, hostOf } from "../activeTab";
+import { AutofillNotice } from "../autofill";
 import { HostAccess } from "../HostAccess";
 import { copyText } from "../clipboard";
-import { useTotp } from "../hooks";
+import { useAutofill, useTotp } from "../hooks";
 import { send, type IndexEntry } from "../ipc";
 import { TYPE_ICON, describeEntry, visibleItems } from "../items";
 
@@ -105,6 +106,7 @@ export function Vault({ items, onOpen }: Props) {
 function MatchCard({ entry, onOpen }: { entry: IndexEntry; onOpen: (id: string) => void }) {
   const totp = useTotp(entry.id, entry.has_totp);
   const [copied, setCopied] = useState<string | null>(null);
+  const autofill = useAutofill();
 
   async function copy(what: "username" | "password") {
     const view = await send<{ username?: string; password?: string }>({ type: "view", id: entry.id }).catch(() => null);
@@ -118,9 +120,10 @@ function MatchCard({ entry, onOpen }: { entry: IndexEntry; onOpen: (id: string) 
   return (
     <div className="mv-card mv-match">
       <ListRow icon="login" title={entry.name} subtitle={entry.username ?? undefined} onClick={() => onOpen(entry.id)} />
-      <Button icon="autofill" onClick={() => void autofillActiveTab(send, entry.id)}>
+      <Button icon="autofill" onClick={() => void autofill.run(entry.id)}>
         Autofill
       </Button>
+      <AutofillNotice failure={autofill.failure} />
       <div className="mv-chips">
         <Chip icon={copied === "username" ? "check" : "user"} label={copied === "username" ? "Copied" : "User"} title={`Copy username of ${entry.name}`} onClick={() => copy("username")} />
         <Chip icon={copied === "password" ? "check" : "key"} label={copied === "password" ? "Copied" : "Pass"} title={`Copy password of ${entry.name}`} onClick={() => copy("password")} />

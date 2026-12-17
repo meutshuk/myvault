@@ -3,11 +3,19 @@ import { browser } from "wxt/browser";
 import type { PushedMessage } from "../background/messages";
 import { AutofillController } from "../content/controller";
 
+/** Set once this script has started in a page. The background may inject the script again (when
+ *  the browser did not run it by itself), and a second copy must not listen twice. */
+const STARTED = "__myvaultContentStarted";
+
 export default defineContentScript({
   matches: ["<all_urls>"],
   allFrames: true,
   runAt: "document_idle",
   main() {
+    const scope = globalThis as unknown as Record<string, boolean | undefined>;
+    if (scope[STARTED]) return;
+    scope[STARTED] = true;
+
     const controller = new AutofillController({
       doc: document,
       send: (message) => browser.runtime.sendMessage(message).catch(() => undefined),
