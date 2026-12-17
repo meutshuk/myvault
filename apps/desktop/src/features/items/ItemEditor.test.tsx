@@ -96,10 +96,89 @@ describe("ItemEditor", () => {
     expect(screen.queryByLabelText("Website 2")).not.toBeInTheDocument();
   });
 
-  it("shows folders, one-time codes and attachments as coming soon", () => {
+  it("shows attachments as coming soon", () => {
     render(<ItemEditor id={null} item={null} onSave={vi.fn()} onCancel={() => {}} />);
-    expect(screen.getByText(/one-time codes are coming soon/i)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: /attachments, coming soon/i })).toBeInTheDocument();
+  });
+
+  it("saves the 2FA secret that was pasted", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
+
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.change(screen.getByLabelText(/2fa secret key or otpauth/i), {
+      target: { value: "  jbsw y3dp ehpk 3pxp " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+
+    // Tidying the secret is left to the Rust core; the field is only trimmed here.
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(null, expect.objectContaining({ type: "login", totp: "jbsw y3dp ehpk 3pxp" })),
+    );
+  });
+
+  it("saves a login without a 2FA secret as an empty one", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(null, expect.objectContaining({ totp: "" })),
+    );
+  });
+
+  it("keeps the 2FA secret hidden until it is shown", () => {
+    const item = {
+      type: "login" as const,
+      name: "GitHub",
+      username: "octocat",
+      password: "pw",
+      urls: [],
+      notes: "",
+      totp: "JBSWY3DPEHPK3PXP",
+    };
+    render(<ItemEditor id="l1" item={item} onSave={vi.fn()} onCancel={() => {}} />);
+
+    const field = screen.getByLabelText(/2fa secret key or otpauth/i);
+    expect(field).toHaveValue("JBSWY3DPEHPK3PXP");
+    expect(field).toHaveAttribute("type", "password");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 2FA secret" }));
+    expect(field).toHaveAttribute("type", "text");
+    fireEvent.click(screen.getByRole("button", { name: "Hide 2FA secret" }));
+    expect(field).toHaveAttribute("type", "password");
+  });
+
+  it("explains next to the field when the 2FA secret is not usable", async () => {
+    const onSave = vi.fn().mockRejectedValue("invalid 2FA secret");
+    render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.change(screen.getByLabelText(/2fa secret key or otpauth/i), { target: { value: "nope" } });
+    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/isn’t a usable 2fa secret/i);
+    expect(screen.getByLabelText(/2fa secret key or otpauth/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/2fa secret key or otpauth/i)).toHaveAccessibleDescription(
+      /isn’t a usable 2fa secret/i,
+    );
+    // Not also shown as a general error at the top.
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    // Typing again clears it.
+    fireEvent.change(screen.getByLabelText(/2fa secret key or otpauth/i), { target: { value: "JBSWY3DPEHPK3PXP" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("still shows other save errors at the top", async () => {
+    const onSave = vi.fn().mockRejectedValue("vault is locked");
+    render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/vault is locked/i);
+    expect(screen.getByLabelText(/2fa secret key or otpauth/i)).toHaveAttribute("aria-invalid", "false");
   });
 
   it("saves the favorite flag chosen with the star", async () => {

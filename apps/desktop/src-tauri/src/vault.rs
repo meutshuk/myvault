@@ -8,6 +8,7 @@ use crate::card;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
 use crate::storage::{self, ItemRecord};
+use crate::totp;
 
 pub const META_KDF_PARAMS: &str = "kdf_params";
 pub const META_WRAPPED_VAULT_KEY: &str = "wrapped_vault_key";
@@ -56,6 +57,9 @@ pub enum ItemPayload {
         password: String,
         urls: Vec<String>,
         notes: String,
+        /// The one-time code secret (base32) or `otpauth://` link; empty for none.
+        #[serde(default)]
+        totp: String,
         #[serde(flatten, default)]
         meta: ItemMeta,
     },
@@ -227,6 +231,21 @@ impl ItemPayload {
         }
     }
 
+    /// The text to put on the clipboard for a field. `totp` is the code for right now.
+    pub fn copy_value(&self, field: &str) -> Result<String> {
+        if field == "totp" {
+            return match self {
+                ItemPayload::Login { totp, .. } if !totp.trim().is_empty() => {
+                    Ok(totp::current_code(totp)?.code)
+                }
+                _ => Err(AppError::InvalidInput),
+            };
+        }
+        self.field(field)
+            .map(str::to_string)
+            .ok_or(AppError::InvalidInput)
+    }
+
     pub fn with_name_suffix(&self, suffix: &str) -> ItemPayload {
         let mut payload = self.clone();
         match &mut payload {
@@ -272,6 +291,9 @@ impl ItemPayload {
     /// Puts values in the form they are stored in. Card numbers lose their spaces and
     /// dashes, and a short month or year is filled out. Run before `validate`.
     pub fn normalize(&mut self) {
+        if let ItemPayload::Login { totp, .. } = self {
+            *totp = totp::normalize(totp);
+        }
         if let ItemPayload::Card {
             cardholder_name,
             number,
@@ -327,6 +349,7 @@ impl ItemPayload {
                     return Err(AppError::InvalidInput);
                 }
             }
+            ItemPayload::Login { totp, .. } => totp::validate(totp)?,
             ItemPayload::Card {
                 number,
                 exp_month,
@@ -720,6 +743,14 @@ pub fn save_item(
     Ok(id)
 }
 
+/// The one-time code for a login right now. The secret itself stays in the vault.
+pub fn item_totp(conn: &Connection, session: &VaultSession, id: &str) -> Result<totp::TotpCode> {
+    match get_item(conn, session, id)? {
+        ItemPayload::Login { totp, .. } if !totp.trim().is_empty() => totp::current_code(&totp),
+        _ => Err(AppError::InvalidInput),
+    }
+}
+
 pub fn delete_item(conn: &Connection, session: &VaultSession, id: &str) -> Result<()> {
     session.key()?;
     let record = storage::get_item(conn, id)?.ok_or(AppError::ItemNotFound)?;
@@ -774,6 +805,7 @@ mod tests {
     fn login(name: &str) -> ItemPayload {
         ItemPayload::Login {
             schema_version: SCHEMA_VERSION,
+            totp: String::new(),
             meta: Default::default(),
             name: name.to_string(),
             username: "user@example.com".to_string(),
@@ -1743,5 +1775,170 @@ mod tests {
             save_item(&conn, &locked, None, &card("Visa")),
             Err(AppError::Locked)
         ));
+    }
+
+    fn login_with_totp(name: &str, totp: &str) -> ItemPayload {
+        let mut payload = login(name);
+        if let ItemPayload::Login { totp: field, .. } = &mut payload {
+            *field = totp.to_string();
+        }
+        payload
+    }
+
+    #[test]
+    fn a_login_saved_before_one_time_codes_existed_still_decodes() {
+        let payload: ItemPayload = serde_json::from_str(
+            r#"{"type":"login","name":"Old","username":"u","password":"p","urls":[],"notes":""}"#,
+        )
+        .unwrap();
+        assert!(matches!(&payload, ItemPayload::Login { totp, .. } if totp.is_empty()));
+        assert!(payload.validate().is_ok());
+    }
+
+    #[test]
+    fn the_one_time_secret_is_stored_flat_in_the_login() {
+        let value = serde_json::to_value(login_with_totp("GitHub", "JBSWY3DPEHPK3PXP")).unwrap();
+        assert_eq!(value["totp"], "JBSWY3DPEHPK3PXP");
+        assert_eq!(value["type"], "login");
+    }
+
+    #[test]
+    fn saving_a_login_cleans_up_its_one_time_secret() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let typed = login_with_totp("GitHub", "  jbsw y3dp-ehpk 3pxp== ");
+        let id = save_item(&conn, &session, None, &typed).unwrap();
+
+        match get_item(&conn, &session, &id).unwrap() {
+            ItemPayload::Login { totp, .. } => assert_eq!(totp, "JBSWY3DPEHPK3PXP"),
+            other => panic!("expected a login, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_login_with_an_unusable_one_time_secret_is_rejected_and_nothing_is_saved() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        for bad in [
+            "not a secret!",
+            "ABC",
+            "otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP",
+        ] {
+            let result = save_item(&conn, &session, None, &login_with_totp("GitHub", bad));
+            assert!(matches!(result, Err(AppError::InvalidTotp)), "{bad:?}");
+        }
+        assert!(storage::list_items(&conn, true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn item_totp_gives_the_code_and_never_the_secret() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(
+            &conn,
+            &session,
+            None,
+            &login_with_totp("GitHub", "JBSWY3DPEHPK3PXP"),
+        )
+        .unwrap();
+
+        let code = item_totp(&conn, &session, &id).unwrap();
+        assert_eq!(code.code.len(), 6);
+        assert_eq!(code.period, 30);
+        assert!((1..=30).contains(&code.remaining_secs));
+        let json = serde_json::to_string(&code).unwrap();
+        assert!(!json.contains("JBSWY3DPEHPK3PXP"));
+    }
+
+    #[test]
+    fn item_totp_needs_a_login_that_has_a_secret() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let plain = save_item(&conn, &session, None, &login("Plain")).unwrap();
+        let card_id = save_item(&conn, &session, None, &card("Visa")).unwrap();
+
+        assert!(matches!(
+            item_totp(&conn, &session, &plain),
+            Err(AppError::InvalidInput)
+        ));
+        assert!(matches!(
+            item_totp(&conn, &session, &card_id),
+            Err(AppError::InvalidInput)
+        ));
+        assert!(matches!(
+            item_totp(&conn, &session, "missing"),
+            Err(AppError::ItemNotFound)
+        ));
+    }
+
+    #[test]
+    fn a_locked_vault_gives_no_codes() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(
+            &conn,
+            &session,
+            None,
+            &login_with_totp("GitHub", "JBSWY3DPEHPK3PXP"),
+        )
+        .unwrap();
+
+        let locked = VaultSession::default();
+        assert!(matches!(
+            item_totp(&conn, &locked, &id),
+            Err(AppError::Locked)
+        ));
+    }
+
+    #[test]
+    fn copying_totp_gives_the_current_code_and_other_fields_still_work() {
+        let payload = login_with_totp("GitHub", "JBSWY3DPEHPK3PXP");
+        let code = payload.copy_value("totp").unwrap();
+        assert_eq!(code.len(), 6);
+        assert!(code.bytes().all(|b| b.is_ascii_digit()));
+        assert_ne!(code, "JBSWY3DPEHPK3PXP");
+
+        assert_eq!(payload.copy_value("password").unwrap(), "s3cret");
+        assert_eq!(payload.copy_value("username").unwrap(), "user@example.com");
+        assert!(matches!(
+            payload.copy_value("nothing"),
+            Err(AppError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn copying_totp_fails_when_there_is_no_secret() {
+        assert!(matches!(
+            login("Plain").copy_value("totp"),
+            Err(AppError::InvalidInput)
+        ));
+        assert!(matches!(
+            card("Visa").copy_value("totp"),
+            Err(AppError::InvalidInput)
+        ));
+        let blank = login_with_totp("Blank", "   ");
+        assert!(matches!(
+            blank.copy_value("totp"),
+            Err(AppError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn the_one_time_secret_is_not_in_the_item_index_or_the_ciphertext() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(
+            &conn,
+            &session,
+            None,
+            &login_with_totp("GitHub", "JBSWY3DPEHPK3PXP"),
+        )
+        .unwrap();
+
+        let index = serde_json::to_string(&list_items(&conn, &session).unwrap()).unwrap();
+        assert!(!index.contains("JBSWY3DPEHPK3PXP"));
+        let record = storage::get_item(&conn, &id).unwrap().unwrap();
+        let raw = String::from_utf8_lossy(&record.ciphertext).to_string();
+        assert!(!raw.contains("JBSWY3DPEHPK3PXP"));
     }
 }

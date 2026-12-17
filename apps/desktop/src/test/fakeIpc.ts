@@ -15,6 +15,7 @@ export const fakeApi = {
   folderSave: vi.fn(),
   folderDelete: vi.fn(),
   itemCopyField: vi.fn(),
+  itemTotp: vi.fn(),
   generatePassword: vi.fn(),
   sshKeyGenerate: vi.fn(),
   sshKeyImport: vi.fn(),

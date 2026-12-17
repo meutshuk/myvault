@@ -4,9 +4,10 @@ use tauri::State;
 use zeroize::Zeroizing;
 
 use crate::clipboard;
-use crate::error::{AppError, Result};
+use crate::error::Result;
 use crate::generator::{self, PasswordOptions};
 use crate::state::{persist_settings, AppState, Settings};
+use crate::totp::TotpCode;
 use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 
 pub mod impex;
@@ -134,10 +135,19 @@ pub fn item_copy_field(state: State<AppState>, id: String, field: String) -> Res
     let conn = state.db();
     let session = state.vault();
     let payload = vault::get_item(&conn, &session, &id)?;
-    let value = payload.field(&field).ok_or(AppError::InvalidInput)?;
-    clipboard::copy_secret(value, clear_after)?;
+    let value = Zeroizing::new(payload.copy_value(&field)?);
+    clipboard::copy_secret(&value, clear_after)?;
     state.touch();
     Ok(())
+}
+
+/// The current one-time code for a login, never its secret.
+#[tauri::command]
+pub fn item_totp(state: State<AppState>, id: String) -> Result<TotpCode> {
+    state.touch();
+    let conn = state.db();
+    let session = state.vault();
+    vault::item_totp(&conn, &session, &id)
 }
 
 #[tauri::command]

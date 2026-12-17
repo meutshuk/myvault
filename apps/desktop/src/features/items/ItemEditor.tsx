@@ -71,6 +71,9 @@ function GeneratorOptions({ options, onChange }: GeneratorProps) {
   );
 }
 
+/** What the Rust core says when a one-time code secret cannot be used. */
+const INVALID_TOTP = "invalid 2FA secret";
+
 export function ItemEditor({ id, item, initialType = "login", folders = [], onSave, onCancel }: Props) {
   const editing = item !== null;
   const type: "login" | "note" = item && (item.type === "login" || item.type === "note") ? item.type : initialType;
@@ -87,6 +90,9 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
     return saved.length > 0 ? saved : [""];
   });
   const [notes, setNotes] = useState(item?.type === "login" ? item.notes : "");
+  const [totp, setTotp] = useState(item?.type === "login" ? (item.totp ?? "") : "");
+  const [showTotp, setShowTotp] = useState(false);
+  const [totpError, setTotpError] = useState<string | null>(null);
   const [content, setContent] = useState(item?.type === "note" ? item.content : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,6 +113,7 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
       password,
       urls: urls.map((entry) => entry.trim()).filter((entry) => entry.length > 0),
       notes,
+      totp: totp.trim(),
     };
   }
 
@@ -144,10 +151,16 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
     }
     setBusy(true);
     setError(null);
+    setTotpError(null);
     try {
       await onSave(editing ? id : null, buildPayload());
     } catch (err) {
-      setError(toMessage(err));
+      const message = toMessage(err);
+      if (message === INVALID_TOTP) {
+        setTotpError("That isn’t a usable 2FA secret. Paste the secret key from the website, or its otpauth:// link.");
+      } else {
+        setError(message);
+      }
     } finally {
       setBusy(false);
     }
@@ -232,12 +245,44 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
               </div>
               {generatorOpen && <GeneratorOptions options={options} onChange={changeOptions} />}
             </div>
-            <div className="field-cell field-cell-row is-soon">
-              <div className="field-cell-main">
-                <span className="cell-label">2FA secret key (TOTP)</span>
-                <span className="cell-value">One-time codes are coming soon</span>
+            <div className="field-cell">
+              <div className="field-cell-row">
+                <div className="field-cell-main">
+                  <label htmlFor="item-totp" className="cell-label">
+                    2FA secret key or otpauth:// link
+                  </label>
+                  <input
+                    id="item-totp"
+                    className="cell-input mono"
+                    type={showTotp ? "text" : "password"}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="Paste the secret key or link"
+                    aria-invalid={totpError !== null}
+                    aria-describedby={totpError ? "item-totp-error" : undefined}
+                    value={totp}
+                    onChange={(event) => {
+                      setTotp(event.target.value);
+                      setTotpError(null);
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-pressed={showTotp}
+                  aria-label={showTotp ? "Hide 2FA secret" : "Show 2FA secret"}
+                  title={showTotp ? "Hide 2FA secret" : "Show 2FA secret"}
+                  onClick={() => setShowTotp((value) => !value)}
+                >
+                  <Icon name={showTotp ? "eyeOff" : "eye"} />
+                </button>
               </div>
-              <span className="soon">Soon</span>
+              {totpError && (
+                <p id="item-totp-error" className="error-text" role="alert">
+                  {totpError}
+                </p>
+              )}
             </div>
           </FieldCard>
 

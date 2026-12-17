@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::crypto::{self, Envelope, KdfParams, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
+use crate::totp;
 use crate::vault::{ImportEntry, ItemMeta, ItemPayload};
 
 const B64: base64::engine::general_purpose::GeneralPurpose =
@@ -156,7 +157,7 @@ fn escape_csv_field(val: &str) -> String {
 
 /// The plain CSV's columns. New ones are only ever added at the end, so a spreadsheet
 /// or script that reads the older columns by position keeps working.
-const CSV_COLUMNS: [&str; 16] = [
+const CSV_COLUMNS: [&str; 17] = [
     "type",
     "name",
     "username",
@@ -173,6 +174,7 @@ const CSV_COLUMNS: [&str; 16] = [
     "exp_year",
     "code",
     "pin",
+    "totp",
 ];
 
 /// One CSV line. Cells are given by column name, so a row cannot drift out of line
@@ -201,6 +203,7 @@ pub fn export_csv(items: &[ItemPayload]) -> Result<String> {
                 password,
                 urls,
                 notes,
+                totp,
                 ..
             } => out.push_str(&csv_row(&[
                 ("type", "login"),
@@ -209,6 +212,7 @@ pub fn export_csv(items: &[ItemPayload]) -> Result<String> {
                 ("password", password),
                 ("urls", &urls.join(";")),
                 ("notes", notes),
+                ("totp", totp),
             ])),
             ItemPayload::Note { name, content, .. } => out.push_str(&csv_row(&[
                 ("type", "note"),
@@ -303,6 +307,7 @@ struct BitwardenItem {
 struct BitwardenLogin {
     username: Option<String>,
     password: Option<String>,
+    totp: Option<String>,
     #[serde(default)]
     uris: Vec<BitwardenUri>,
 }
@@ -420,7 +425,7 @@ fn login_from(
     notes: String,
     meta: ItemMeta,
 ) -> ItemPayload {
-    let (username, password, urls) = match login {
+    let (username, password, urls, secret) = match login {
         Some(login) => (
             login.username.unwrap_or_default(),
             login.password.unwrap_or_default(),
@@ -430,11 +435,14 @@ fn login_from(
                 .filter_map(|u| u.uri)
                 .filter(|u| !u.trim().is_empty())
                 .collect(),
+            login.totp.unwrap_or_default(),
         ),
-        None => (String::new(), String::new(), Vec::new()),
+        None => (String::new(), String::new(), Vec::new(), String::new()),
     };
+    let (totp, notes) = split_totp(secret, notes);
     ItemPayload::Login {
         schema_version: SCHEMA_VERSION,
+        totp,
         meta,
         name,
         username,
@@ -442,6 +450,26 @@ fn login_from(
         urls,
         notes,
     }
+}
+
+/// Sorts an imported one-time code secret into the login's `totp` field when it can
+/// make codes. One that cannot (such as a Steam Guard secret) is kept in the notes
+/// instead: an import is all or nothing, and the source's copy may be deleted next.
+fn split_totp(secret: String, notes: String) -> (String, String) {
+    let secret = secret.trim();
+    if secret.is_empty() || totp::validate(secret).is_err() {
+        if secret.is_empty() {
+            return (String::new(), notes);
+        }
+        let kept = format!("One-time code secret from the import (not usable here): {secret}");
+        let notes = if notes.trim().is_empty() {
+            kept
+        } else {
+            format!("{notes}\n\n{kept}")
+        };
+        return (String::new(), notes);
+    }
+    (secret.to_string(), notes)
 }
 
 pub fn parse_csv_rows(content: &str) -> Vec<Vec<String>> {
@@ -530,6 +558,7 @@ pub fn import_1password_csv(csv_str: &str) -> Result<Vec<ItemPayload>> {
     let url_idx = find_col(&["url", "website", "websites"]);
     let notes_idx = find_col(&["notes", "note", "content", "comments"]);
     let type_idx = find_col(&["type", "category"]);
+    let totp_idx = find_col(&["otpauth", "totp", "one-time password", "one time password"]);
 
     let mut result = Vec::new();
 
@@ -564,8 +593,10 @@ pub fn import_1password_csv(csv_str: &str) -> Result<Vec<ItemPayload>> {
                 .map(str::to_string)
                 .collect();
 
+            let (totp, notes) = split_totp(get(totp_idx), notes);
             result.push(ItemPayload::Login {
                 schema_version: SCHEMA_VERSION,
+                totp,
                 meta: Default::default(),
                 name,
                 username,
@@ -586,6 +617,7 @@ mod tests {
     fn sample_login(name: &str) -> ItemPayload {
         ItemPayload::Login {
             schema_version: SCHEMA_VERSION,
+            totp: String::new(),
             meta: Default::default(),
             name: name.to_string(),
             username: "alex@example.com".to_string(),
@@ -726,7 +758,7 @@ mod tests {
         assert_eq!(
             csv,
             "type,name,username,password,urls,notes,hostname,port,key_type,public_key,\
-             cardholder_name,number,exp_month,exp_year,code,pin\n"
+             cardholder_name,number,exp_month,exp_year,code,pin,totp\n"
         );
     }
 
@@ -804,6 +836,89 @@ mod tests {
         assert_eq!(ssh_key[column("hostname")], "");
         // The private key is never written to the plain CSV.
         assert!(!rows.iter().flatten().any(|cell| cell.contains("PRIVATE")));
+    }
+
+    fn login_with_totp(name: &str, totp: &str) -> ItemPayload {
+        let mut payload = sample_login(name);
+        if let ItemPayload::Login { totp: field, .. } = &mut payload {
+            *field = totp.to_string();
+        }
+        payload
+    }
+
+    #[test]
+    fn a_login_keeps_its_one_time_secret_through_a_backup_and_the_csv() {
+        let login = login_with_totp("GitHub", "JBSWY3DPEHPK3PXP");
+        let exported =
+            export_encrypted(&[("l1".to_string(), login.clone())], b"backup-pass").unwrap();
+        let imported = import_encrypted(&exported, b"backup-pass").unwrap();
+        assert_eq!(imported[0].payload, login);
+
+        let column = |name: &str| CSV_COLUMNS.iter().position(|c| *c == name).unwrap();
+        let rows = parse_csv_rows(&export_csv(&[login]).unwrap());
+        assert_eq!(rows[1][column("totp")], "JBSWY3DPEHPK3PXP");
+    }
+
+    #[test]
+    fn import_bitwarden_reads_one_time_secrets() {
+        let bw_json = r#"{
+            "encrypted": false,
+            "items": [
+                { "type": 1, "name": "Secret", "notes": "n",
+                  "login": { "username": "a", "password": "b", "totp": " jbsw y3dp ehpk 3pxp " } },
+                { "type": 1, "name": "Link",
+                  "login": { "totp": "otpauth://totp/Example:a?secret=JBSWY3DPEHPK3PXP&issuer=Example" } },
+                { "type": 1, "name": "Steam", "notes": "my notes",
+                  "login": { "totp": "steam://ABCDEFGHIJKLMNOP" } },
+                { "type": 1, "name": "Steam no notes",
+                  "login": { "totp": "steam://ABCDEFGHIJKLMNOP" } },
+                { "type": 1, "name": "None", "login": { "username": "c" } }
+            ]
+        }"#;
+
+        let entries = import_bitwarden_json(bw_json).expect("bitwarden import");
+        let login = |index: usize| match &entries[index].payload {
+            ItemPayload::Login { totp, notes, .. } => (totp.clone(), notes.clone()),
+            other => panic!("expected login, got {other:?}"),
+        };
+
+        // Cleaned up when it is saved; kept as written here.
+        assert_eq!(
+            login(0),
+            ("jbsw y3dp ehpk 3pxp".to_string(), "n".to_string())
+        );
+        assert_eq!(
+            login(1).0,
+            "otpauth://totp/Example:a?secret=JBSWY3DPEHPK3PXP&issuer=Example"
+        );
+
+        // A secret that cannot make codes is not lost and does not block the import.
+        let (steam_totp, steam_notes) = login(2);
+        assert_eq!(steam_totp, "");
+        assert_eq!(
+            steam_notes,
+            "my notes\n\nOne-time code secret from the import (not usable here): steam://ABCDEFGHIJKLMNOP"
+        );
+        let (_, bare_notes) = login(3);
+        assert_eq!(
+            bare_notes,
+            "One-time code secret from the import (not usable here): steam://ABCDEFGHIJKLMNOP"
+        );
+
+        assert_eq!(login(4), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn import_1password_reads_the_one_time_password_column() {
+        let csv = "Title,Username,Password,OTPAuth,Notes\n\
+Mail,me,pw,otpauth://totp/Mail:me?secret=JBSWY3DPEHPK3PXP,\n\
+Bank,me,pw,,\n";
+        let items = import_1password_csv(csv).expect("1password import");
+        assert!(matches!(
+            &items[0],
+            ItemPayload::Login { totp, .. } if totp.starts_with("otpauth://totp/Mail")
+        ));
+        assert!(matches!(&items[1], ItemPayload::Login { totp, .. } if totp.is_empty()));
     }
 
     #[test]

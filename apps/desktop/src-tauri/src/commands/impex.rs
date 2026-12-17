@@ -78,6 +78,7 @@ mod tests {
     fn sample_login(name: &str) -> ItemPayload {
         ItemPayload::Login {
             schema_version: SCHEMA_VERSION,
+            totp: String::new(),
             meta: Default::default(),
             name: name.to_string(),
             username: "user@example.com".to_string(),
