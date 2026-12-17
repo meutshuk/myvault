@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAgo, formatBytes, formatDate, formatDuration, formatElapsed, formatRelative } from "./format";
+import {
+  formatAgo,
+  formatBytes,
+  formatCountdown,
+  formatDate,
+  formatDuration,
+  formatElapsed,
+  formatRelative,
+} from "./format";
 
 const now = new Date("2026-12-12T12:00:00Z");
 
@@ -49,6 +57,21 @@ describe("formatDuration", () => {
     expect(formatDuration(60)).toBe("1 minute");
     expect(formatDuration(300)).toBe("5 minutes");
     expect(formatDuration(3600)).toBe("1 hour");
+  });
+});
+
+describe("formatCountdown", () => {
+  it("shows minutes and two-digit seconds", () => {
+    expect(formatCountdown(600)).toBe("10:00");
+    expect(formatCountdown(599)).toBe("9:59");
+    expect(formatCountdown(61)).toBe("1:01");
+    expect(formatCountdown(5)).toBe("0:05");
+    expect(formatCountdown(0)).toBe("0:00");
+  });
+
+  it("never goes below zero and drops fractions of a second", () => {
+    expect(formatCountdown(-3)).toBe("0:00");
+    expect(formatCountdown(59.9)).toBe("0:59");
   });
 });
 

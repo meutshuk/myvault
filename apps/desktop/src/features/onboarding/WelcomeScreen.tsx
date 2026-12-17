@@ -62,6 +62,8 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
   const [email, setEmail] = useState(rememberedEmail);
   // The code that was verified, sent again with the account so the server knows it was this email.
   const [code, setCode] = useState("");
+  // When the latest code was asked for, so the code step can count down to its expiry.
+  const [codeSentAt, setCodeSentAt] = useState(0);
   // The account is made at the password step, so a retry there must not register it twice.
   const [accountCreated, setAccountCreated] = useState(false);
   // Shown once on the last step. Dropped as soon as that step is done with.
@@ -99,8 +101,11 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
     if (!cleanEmail || busy !== null) return;
     setBusy("code");
     clearFeedback();
+    // Taken before the request, so the countdown never promises more time than the code has.
+    const requestedAt = Date.now();
     try {
       await api.accountRequestVerification(cleanEmail);
+      setCodeSentAt(requestedAt);
       setCreateStep("otp");
       setMessage(`Verification code sent to ${cleanEmail}.`);
     } catch (err) {
@@ -131,8 +136,10 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
     if (busy !== null) return;
     setBusy("code");
     clearFeedback();
+    const requestedAt = Date.now();
     try {
       await api.accountRequestVerification(email.trim());
+      setCodeSentAt(requestedAt);
       setMessage(`A fresh verification code was sent to ${email.trim()}.`);
     } catch (err) {
       setError(toMessage(err));
@@ -276,6 +283,7 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
 
       {creating && createStep === "otp" && (
         <OtpStep
+          sentAt={codeSentAt}
           busy={busy}
           feedback={feedback}
           onVerify={(value) => void handleVerifyOtp(value)}

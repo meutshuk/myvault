@@ -259,6 +259,18 @@
   color: var(--on-surface);
 }
 
+.otp-expiry {
+  margin: 0;
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.otp-expiry.is-expired {
+  color: var(--error);
+}
+
 .otp-cell.is-filled {
   border-color: var(--outline);
 }

@@ -49,6 +49,12 @@ export function formatDuration(totalSeconds: number): string {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+/** A countdown as minutes and seconds: "10:00", "9:59", "0:05". Never negative. */
+export function formatCountdown(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 /** Short elapsed time for status lines: "12 s", "14 min", "2 h 5 min". */
 export function formatElapsed(fromMs: number, nowMs: number = Date.now()): string {
   const seconds = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
