@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 
-import { sync, vault } from "../background/instance";
+import { router, sync, vault } from "../background/instance";
 
 export default defineBackground(() => {
   // Keep the session key out of reach of content scripts, which run in web pages.
@@ -8,6 +8,12 @@ export default defineBackground(() => {
 
   // A restarted worker reopens the vault from the memory-only key if it is still there.
   const ready = vault.restore();
+
+  // One door in. A returned promise is the reply (webextension-polyfill semantics in WXT).
+  browser.runtime.onMessage.addListener((message, sender) =>
+    ready.then(() => router.handle(message, sender)),
+  );
+  browser.tabs.onRemoved.addListener((tabId) => router.captures.delete(tabId));
 
   browser.alarms.onAlarm.addListener((alarm) => {
     void ready.then(() => {

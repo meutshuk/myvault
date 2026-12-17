@@ -1,8 +1,11 @@
+import { browser } from "wxt/browser";
+
 import { createApi } from "./api";
 import { DEVICE_NAME, SYNC_URL } from "./config";
 import { getCore } from "./core";
 import { VaultIndex } from "./index";
 import { ItemsService } from "./items";
+import { Router } from "./router";
 import { VaultSession } from "./session";
 import { ItemStore } from "./store";
 import { SyncEngine } from "./sync";
@@ -28,4 +31,16 @@ vault.onLock(() => {
 // Signing out removes the account from this browser, and everything synced for it.
 vault.onSignOut(async () => {
   await store.clear();
+});
+
+export const router = new Router({
+  runtimeId: browser.runtime.id,
+  extensionBase: browser.runtime.getURL("/"),
+  session: vault,
+  items,
+  index,
+  sync,
+  openPopup: async () => {
+    await browser.action.openPopup?.();
+  },
 });
