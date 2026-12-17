@@ -7,6 +7,7 @@ import { StepProgress } from "../../components/StepProgress";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Field, TextField } from "../../components/Field";
+import { Segmented } from "../../components/Segmented";
 import { api, toMessage } from "../../lib/ipc";
 import { AuthLayout, RecoveryKeyLink } from "../lock/AuthLayout";
 import { explainCreate } from "../recovery/explain";
@@ -334,24 +335,16 @@ export function WelcomeScreen({ onUnlocked, onLocked }: Props) {
       }
     >
       {!(creating && createStep === "kit") && (
-        <div className="segmented auth-mode" role="group" aria-label="Sign in or create an account">
-          <button
-            type="button"
-            className="segmented-option"
-            aria-pressed={!creating}
-            onClick={() => switchMode("signin")}
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            className="segmented-option"
-            aria-pressed={creating}
-            onClick={() => switchMode("create")}
-          >
-            Create account
-          </button>
-        </div>
+        <Segmented
+          className="auth-mode"
+          label="Sign in or create an account"
+          value={creating ? "create" : "signin"}
+          onChange={switchMode}
+          options={[
+            { value: "signin", label: "Sign in" },
+            { value: "create", label: "Create account" },
+          ]}
+        />
       )}
 
       {creating && createStep === "email" && (

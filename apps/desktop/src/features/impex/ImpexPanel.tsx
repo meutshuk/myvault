@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Field, TextField } from "../../components/Field";
+import { Segmented } from "../../components/Segmented";
 import { api, toMessage, type ImportSummary } from "../../lib/ipc";
 
 type Props = {
@@ -160,24 +161,15 @@ export function ImpexPanel({ onImported }: Props) {
             Bring items in from another password manager, or make a backup of this vault.
           </p>
         </div>
-        <div className="segmented" role="group" aria-label="Import or export">
-          <button
-            type="button"
-            className="segmented-option"
-            aria-pressed={activeTab === "import"}
-            onClick={() => setActiveTab("import")}
-          >
-            Import
-          </button>
-          <button
-            type="button"
-            className="segmented-option"
-            aria-pressed={activeTab === "export"}
-            onClick={() => setActiveTab("export")}
-          >
-            Export
-          </button>
-        </div>
+        <Segmented
+          label="Import or export"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: "import", label: "Import" },
+            { value: "export", label: "Export" },
+          ]}
+        />
       </div>
 
       {activeTab === "import" && (

@@ -283,8 +283,7 @@
   color: var(--on-surface-variant);
 }
 
-.attachment-actions,
-.attachment-confirm {
+.attachment-actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);

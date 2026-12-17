@@ -6,6 +6,8 @@ import { ItemGlyph } from "../../components/ItemGlyph";
 import { Button, IconButton } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Tag } from "../../components/Tag";
+import { ConfirmPanel } from "../../components/ConfirmPanel";
+import { CopyButton } from "../../components/CopyButton";
 import { publicKeyFingerprint } from "../../lib/fingerprint";
 import { formatDate } from "../../lib/format";
 import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload, type SshHostItem } from "../../lib/ipc";
@@ -330,15 +332,7 @@ export function ItemDetail({
   }
 
   function copyButton(field: CopyField, label: string) {
-    const done = activeCopy === field;
-    return (
-      <IconButton
-        icon={done ? "check" : "copy"}
-        label={`Copy ${label}`}
-        done={done}
-        onClick={() => void copy(field)}
-      />
-    );
+    return <CopyButton label={label} done={activeCopy === field} onCopy={() => void copy(field)} />;
   }
 
   if (!payload) {
@@ -394,17 +388,13 @@ export function ItemDetail({
       </header>
 
       {confirmingDelete && (
-        <div className="delete-confirm" role="alertdialog" aria-labelledby="delete-question">
-          <p id="delete-question">Delete {payload.name} from all your devices? You can’t undo this.</p>
-          <div className="form-actions">
-            <Button variant="danger-solid" size="small" onClick={() => void remove()}>
-              Delete {kind.toLowerCase()}
-            </Button>
-            <Button size="small" onClick={() => setConfirmingDelete(false)} autoFocus>
-              Keep it
-            </Button>
-          </div>
-        </div>
+        <ConfirmPanel
+          question={`Delete ${payload.name} from all your devices? You can’t undo this.`}
+          confirmLabel={`Delete ${kind.toLowerCase()}`}
+          onConfirm={() => void remove()}
+          onCancel={() => setConfirmingDelete(false)}
+          focusCancel
+        />
       )}
 
       {error && <ErrorText>{error}</ErrorText>}

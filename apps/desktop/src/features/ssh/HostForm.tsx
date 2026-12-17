@@ -4,6 +4,7 @@ import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
+import { Segmented } from "../../components/Segmented";
 import { formatDate } from "../../lib/format";
 import {
   toMessage,
@@ -169,30 +170,18 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
           <span className="cell-label" id="host-auth-label">
             Sign in with
           </span>
-          <div className="segmented" role="group" aria-labelledby="host-auth-label">
-            <button
-              type="button"
-              className="segmented-option"
-              aria-pressed={method === "key"}
-              onClick={() => {
-                if (method !== "key") setReferenceId("");
-                setMethod("key");
-              }}
-            >
-              SSH key
-            </button>
-            <button
-              type="button"
-              className="segmented-option"
-              aria-pressed={method === "password"}
-              onClick={() => {
-                if (method !== "password") setReferenceId("");
-                setMethod("password");
-              }}
-            >
-              Password from a login
-            </button>
-          </div>
+          <Segmented
+            labelledBy="host-auth-label"
+            value={method}
+            onChange={(next) => {
+              if (method !== next) setReferenceId("");
+              setMethod(next);
+            }}
+            options={[
+              { value: "key", label: "SSH key" },
+              { value: "password", label: "Password from a login" },
+            ]}
+          />
         </div>
         <div className="field-cell">
           <label htmlFor="host-reference" className="cell-label">

@@ -4,6 +4,7 @@ import { api, toMessage, type FolderEntry, type ItemPayload, type SshKeyItem } f
 import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
+import { Segmented } from "../../components/Segmented";
 import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
 import "../items/editor.css";
 
@@ -213,24 +214,15 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
           <span className="cell-label" id="key-source-label">
             Key source
           </span>
-          <div className="segmented" role="group" aria-labelledby="key-source-label">
-            <button
-              type="button"
-              aria-pressed={mode === "generate"}
-              className="segmented-option"
-              onClick={() => setMode("generate")}
-            >
-              Generate a new key
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === "import"}
-              className="segmented-option"
-              onClick={() => setMode("import")}
-            >
-              Import a key
-            </button>
-          </div>
+          <Segmented
+            labelledBy="key-source-label"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "generate", label: "Generate a new key" },
+              { value: "import", label: "Import a key" },
+            ]}
+          />
         </div>
 
         {mode === "generate" ? (

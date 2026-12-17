@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Tag } from "../../components/Tag";
+import { ConfirmPanel } from "../../components/ConfirmPanel";
 import { formatBytes } from "../../lib/format";
 import { api, toMessage, type AttachmentInfo } from "../../lib/ipc";
 
@@ -156,19 +157,15 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
                   </div>
                 )}
                 {manage && confirming && (
-                  <div className="attachment-confirm" role="alertdialog" aria-label={`Remove ${file.file_name}?`}>
-                    <span>Remove from all your devices?</span>
-                    <Button
-                      variant="danger-solid"
-                      size="small"
-                      onClick={() => removeFile(file)}
-                    >
-                      Remove file
-                    </Button>
-                    <Button size="small" onClick={() => setConfirmingRemove(null)} autoFocus>
-                      Keep it
-                    </Button>
-                  </div>
+                  <ConfirmPanel
+                    variant="inline"
+                    label={`Remove ${file.file_name}?`}
+                    question="Remove from all your devices?"
+                    confirmLabel="Remove file"
+                    onConfirm={() => removeFile(file)}
+                    onCancel={() => setConfirmingRemove(null)}
+                    focusCancel
+                  />
                 )}
               </li>
             );

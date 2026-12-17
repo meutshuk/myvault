@@ -4,6 +4,7 @@ import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { Button, IconButton } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
+import { ConfirmPanel } from "../../components/ConfirmPanel";
 import { toMessage, type FolderEntry } from "../../lib/ipc";
 import "./folders.css";
 
@@ -132,27 +133,21 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                   </>
                 )}
                 {deleting && (
-                  <div className="folder-confirm" role="alert">
-                    <p>
-                      Delete the folder “{folder.name}”?{" "}
-                      {count === 0
+                  <ConfirmPanel
+                    variant="compact"
+                    role="alert"
+                    question={`Delete the folder “${folder.name}”? ${
+                      count === 0
                         ? "It’s empty."
-                        : `The ${itemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`}
-                    </p>
-                    <div className="folder-confirm-actions">
-                      <Button
-                        variant="danger-solid"
-                        size="small"
-                        disabled={busy}
-                        onClick={() => void run(() => onDelete(folder.id))}
-                      >
-                        {busy ? "Deleting…" : "Delete folder"}
-                      </Button>
-                      <Button size="small" onClick={() => setAction(null)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
+                        : `The ${itemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`
+                    }`}
+                    confirmLabel="Delete folder"
+                    busyLabel="Deleting…"
+                    cancelLabel="Cancel"
+                    busy={busy}
+                    onConfirm={() => void run(() => onDelete(folder.id))}
+                    onCancel={() => setAction(null)}
+                  />
                 )}
               </li>
             );
