@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Tag } from "../../components/Tag";
+import { ConfirmPanel } from "../../components/ConfirmPanel";
 import { formatBytes } from "../../lib/format";
 import { api, toMessage, type AttachmentInfo } from "../../lib/ipc";
+import "./attachments.css";
 
 type Props = {
   /** The saved item the files belong to, or null while the item is still new. */
@@ -109,10 +114,10 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
           Attachments
         </span>
         {manage && (
-          <button type="button" className="btn btn-small" onClick={addFile} disabled={busy}>
+          <Button size="small" onClick={addFile} disabled={busy}>
             <Icon name="plus" size={16} />
             Add file
-          </button>
+          </Button>
         )}
       </div>
 
@@ -127,46 +132,41 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
                   <span className="attachment-name">{file.file_name}</span>
                   <span className="attachment-meta">
                     <span className="attachment-size">{formatBytes(file.size)}</span>
-                    {label && <span className="tag">{label}</span>}
+                    {label && <Tag>{label}</Tag>}
                   </span>
                 </div>
                 {manage && !confirming && (
                   <div className="attachment-actions">
-                    <button
-                      type="button"
-                      className="btn btn-small"
+                    <Button
+                      size="small"
                       onClick={() => saveFile(file)}
                       disabled={busy || file.state === "missing"}
                       aria-label={`Save ${file.file_name} as…`}
                       title={file.state === "missing" ? "Not downloaded to this device yet" : undefined}
                     >
                       Save as…
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger"
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="small"
                       onClick={() => setConfirmingRemove(file.id)}
                       disabled={busy}
                       aria-label={`Remove ${file.file_name}`}
                     >
                       Remove
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {manage && confirming && (
-                  <div className="attachment-confirm" role="alertdialog" aria-label={`Remove ${file.file_name}?`}>
-                    <span>Remove from all your devices?</span>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger-solid"
-                      onClick={() => removeFile(file)}
-                    >
-                      Remove file
-                    </button>
-                    <button type="button" className="btn btn-small" onClick={() => setConfirmingRemove(null)} autoFocus>
-                      Keep it
-                    </button>
-                  </div>
+                  <ConfirmPanel
+                    variant="inline"
+                    label={`Remove ${file.file_name}?`}
+                    question="Remove from all your devices?"
+                    confirmLabel="Remove file"
+                    onConfirm={() => removeFile(file)}
+                    onCancel={() => setConfirmingRemove(null)}
+                    focusCancel
+                  />
                 )}
               </li>
             );
@@ -175,9 +175,9 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
       )}
 
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
       {notice && (
         <p className="hint" role="status">

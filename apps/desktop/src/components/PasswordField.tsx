@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { Icon } from "./Icon";
+import { IconButton } from "./Button";
 
 type Props = {
   id: string;
@@ -61,16 +62,12 @@ export function PasswordField({
           onKeyUp={readCapsLock}
           onBlur={() => setCapsLock(false)}
         />
-        <button
-          type="button"
-          className="icon-btn"
+        <IconButton
+          icon={visible ? "eyeOff" : "eye"}
+          label={toggleLabel}
           aria-pressed={visible}
-          aria-label={toggleLabel}
-          title={toggleLabel}
           onClick={() => setVisible((current) => !current)}
-        >
-          <Icon name={visible ? "eyeOff" : "eye"} />
-        </button>
+        />
       </div>
       {capsLock && (
         <p className="caps-warning" role="status">

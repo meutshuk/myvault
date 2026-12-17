@@ -4,6 +4,9 @@ import { Icon } from "../../components/Icon";
 import { Complexity } from "../../components/PasswordComplexity";
 import { PasswordField } from "../../components/PasswordField";
 import { StepProgress, type Step } from "../../components/StepProgress";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Field, TextField } from "../../components/Field";
 import { api } from "../../lib/ipc";
 import { AuthLayout } from "../lock/AuthLayout";
 import { explainRecoveryCheck, explainRecoveryComplete } from "./explain";
@@ -161,39 +164,36 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             onClick={() => setStep("key")}
           >
             <Icon name="forward" />
             I have my recovery kit
-          </button>
+          </Button>
           <div className="auth-links">
-            <button type="button" className="btn-link" onClick={() => void cancel()}>
+            <Button variant="link" onClick={() => void cancel()}>
               Back to sign in
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       {step === "key" && (
         <form className="auth-form" onSubmit={check}>
-          <div className="field">
-            <label htmlFor="recovery-email">Account email</label>
-            <input
-              id="recovery-email"
-              className="input"
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoFocus={!initialEmail}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="recovery-key">Recovery key</label>
+          <TextField
+            id="recovery-email"
+            label="Account email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            autoFocus={!initialEmail}
+          />
+          <Field label="Recovery key" htmlFor="recovery-key">
             {/* Two lines, so the whole key can be seen when it is pasted or typed. */}
             <textarea
               id="recovery-key"
@@ -215,24 +215,26 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
               }}
               autoFocus={Boolean(initialEmail)}
             />
-          </div>
+          </Field>
           {error && (
-            <p className="error-text" role="alert">
+            <ErrorText>
               {error}
-            </p>
+            </ErrorText>
           )}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={!email.trim() || !keyText.trim() || busy !== null}
           >
             <Icon name="check" />
             {busy === "check" ? "Checking…" : "Check recovery key"}
-          </button>
+          </Button>
           <div className="auth-links">
-            <button type="button" className="btn-link" onClick={() => void cancel()}>
+            <Button variant="link" onClick={() => void cancel()}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -269,22 +271,24 @@ export function RecoveryFlow({ initialEmail = "", onUnlocked, onLocked, onCancel
           {tooShort && <p className="hint">Use at least 8 characters.</p>}
           {mismatch && <p className="hint">Those passwords don’t match yet.</p>}
           {error && (
-            <p className="error-text" role="alert">
+            <ErrorText>
               {error}
-            </p>
+            </ErrorText>
           )}
-          <button
-            className="btn btn-primary btn-large auth-wide"
+          <Button
+            variant="primary"
+            size="large"
+            className="auth-wide"
             type="submit"
             disabled={password.length < 8 || password !== confirm || busy !== null}
           >
             <Icon name="unlock" />
             {busy === "complete" ? "Resetting…" : "Reset master password"}
-          </button>
+          </Button>
           <div className="auth-links">
-            <button type="button" className="btn-link" onClick={() => void cancel()}>
+            <Button variant="link" onClick={() => void cancel()}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}

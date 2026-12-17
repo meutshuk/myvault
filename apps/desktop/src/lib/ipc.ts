@@ -164,6 +164,12 @@ export type SshClosedEvent = {
   reason: string;
 };
 
+/** How long the server took to answer the latest check on an open session. Nothing secret. */
+export type SshLatencyEvent = {
+  session_id: string;
+  millis: number;
+};
+
 /** Whether the account has a recovery key, and when it was made. Nothing secret. */
 export type RecoveryStatus = {
   configured: boolean;
@@ -373,6 +379,11 @@ export function onSshConnected(handler: (payload: { session_id: string }) => voi
 
 export function onSshClosed(handler: (payload: SshClosedEvent) => void): Promise<UnlistenFn> {
   return listen<SshClosedEvent>("ssh-closed", (event) => handler(event.payload));
+}
+
+/** The core checks an open session every few seconds and reports the round trip. */
+export function onSshLatency(handler: (payload: SshLatencyEvent) => void): Promise<UnlistenFn> {
+  return listen<SshLatencyEvent>("ssh-latency", (event) => handler(event.payload));
 }
 
 export function onSshHostKeyUnknown(

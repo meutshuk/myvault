@@ -2,6 +2,9 @@ import { useState, type FormEvent } from "react";
 
 import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Segmented } from "../../components/Segmented";
 import { formatDate } from "../../lib/format";
 import {
   toMessage,
@@ -12,8 +15,8 @@ import {
   type SshHostItem,
   type SshHostKey,
 } from "../../lib/ipc";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
-import "../items/editor.css";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
+import "./ssh-forms.css";
 
 type Props = {
   id: string | null;
@@ -114,9 +117,9 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
         onToggleFavorite={() => setFavorite((current) => !current)}
       />
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <TitleCard id="host-name" kind="SSH host" value={name} onChange={setName} autoFocus />
@@ -167,30 +170,18 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
           <span className="cell-label" id="host-auth-label">
             Sign in with
           </span>
-          <div className="segmented" role="group" aria-labelledby="host-auth-label">
-            <button
-              type="button"
-              className="segmented-option"
-              aria-pressed={method === "key"}
-              onClick={() => {
-                if (method !== "key") setReferenceId("");
-                setMethod("key");
-              }}
-            >
-              SSH key
-            </button>
-            <button
-              type="button"
-              className="segmented-option"
-              aria-pressed={method === "password"}
-              onClick={() => {
-                if (method !== "password") setReferenceId("");
-                setMethod("password");
-              }}
-            >
-              Password from a login
-            </button>
-          </div>
+          <Segmented
+            labelledBy="host-auth-label"
+            value={method}
+            onChange={(next) => {
+              if (method !== next) setReferenceId("");
+              setMethod(next);
+            }}
+            options={[
+              { value: "key", label: "SSH key" },
+              { value: "password", label: "Password from a login" },
+            ]}
+          />
         </div>
         <div className="field-cell">
           <label htmlFor="host-reference" className="cell-label">
@@ -244,14 +235,14 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
                   </span>
                   <span className="hint">Trusted since {formatDate(key.added_at)}</span>
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-small btn-danger"
+                <Button
+                  variant="danger"
+                  size="small"
                   onClick={() => forget(key)}
                   aria-label={`Forget ${key.key_type} key`}
                 >
                   Forget
-                </button>
+                </Button>
               </div>
             ))}
           </div>

@@ -16,6 +16,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
     onSshOutput: capture("output"),
     onSshClosed: capture("closed"),
     onSshConnected: capture("connected"),
+    onSshLatency: capture("latency"),
     onSshHostKeyUnknown: capture("unknown"),
     onSshHostKeyMismatch: capture("mismatch"),
     onVaultLocked: vi.fn().mockResolvedValue(() => {}),
@@ -116,6 +117,53 @@ describe("useSessions", () => {
     }
 
     expect(result.current.sessions[0]).toMatchObject({ status: "open", startedAt: requestedAt + 5_000 });
+  });
+
+  it("keeps the latest round trip of an open session, and drops it when the session closes", async () => {
+    fakeApi.sshConnect.mockResolvedValue("session-1");
+    const { result } = renderHook(() => useSessions());
+    await act(async () => {
+      await result.current.connect(host);
+    });
+
+    // A check that arrives before the shell is open, or for another session, is not shown.
+    act(() => {
+      handlers.latency({ session_id: "session-1", millis: 99 } as never);
+    });
+    expect(result.current.sessions[0].latencyMs).toBeUndefined();
+
+    act(() => {
+      handlers.connected({ session_id: "session-1" } as never);
+    });
+    act(() => {
+      handlers.latency({ session_id: "session-1", millis: 14 } as never);
+      handlers.latency({ session_id: "other", millis: 500 } as never);
+    });
+    expect(result.current.sessions[0].latencyMs).toBe(14);
+
+    act(() => {
+      handlers.latency({ session_id: "session-1", millis: 17 } as never);
+    });
+    expect(result.current.sessions[0].latencyMs).toBe(17);
+
+    act(() => {
+      handlers.closed({ session_id: "session-1", reason: "connection reset" } as never);
+    });
+    expect(result.current.sessions[0]).toMatchObject({ status: "closed", latencyMs: undefined });
+  });
+
+  it("types into a session through the same write path as the keyboard", async () => {
+    fakeApi.sshConnect.mockResolvedValue("session-1");
+    const { result } = renderHook(() => useSessions());
+    await act(async () => {
+      await result.current.connect(host);
+    });
+
+    act(() => {
+      result.current.write("session-1", new TextEncoder().encode("uptime\r"));
+    });
+
+    expect(fakeApi.terminalWrite).toHaveBeenCalledWith("session-1", btoa("uptime\r"));
   });
 
   it("records the close reason and clears closed tabs on demand", async () => {

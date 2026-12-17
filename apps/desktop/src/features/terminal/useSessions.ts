@@ -7,6 +7,7 @@ import {
   onSshConnected,
   onSshHostKeyMismatch,
   onSshHostKeyUnknown,
+  onSshLatency,
   onSshOutput,
   type ItemIndexEntry,
   type SshHostKeyPrompt,
@@ -25,6 +26,8 @@ export type TerminalSession = {
   startedAt: number;
   cols?: number;
   rows?: number;
+  /** Round trip to the server in ms, as last measured by the core; unknown until the first check. */
+  latencyMs?: number;
 };
 
 export type HostKeyPromptState = {
@@ -64,10 +67,21 @@ export function useSessions() {
           ),
         );
       }),
+      onSshLatency(({ session_id, millis }) => {
+        setSessions((current) =>
+          current.map((session) =>
+            session.id === session_id && session.status === "open"
+              ? { ...session, latencyMs: millis }
+              : session,
+          ),
+        );
+      }),
       onSshClosed(({ session_id, reason }) => {
         setSessions((current) =>
           current.map((session) =>
-            session.id === session_id ? { ...session, status: "closed", reason } : session,
+            session.id === session_id
+              ? { ...session, status: "closed", reason, latencyMs: undefined }
+              : session,
           ),
         );
         writers.current.delete(session_id);

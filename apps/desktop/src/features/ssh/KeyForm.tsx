@@ -2,8 +2,11 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { api, toMessage, type FolderEntry, type ItemPayload, type SshKeyItem } from "../../lib/ipc";
 import { Icon } from "../../components/Icon";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
-import "../items/editor.css";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Segmented } from "../../components/Segmented";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
+import "./ssh-forms.css";
 
 type Props = {
   id: string | null;
@@ -134,9 +137,9 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
           onToggleFavorite={() => setFavorite((current) => !current)}
         />
         {error && (
-          <p className="error-text" role="alert">
+          <ErrorText>
             {error}
-          </p>
+          </ErrorText>
         )}
 
         <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} />
@@ -198,9 +201,9 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
         onToggleFavorite={() => setFavorite((current) => !current)}
       />
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} autoFocus />
@@ -211,24 +214,15 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
           <span className="cell-label" id="key-source-label">
             Key source
           </span>
-          <div className="segmented" role="group" aria-labelledby="key-source-label">
-            <button
-              type="button"
-              aria-pressed={mode === "generate"}
-              className="segmented-option"
-              onClick={() => setMode("generate")}
-            >
-              Generate a new key
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === "import"}
-              className="segmented-option"
-              onClick={() => setMode("import")}
-            >
-              Import a key
-            </button>
-          </div>
+          <Segmented
+            labelledBy="key-source-label"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "generate", label: "Generate a new key" },
+              { value: "import", label: "Import a key" },
+            ]}
+          />
         </div>
 
         {mode === "generate" ? (
@@ -270,10 +264,10 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
               />
               <div className="file-row">
                 <input ref={fileInputRef} type="file" hidden aria-label="Private key file" onChange={chooseKeyFile} />
-                <button type="button" className="btn btn-small" onClick={() => fileInputRef.current?.click()}>
+                <Button size="small" onClick={() => fileInputRef.current?.click()}>
                   <Icon name="upload" size={16} />
                   Choose key file…
-                </button>
+                </Button>
                 <span className="hint">Or paste the key above.</span>
               </div>
             </div>

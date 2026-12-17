@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button, IconButton } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api, toMessage, type FolderEntry, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
 import { AttachmentsCard } from "./AttachmentsCard";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "./ItemParts";
+import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
 import "./editor.css";
 
 type Props = {
@@ -178,9 +180,9 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
         onToggleFavorite={() => setFavorite((current) => !current)}
       />
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
 
       <TitleCard id="item-name" kind={kind} value={name} onChange={setName} autoFocus />
@@ -220,16 +222,12 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
                     onChange={(event) => setPassword(event.target.value)}
                   />
                 </div>
-                <button
-                  type="button"
-                  className="icon-btn"
+                <IconButton
+                  icon={showPassword ? "eyeOff" : "eye"}
+                  label={showPassword ? "Hide password" : "Show password"}
                   aria-pressed={showPassword}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  title={showPassword ? "Hide password" : "Show password"}
                   onClick={() => setShowPassword((value) => !value)}
-                >
-                  <Icon name={showPassword ? "eyeOff" : "eye"} />
-                </button>
+                />
                 <button
                   type="button"
                   className="round-btn"
@@ -268,21 +266,17 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
                     }}
                   />
                 </div>
-                <button
-                  type="button"
-                  className="icon-btn"
+                <IconButton
+                  icon={showTotp ? "eyeOff" : "eye"}
+                  label={showTotp ? "Hide 2FA secret" : "Show 2FA secret"}
                   aria-pressed={showTotp}
-                  aria-label={showTotp ? "Hide 2FA secret" : "Show 2FA secret"}
-                  title={showTotp ? "Hide 2FA secret" : "Show 2FA secret"}
                   onClick={() => setShowTotp((value) => !value)}
-                >
-                  <Icon name={showTotp ? "eyeOff" : "eye"} />
-                </button>
+                />
               </div>
               {totpError && (
-                <p id="item-totp-error" className="error-text" role="alert">
+                <ErrorText id="item-totp-error">
                   {totpError}
-                </p>
+                </ErrorText>
               )}
             </div>
           </FieldCard>
@@ -304,23 +298,22 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
                       onChange={(event) => setUrl(index, event.target.value)}
                     />
                     {(urls.length > 1 || url.length > 0) && (
-                      <button
-                        type="button"
-                        className="icon-btn is-small"
-                        aria-label={`Remove website ${index + 1}`}
+                      <IconButton
+                        icon="close"
+                        label={`Remove website ${index + 1}`}
+                        size="small"
+                        iconSize={16}
                         title="Remove website"
                         onClick={() => removeUrl(index)}
-                      >
-                        <Icon name="close" size={16} />
-                      </button>
+                      />
                     )}
                   </div>
                 ))}
               </div>
-              <button type="button" className="btn-link" onClick={() => setUrls((current) => [...current, ""])}>
+              <Button variant="link" onClick={() => setUrls((current) => [...current, ""])}>
                 <Icon name="plus" size={16} />
                 Add website
-              </button>
+              </Button>
             </div>
           </FieldCard>
 

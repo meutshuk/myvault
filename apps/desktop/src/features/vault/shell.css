@@ -632,9 +632,70 @@ button.sync-card:hover {
   text-align: center;
 }
 
-.empty-title {
-  font-size: var(--text-title);
-  line-height: 26px;
+/* Empty vault: one card per common kind of item */
+
+.starter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--content-max);
+  padding: var(--space-6) var(--space-5);
+}
+
+.starter-head {
+  display: grid;
+  gap: 4px;
+}
+
+.starter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+
+.starter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-state) var(--ease-state);
+}
+
+.starter-card:hover {
+  border-color: var(--outline);
+}
+
+.starter-card .glyph {
+  margin-bottom: var(--space-1);
+}
+
+.starter-card-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.starter-card-text {
+  flex: 1;
+  margin-bottom: var(--space-2);
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+.starter-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--primary);
+  font-size: var(--text-xs);
+  font-weight: 500;
 }
 
 /* Right-hand pane and the new item type picker */

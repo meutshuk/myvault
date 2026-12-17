@@ -15,6 +15,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     onSshOutput: noopListener,
     onSshClosed: noopListener,
     onSshConnected: noopListener,
+    onSshLatency: noopListener,
     onSyncFailed: noopListener,
     onSshHostKeyUnknown: noopListener,
     onSshHostKeyMismatch: noopListener,
@@ -52,7 +53,7 @@ describe("App", () => {
     render(<App />);
 
     expect(await screen.findByRole("button", { name: /new item/i })).toBeInTheDocument();
-    expect(await screen.findByText(/nothing saved yet/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /your vault is ready/i })).toBeInTheDocument();
     expect(fakeApi.itemList).toHaveBeenCalled();
   });
 

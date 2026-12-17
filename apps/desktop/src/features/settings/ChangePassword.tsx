@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Icon } from "../../components/Icon";
 import { Complexity } from "../../components/PasswordComplexity";
 import { PasswordField } from "../../components/PasswordField";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
 import { api, toMessage } from "../../lib/ipc";
 
 const MIN_LENGTH = 8;
@@ -103,9 +105,9 @@ export function ChangePassword() {
       <Complexity password={next} confirm={confirm} />
 
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
       {done && (
         <p className="success-text" role="status">
@@ -113,9 +115,9 @@ export function ChangePassword() {
         </p>
       )}
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={!ready}>
+        <Button variant="primary" type="submit" disabled={!ready}>
           {busy ? "Changing…" : "Change master password"}
-        </button>
+        </Button>
       </div>
     </form>
   );

@@ -1,36 +1,29 @@
-/* Item, SSH host and SSH key editors */
+/* Item editor: websites, password generator, card expiry row */
 
-.editor {
-  gap: var(--space-4);
-  padding: var(--space-5) var(--space-6) var(--space-7);
+.round-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-variant);
+  color: var(--primary);
+  cursor: pointer;
+  transition: background var(--duration-state);
 }
 
-.editor-bar {
-  position: sticky;
-  top: calc(var(--space-5) * -1);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin: calc(var(--space-5) * -1) calc(var(--space-6) * -1) 0;
-  padding: var(--space-4) var(--space-6);
-  border-bottom: 1px solid var(--outline-variant);
-  background: var(--surface-container-low);
+.round-btn:hover {
+  background: var(--surface-container-highest);
 }
 
-.editor-bar-end {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.editor-foot {
-  text-align: center;
+.round-btn[aria-expanded="true"] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 
 /* Websites list */
-
 .website-rows {
   display: flex;
   flex-direction: column;
@@ -57,7 +50,6 @@
 }
 
 /* Password generator */
-
 .generator {
   display: grid;
   gap: var(--space-3);
@@ -94,47 +86,7 @@
   gap: var(--space-2) var(--space-5);
 }
 
-/* SSH host form: trusted keys */
-
-.trusted-keys {
-  display: grid;
-  align-self: stretch;
-  gap: var(--space-2);
-}
-
-.trusted-key {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-md);
-}
-
-.trusted-key-text {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-
-.trusted-key-text .mono {
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-
-/* SSH key form */
-
-.file-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
 /* Expiry, CVV and PIN sit side by side, split by hairlines */
-
 .field-cell-trio {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

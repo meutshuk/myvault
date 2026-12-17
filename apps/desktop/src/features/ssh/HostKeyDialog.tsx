@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog } from "../../components/Dialog";
 import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { formatDate } from "../../lib/format";
 import { api, type SshHostKey } from "../../lib/ipc";
 import type { HostKeyPromptState } from "../terminal/useSessions";
@@ -142,13 +143,13 @@ export function HostKeyDialog({ state, hostId, hostName, onRespond, onDismiss, o
         </div>
 
         <div className="dialog-actions">
-          <button ref={keepBlocked} type="button" className="btn btn-primary" onClick={onDismiss}>
+          <Button variant="primary" ref={keepBlocked} onClick={onDismiss}>
             Keep it blocked
-          </button>
+          </Button>
           {onShowHost && (
-            <button type="button" className="btn" onClick={onShowHost}>
+            <Button onClick={onShowHost}>
               Show server
-            </button>
+            </Button>
           )}
         </div>
       </Dialog>
@@ -199,12 +200,12 @@ export function HostKeyDialog({ state, hostId, hostName, onRespond, onDismiss, o
       </label>
 
       <div className="dialog-actions">
-        <button type="button" className="btn btn-primary" onClick={() => onRespond(true, remember)}>
+        <Button variant="primary" onClick={() => onRespond(true, remember)}>
           Trust and connect
-        </button>
-        <button type="button" className="btn" onClick={() => onRespond(false, false)}>
+        </Button>
+        <Button onClick={() => onRespond(false, false)}>
           Cancel
-        </button>
+        </Button>
       </div>
     </Dialog>
   );

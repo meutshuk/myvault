@@ -12,6 +12,7 @@ import {
   type Settings,
   type VaultStatus,
 } from "./lib/ipc";
+import { ErrorText } from "./components/ErrorText";
 
 export default function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -70,9 +71,9 @@ export default function App() {
   if (error) {
     return (
       <AuthLayout title="The vault couldn’t be opened">
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       </AuthLayout>
     );
   }

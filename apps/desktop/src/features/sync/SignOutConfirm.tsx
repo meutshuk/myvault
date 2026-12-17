@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import type { SyncStatus } from "../../lib/ipc";
 
 type Props = {
@@ -56,12 +57,12 @@ export function SignOutConfirm({ status, busy, onConfirm, onCancel }: Props) {
         </div>
       )}
       <div className="dialog-actions">
-        <button type="button" className="btn btn-danger-solid" disabled={busy} onClick={onConfirm}>
+        <Button variant="danger-solid" disabled={busy} onClick={onConfirm}>
           {busy ? "Removing…" : configured ? "Sign out and remove" : "Delete this vault"}
-        </button>
-        <button ref={cancel} type="button" className="btn" onClick={onCancel}>
+        </Button>
+        <Button ref={cancel} onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
     </Dialog>
   );

@@ -2,6 +2,9 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
+import { Button, IconButton } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { ConfirmPanel } from "../../components/ConfirmPanel";
 import { toMessage, type FolderEntry } from "../../lib/ipc";
 import "./folders.css";
 
@@ -98,12 +101,12 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                       onChange={(event) => setDraft(event.target.value)}
                       onKeyDown={renameKeys}
                     />
-                    <button type="submit" className="btn btn-small btn-primary" disabled={busy || !draft.trim()}>
+                    <Button variant="primary" size="small" type="submit" disabled={busy || !draft.trim()}>
                       Save
-                    </button>
-                    <button type="button" className="btn btn-small" onClick={() => setAction(null)}>
+                    </Button>
+                    <Button size="small" onClick={() => setAction(null)}>
                       Cancel
-                    </button>
+                    </Button>
                   </form>
                 ) : (
                   <>
@@ -112,48 +115,39 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                       <span className="folder-name-text">{folder.name}</span>
                     </span>
                     <span className="folder-count">{itemsLabel(count)}</span>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Rename ${folder.name}`}
+                    <IconButton
+                      icon="edit"
+                      label={`Rename ${folder.name}`}
+                      iconSize={16}
                       title="Rename"
                       onClick={() => startRename(folder)}
-                    >
-                      <Icon name="edit" size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn is-danger"
-                      aria-label={`Delete ${folder.name}`}
+                    />
+                    <IconButton
+                      icon="trash"
+                      label={`Delete ${folder.name}`}
+                      tone="danger"
+                      iconSize={16}
                       title="Delete"
                       onClick={() => startDelete(folder)}
-                    >
-                      <Icon name="trash" size={16} />
-                    </button>
+                    />
                   </>
                 )}
                 {deleting && (
-                  <div className="folder-confirm" role="alert">
-                    <p>
-                      Delete the folder “{folder.name}”?{" "}
-                      {count === 0
+                  <ConfirmPanel
+                    variant="compact"
+                    role="alert"
+                    question={`Delete the folder “${folder.name}”? ${
+                      count === 0
                         ? "It’s empty."
-                        : `The ${itemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`}
-                    </p>
-                    <div className="folder-confirm-actions">
-                      <button
-                        type="button"
-                        className="btn btn-small btn-danger-solid"
-                        disabled={busy}
-                        onClick={() => void run(() => onDelete(folder.id))}
-                      >
-                        {busy ? "Deleting…" : "Delete folder"}
-                      </button>
-                      <button type="button" className="btn btn-small" onClick={() => setAction(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
+                        : `The ${itemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`
+                    }`}
+                    confirmLabel="Delete folder"
+                    busyLabel="Deleting…"
+                    cancelLabel="Cancel"
+                    busy={busy}
+                    onConfirm={() => void run(() => onDelete(folder.id))}
+                    onCancel={() => setAction(null)}
+                  />
                 )}
               </li>
             );
@@ -162,14 +156,14 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
       )}
 
       {error && (
-        <p className="error-text" role="alert">
+        <ErrorText>
           {error}
-        </p>
+        </ErrorText>
       )}
       <div className="dialog-actions">
-        <button ref={done} type="button" className="btn btn-primary" onClick={onClose}>
+        <Button variant="primary" ref={done} onClick={onClose}>
           Done
-        </button>
+        </Button>
       </div>
     </Dialog>
   );

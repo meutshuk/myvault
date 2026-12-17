@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/ipc", async (importOriginal) => {
@@ -215,6 +215,50 @@ describe("WelcomeScreen", () => {
       expect(fakeApi.accountRequestVerification).toHaveBeenCalledTimes(2),
     );
     expect(await screen.findByText(/a fresh verification code was sent/i)).toBeInTheDocument();
+  });
+
+  it("counts down to the code's expiry, and a resend starts the count again", async () => {
+    // Only the clock and its interval are faked, so the awaits in the flow still run.
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      fakeApi.accountRequestVerification.mockResolvedValue(undefined);
+      render(<WelcomeScreen onUnlocked={() => {}} />);
+
+      fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+      fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "timer@example.com" } });
+      fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+      expect(await screen.findByText("Code expires in 10:00")).toBeInTheDocument();
+
+      act(() => void vi.advanceTimersByTime(4 * 60_000));
+      expect(screen.getByText("Code expires in 6:00")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /resend code/i }));
+      expect(await screen.findByText(/a fresh verification code was sent/i)).toBeInTheDocument();
+      expect(screen.getByText("Code expires in 10:00")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps counting down from the first code when a resend fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      fakeApi.accountRequestVerification.mockResolvedValueOnce(undefined);
+      fakeApi.accountRequestVerification.mockRejectedValueOnce("could not reach the server");
+      render(<WelcomeScreen onUnlocked={() => {}} />);
+
+      fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+      fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "timer@example.com" } });
+      fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+      await screen.findByText("Code expires in 10:00");
+
+      act(() => void vi.advanceTimersByTime(4 * 60_000));
+      fireEvent.click(screen.getByRole("button", { name: /resend code/i }));
+      expect(await screen.findByText(/could not reach the server/i)).toBeInTheDocument();
+      expect(screen.getByText("Code expires in 6:00")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sign-up validates password length and confirmation match", async () => {

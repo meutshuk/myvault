@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Tag } from "../../components/Tag";
+import { TextField } from "../../components/Field";
 import { formatDate, formatRelative } from "../../lib/format";
 import { api, toMessage, type SyncDevice, type SyncStatus } from "../../lib/ipc";
 import { SignOutConfirm } from "./SignOutConfirm";
@@ -191,13 +195,13 @@ export function AccountPanel({ onChanged }: Props) {
               <span className="settings-help">Syncs with {status.server_url}</span>
             </span>
             <span className="account-actions">
-              <button type="button" className="btn" onClick={syncNow} disabled={busy !== null}>
+              <Button onClick={syncNow} disabled={busy !== null}>
                 <Icon name="sync" />
                 {busy === "sync" ? "Syncing…" : "Sync now"}
-              </button>
-              <button type="button" className="btn btn-danger" onClick={() => void openSignOut()}>
+              </Button>
+              <Button variant="danger" onClick={() => void openSignOut()}>
                 Sign out
-              </button>
+              </Button>
             </span>
           </div>
 
@@ -215,8 +219,8 @@ export function AccountPanel({ onChanged }: Props) {
                   <span className="device-text">
                     <span className="device-name">
                       {device.name}
-                      {isCurrent && <span className="tag tag-trust">This device</span>}
-                      {device.revoked && <span className="tag tag-danger">Revoked</span>}
+                      {isCurrent && <Tag tone="trust">This device</Tag>}
+                      {device.revoked && <Tag tone="danger">Revoked</Tag>}
                     </span>
                     <span className="settings-help">
                       Last active {formatRelative(device.last_seen_at)}. Added {formatDate(device.created_at)}
@@ -224,14 +228,13 @@ export function AccountPanel({ onChanged }: Props) {
                     </span>
                   </span>
                   {!device.revoked && !isCurrent && (
-                    <button
-                      type="button"
-                      className="btn btn-danger"
+                    <Button
+                      variant="danger"
                       onClick={() => revoke(device.id)}
                       aria-label={`Revoke ${device.name}`}
                     >
                       Revoke
-                    </button>
+                    </Button>
                   )}
                 </li>
               );
@@ -249,66 +252,52 @@ export function AccountPanel({ onChanged }: Props) {
           <p className="settings-help">
             Sign in to sync this vault. If there’s no account for this email yet, one is created.
           </p>
-          <div className="field">
-            <label htmlFor="sync-email">Email</label>
-            <input
-              id="sync-email"
-              className="input"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="sync-password">Master password</label>
-            <input
-              id="sync-password"
-              className="input"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </div>
+          <TextField
+            id="sync-email"
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <TextField
+            id="sync-password"
+            label="Master password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
           {needsVerification && (
             <>
-              <div className="field">
-                <label htmlFor="sync-code">Verification code</label>
-                <input
-                  id="sync-code"
-                  className="input"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  value={verificationToken}
-                  onChange={(event) => setVerificationToken(event.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="sync-hint">Password hint (optional)</label>
-                <input
-                  id="sync-hint"
-                  className="input"
-                  value={passwordHint}
-                  onChange={(event) => setPasswordHint(event.target.value)}
-                />
-              </div>
+              <TextField
+                id="sync-code"
+                label="Verification code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={verificationToken}
+                onChange={(event) => setVerificationToken(event.target.value)}
+              />
+              <TextField
+                id="sync-hint"
+                label="Password hint (optional)"
+                value={passwordHint}
+                onChange={(event) => setPasswordHint(event.target.value)}
+              />
             </>
           )}
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={!canSubmit || busy !== null}>
+            <Button variant="primary" type="submit" disabled={!canSubmit || busy !== null}>
               {busy === "connect"
                 ? "Connecting…"
                 : needsVerification
                   ? "Verify and create account"
                   : "Sign in"}
-            </button>
-            <button
-              type="button"
-              className="btn"
+            </Button>
+            <Button
               onClick={requestCode}
               disabled={email.trim().length === 0 || busy !== null}
             >
               {busy === "code" ? "Sending…" : "Email me a code"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -318,7 +307,7 @@ export function AccountPanel({ onChanged }: Props) {
           {message}
         </p>
       )}
-      {error && <p className="error-text">{error}</p>}
+      {error && <ErrorText>{error}</ErrorText>}
 
       {confirmingSignOut && (
         <SignOutConfirm

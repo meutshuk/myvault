@@ -1,8 +1,10 @@
 import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
+import { Button, IconButton } from "../../components/Button";
 import { formatElapsed } from "../../lib/format";
 import type { ItemIndexEntry, SshHostItem } from "../../lib/ipc";
 import { useNow } from "../../lib/useNow";
+import { CopySshButton } from "./CopySshButton";
 import type { TerminalSession } from "./useSessions";
 import "./terminal.css";
 
@@ -34,10 +36,10 @@ export function SessionHeader({ session, host, items = [], onBack, onShowHost, o
     <header className="session-head">
       <div className="session-head-start">
         {onBack && (
-          <button type="button" className="btn btn-small" onClick={onBack}>
+          <Button size="small" onClick={onBack}>
             <Icon name="back" size={16} />
             Back to vault
-          </button>
+          </Button>
         )}
         <h1 className="visually-hidden">{session.title}</h1>
         <span className="session-pill">
@@ -65,19 +67,18 @@ export function SessionHeader({ session, host, items = [], onBack, onShowHost, o
         {session.status === "closed" && (
           <span className="session-chip is-closed">{session.reason ? `Closed: ${session.reason}` : "Closed"}</span>
         )}
-        <button type="button" className="btn btn-icon" onClick={onShowHost} aria-label="Host details" title="Host details">
-          <Icon name="info" />
-        </button>
+        <IconButton icon="info" label="Host details" bordered onClick={onShowHost} />
+        <CopySshButton hostId={session.hostId} />
         {session.status === "closed" ? (
-          <button type="button" className="btn btn-small btn-primary" onClick={onReconnect}>
+          <Button variant="primary" size="small" onClick={onReconnect}>
             <Icon name="sync" size={16} />
             Reconnect
-          </button>
+          </Button>
         ) : (
-          <button type="button" className="btn btn-small btn-danger" onClick={onDisconnect}>
+          <Button variant="danger" size="small" onClick={onDisconnect}>
             <Icon name="power" size={16} />
             Disconnect
-          </button>
+          </Button>
         )}
       </div>
     </header>
@@ -94,7 +95,14 @@ export function TerminalChrome({ session, host }: { session: TerminalSession; ho
         <span />
       </span>
       <span className="terminal-chrome-title mono">ssh {host ? address(host) : session.title}</span>
-      <span className="terminal-chrome-end mono">UTF-8</span>
+      <span className="terminal-chrome-end mono">
+        <span>UTF-8</span>
+        {session.status === "open" && session.latencyMs !== undefined && (
+          <span className="terminal-latency" title="Round trip to the server">
+            {session.latencyMs}ms
+          </span>
+        )}
+      </span>
     </div>
   );
 }

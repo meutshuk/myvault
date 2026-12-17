@@ -154,6 +154,33 @@ fn default_port() -> u16 {
     22
 }
 
+/// The `ssh` command that opens a saved host, to paste into a terminal. It never names a key
+/// file: the key stays in the vault. A user name that `ssh` would read as an option is refused,
+/// and anything a shell treats specially is quoted.
+fn connect_command(username: &str, hostname: &str, port: u16) -> Result<String> {
+    if username.starts_with('-') {
+        return Err(AppError::InvalidInput);
+    }
+    let target = shell_word(&format!("{username}@{hostname}"));
+    Ok(if port == 22 {
+        format!("ssh {target}")
+    } else {
+        format!("ssh {target} -p {port}")
+    })
+}
+
+/// `text` as one shell word: left alone when it only has plain characters, else single-quoted.
+fn shell_word(text: &str) -> String {
+    let plain = text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "@._:%+,-".contains(c));
+    if plain {
+        text.to_string()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
 impl ItemPayload {
     pub fn type_str(&self) -> &'static str {
         match self {
@@ -222,6 +249,7 @@ impl ItemPayload {
     pub fn field(&self, field: &str) -> Option<&str> {
         match (self, field) {
             (ItemPayload::Login { username, .. }, "username") => Some(username),
+            (ItemPayload::SshHost { username, .. }, "username") => Some(username),
             (ItemPayload::Login { password, .. }, "password") => Some(password),
             (ItemPayload::Note { content, .. }, "content") => Some(content),
             (ItemPayload::SshKey { public_key, .. }, "public_key") => Some(public_key),
@@ -238,13 +266,25 @@ impl ItemPayload {
         }
     }
 
-    /// The text to put on the clipboard for a field. `totp` is the code for right now.
+    /// The text to put on the clipboard for a field. `totp` is the code for right now, and
+    /// `connect_command` is the `ssh` command for a saved host.
     pub fn copy_value(&self, field: &str) -> Result<String> {
         if field == "totp" {
             return match self {
                 ItemPayload::Login { totp, .. } if !totp.trim().is_empty() => {
                     Ok(totp::current_code(totp)?.code)
                 }
+                _ => Err(AppError::InvalidInput),
+            };
+        }
+        if field == "connect_command" {
+            return match self {
+                ItemPayload::SshHost {
+                    username,
+                    hostname,
+                    port,
+                    ..
+                } => connect_command(username, hostname, *port),
                 _ => Err(AppError::InvalidInput),
             };
         }
@@ -2067,6 +2107,85 @@ mod tests {
         let blank = login_with_totp("Blank", "   ");
         assert!(matches!(
             blank.copy_value("totp"),
+            Err(AppError::InvalidInput)
+        ));
+    }
+
+    fn ssh_host_at(username: &str, hostname: &str, port: u16) -> ItemPayload {
+        let mut payload = ssh_host("prod");
+        if let ItemPayload::SshHost {
+            username: user,
+            hostname: host,
+            port: number,
+            ..
+        } = &mut payload
+        {
+            *user = username.to_string();
+            *host = hostname.to_string();
+            *number = port;
+        }
+        payload
+    }
+
+    #[test]
+    fn an_ssh_host_copies_its_username_and_nothing_secret() {
+        let host = ssh_host("prod");
+        assert_eq!(host.field("username"), Some("deploy"));
+        assert_eq!(host.copy_value("username").unwrap(), "deploy");
+        // A host holds no password or key of its own, so there is nothing else to copy.
+        for field in ["password", "private_key", "nope"] {
+            assert!(matches!(
+                host.copy_value(field),
+                Err(AppError::InvalidInput)
+            ));
+        }
+    }
+
+    #[test]
+    fn an_ssh_host_copies_the_command_that_connects_to_it() {
+        let command = ssh_host("prod").copy_value("connect_command").unwrap();
+        assert_eq!(command, "ssh deploy@10.0.0.5 -p 2222");
+
+        let default_port = ssh_host_at("deploy", "prod.example.com", 22);
+        assert_eq!(
+            default_port.copy_value("connect_command").unwrap(),
+            "ssh deploy@prod.example.com"
+        );
+        let v6 = ssh_host_at("root", "fe80::1%en0", 22);
+        assert_eq!(
+            v6.copy_value("connect_command").unwrap(),
+            "ssh root@fe80::1%en0"
+        );
+    }
+
+    #[test]
+    fn the_connect_command_is_safe_to_paste_into_a_shell() {
+        let spaced = ssh_host_at("ops team", "host; rm -rf ~", 22);
+        assert_eq!(
+            spaced.copy_value("connect_command").unwrap(),
+            "ssh 'ops team@host; rm -rf ~'"
+        );
+        let quoted = ssh_host_at("o'neil", "host", 22);
+        assert_eq!(
+            quoted.copy_value("connect_command").unwrap(),
+            "ssh 'o'\\''neil@host'"
+        );
+        // `ssh -oProxyCommand=...@host` would run a command instead of connecting.
+        let option = ssh_host_at("-oProxyCommand=x", "host", 22);
+        assert!(matches!(
+            option.copy_value("connect_command"),
+            Err(AppError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn only_a_host_has_a_connect_command() {
+        assert!(matches!(
+            login("GitHub").copy_value("connect_command"),
+            Err(AppError::InvalidInput)
+        ));
+        assert!(matches!(
+            card("Visa").copy_value("connect_command"),
             Err(AppError::InvalidInput)
         ));
     }

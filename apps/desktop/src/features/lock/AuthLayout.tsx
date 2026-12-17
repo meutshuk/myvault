@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
 import { BrandMark } from "../vault/TopBar";
 import "./auth.css";
 
@@ -53,8 +54,8 @@ export function AuthLayout({ title, sub, above, children, after }: Props) {
 /** A quiet way into the last-resort reset, for someone who has forgotten the master password. */
 export function RecoveryKeyLink({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="btn-link" onClick={onClick}>
+    <Button variant="link" onClick={onClick}>
       Forgot master password?
-    </button>
+    </Button>
   );
 }

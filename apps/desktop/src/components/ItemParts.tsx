@@ -1,24 +1,23 @@
 import type { ReactNode } from "react";
 
-import { Icon } from "../../components/Icon";
-import type { FolderEntry } from "../../lib/ipc";
-import "./parts.css";
+import type { FolderEntry } from "../lib/ipc";
+import { Button, IconButton } from "./Button";
+import { Icon } from "./Icon";
+import "./item-parts.css";
 
 /** The star in an editor bar or an item's header. Filled when the item is a favorite. */
 export function FavoriteButton({ favorite, onToggle, disabled = false }: { favorite: boolean; onToggle: () => void; disabled?: boolean }) {
   const label = favorite ? "Remove from favorites" : "Add to favorites";
   return (
-    <button
-      type="button"
-      className={`btn btn-icon${favorite ? " is-favorite" : ""}`}
+    <IconButton
+      bordered
+      tone={favorite ? "favorite" : "default"}
+      icon={favorite ? "starFill" : "star"}
+      label={label}
       aria-pressed={favorite}
-      aria-label={label}
-      title={label}
       disabled={disabled}
       onClick={onToggle}
-    >
-      <Icon name={favorite ? "starFill" : "star"} />
-    </button>
+    />
   );
 }
 
@@ -62,16 +61,16 @@ type EditorBarProps = {
 export function EditorBar({ onCancel, submitLabel, busy, favorite, onToggleFavorite }: EditorBarProps) {
   return (
     <div className="editor-bar">
-      <button type="button" className="btn btn-small" onClick={onCancel}>
+      <Button size="small" onClick={onCancel}>
         <Icon name="close" size={16} />
         Cancel
-      </button>
+      </Button>
       <div className="editor-bar-end">
         <FavoriteButton favorite={favorite} onToggle={onToggleFavorite} />
-        <button type="submit" className="btn btn-primary" disabled={busy}>
+        <Button variant="primary" type="submit" disabled={busy}>
           <Icon name="check" />
           {submitLabel}
-        </button>
+        </Button>
       </div>
     </div>
   );

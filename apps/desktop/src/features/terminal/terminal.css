@@ -141,6 +141,16 @@
   white-space: nowrap;
 }
 
+.terminal-chrome-end {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-3);
+}
+
+.terminal-latency {
+  color: var(--term-secondary);
+}
+
 .terminal-stack {
   display: flex;
   flex: 1;
@@ -171,6 +181,49 @@
 .terminal-host .xterm-viewport {
   /* xterm paints the viewport black by default; keep the gutters in the terminal colour. */
   background-color: var(--term-bg) !important;
+}
+
+/* One-click commands under the terminal */
+
+.quick-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px var(--space-5);
+  border-top: 1px solid var(--term-line);
+  background: var(--term-chrome);
+}
+
+.quick-run-label {
+  margin-right: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--term-muted);
+}
+
+.quick-chip {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--term-line);
+  border-radius: var(--radius-full);
+  background: var(--term-raised);
+  color: var(--term-text);
+  font-size: var(--text-xs);
+  transition: border-color var(--duration-state) var(--ease-state);
+}
+
+.quick-chip:hover:not(:disabled) {
+  border-color: var(--term-primary);
+}
+
+.quick-chip.is-quiet {
+  color: var(--term-muted);
+}
+
+.quick-chip:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .session-status {

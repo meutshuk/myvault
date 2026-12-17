@@ -1,5 +1,6 @@
-/* Card building blocks shared by item detail and editors */
+/* Card building blocks and the editor frame, shared by item detail and every editor */
 
+/* Card building blocks shared by item detail and editors */
 .field-card {
   display: flex;
   flex-direction: column;
@@ -60,7 +61,6 @@
 }
 
 /* Read-only rows */
-
 .value-row {
   display: flex;
   align-items: center;
@@ -108,7 +108,6 @@
 }
 
 /* Editable cells */
-
 .field-cell {
   display: flex;
   flex-direction: column;
@@ -204,89 +203,28 @@
   align-self: flex-start;
 }
 
-.round-btn {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--surface-variant);
-  color: var(--primary);
-  cursor: pointer;
-  transition: background var(--duration-state);
+/* Item, SSH host and SSH key editors */
+.editor {
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6) var(--space-7);
 }
 
-.round-btn:hover {
-  background: var(--surface-container-highest);
-}
-
-.round-btn[aria-expanded="true"] {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
-}
-
-/* Attachments */
-
-.attachment-list {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-lg);
-}
-
-.attachment-row {
+.editor-bar {
+  position: sticky;
+  top: calc(var(--space-5) * -1);
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  margin: calc(var(--space-5) * -1) calc(var(--space-6) * -1) 0;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
 }
 
-.attachment-row + .attachment-row {
-  border-top: 1px solid var(--outline-variant);
-}
-
-/* The buttons drop below the name when the pane is too narrow to fit both. */
-.attachment-main {
-  display: flex;
-  flex: 1 1 14rem;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.attachment-name {
-  font-size: var(--text-base);
-  line-height: 20px;
-  color: var(--on-surface);
-  overflow-wrap: anywhere;
-}
-
-.attachment-size {
-  white-space: nowrap;
-}
-
-.attachment-meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-xs);
-  line-height: 18px;
-  color: var(--on-surface-variant);
-}
-
-.attachment-actions,
-.attachment-confirm {
+.editor-bar-end {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--text-sm);
 }

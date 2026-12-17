@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Icon, type IconName } from "../../components/Icon";
+import { Button, IconButton } from "../../components/Button";
 import { formatDuration, formatElapsed, formatRelative } from "../../lib/format";
 import { toMessage, type FolderEntry } from "../../lib/ipc";
 import { shortcutLabel } from "../../lib/platform";
@@ -92,9 +93,9 @@ function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: numb
             ? `${pendingLabel(status.pending_changes)}. They’re safe on this device.`
             : "Changes are kept on this device until it reconnects."}
         </span>
-        <button type="button" className="btn-link sync-retry" onClick={sync.syncNow} disabled={syncing}>
+        <Button variant="link" className="sync-retry" onClick={sync.syncNow} disabled={syncing}>
           {syncing ? "Retrying…" : "Try again"}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -147,17 +148,17 @@ function SessionList({ sessions, activeSessionId, now, onOpenSession, onReconnec
                 </span>
               </button>
               <span className="session-actions">
-                <button type="button" className="btn-link" onClick={() => onReconnect(session.id)}>
+                <Button variant="link" onClick={() => onReconnect(session.id)}>
                   Reconnect
-                </button>
-                <button
-                  type="button"
-                  className="btn-link session-dismiss"
+                </Button>
+                <Button
+                  variant="link"
+                  className="session-dismiss"
                   onClick={() => onDismissSession(session.id)}
                   aria-label={`Dismiss ${session.title}`}
                 >
                   Dismiss
-                </button>
+                </Button>
               </span>
             </div>
           ) : (
@@ -284,25 +285,20 @@ export function Sidebar({
               Folders
             </span>
             <span className="nav-section-actions">
-              <button
-                type="button"
-                className="icon-btn is-small"
-                aria-label="Add folder"
-                title="Add folder"
+              <IconButton
+                icon="folderAdd"
+                label="Add folder"
+                size="small"
                 onClick={() => setAddingFolder(true)}
-              >
-                <Icon name="folderAdd" />
-              </button>
-              <button
-                type="button"
-                className="icon-btn is-small"
-                aria-label="Manage folders"
-                title="Manage folders"
+              />
+              <IconButton
+                icon="tune"
+                label="Manage folders"
+                size="small"
+                iconSize={16}
                 disabled={folders.length === 0}
                 onClick={onManageFolders}
-              >
-                <Icon name="tune" size={16} />
-              </button>
+              />
             </span>
           </div>
 
@@ -317,9 +313,9 @@ export function Sidebar({
                 onChange={(event) => setFolderName(event.target.value)}
                 onKeyDown={folderKeys}
               />
-              <button type="submit" className="btn btn-small btn-primary" disabled={!folderName.trim()}>
+              <Button variant="primary" size="small" type="submit" disabled={!folderName.trim()}>
                 Add
-              </button>
+              </Button>
               {folderError && (
                 <p className="error-text folder-add-error" role="alert">
                   {folderError}

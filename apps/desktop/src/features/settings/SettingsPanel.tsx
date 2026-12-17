@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Settings } from "../../lib/ipc";
 import { RecoveryKitCard } from "../recovery/RecoveryKitCard";
 import { ChangePassword } from "./ChangePassword";
+import { ErrorText } from "../../components/ErrorText";
 
 type Props = {
   settings: Settings;
@@ -112,7 +113,7 @@ export function SettingsPanel({ settings, onSave }: Props) {
         {status === "saving" && "Saving…"}
         {status === "saved" && "Saved"}
         {status === "error" && (
-          <span className="error-text">Couldn’t save that change. The previous setting is still in use.</span>
+          <ErrorText as="span">Couldn’t save that change. The previous setting is still in use.</ErrorText>
         )}
       </p>
       <RecoveryKitCard />
