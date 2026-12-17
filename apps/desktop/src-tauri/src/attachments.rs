@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 
 use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use zeroize::Zeroizing;
 
 use crate::crypto;
@@ -31,16 +31,7 @@ pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_PER_ITEM: usize = 50;
 const MAX_NAME_CHARS: usize = 255;
 
-/// What an item remembers about a file it holds.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct AttachmentRef {
-    pub id: String,
-    pub file_name: String,
-    /// Size of the file itself, not of the encrypted blob.
-    pub size: u64,
-    #[serde(default)]
-    pub mime: String,
-}
+pub use myvault_core::item::AttachmentRef;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

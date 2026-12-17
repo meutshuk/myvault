@@ -4,8 +4,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::attachments::{self, AttachmentRef};
-use crate::card;
+use crate::attachments;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
 use crate::recovery::PendingRecovery;
@@ -16,409 +15,7 @@ pub const META_KDF_PARAMS: &str = "kdf_params";
 pub const META_WRAPPED_VAULT_KEY: &str = "wrapped_vault_key";
 pub(crate) const MIN_PASSWORD_LEN: usize = 8;
 
-pub const ITEM_TYPE_LOGIN: &str = "login";
-pub const ITEM_TYPE_NOTE: &str = "note";
-pub const ITEM_TYPE_SSH_KEY: &str = "ssh_key";
-pub const ITEM_TYPE_SSH_HOST: &str = "ssh_host";
-pub const ITEM_TYPE_FOLDER: &str = "folder";
-pub const ITEM_TYPE_CARD: &str = "card";
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "method", rename_all = "snake_case")]
-pub enum SshAuth {
-    Key { key_item_id: String },
-    Password { login_item_id: String },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SshHostKey {
-    pub key_type: String,
-    pub fingerprint: String,
-    pub added_at: String,
-}
-
-/// Data every item carries besides its own fields: where it is filed and which files it
-/// holds. It is flattened into the payload JSON, so `favorite`, `folder_id` and
-/// `attachments` sit next to `name`, and payloads written before these existed still
-/// decode (each falls back to its default).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ItemMeta {
-    #[serde(default)]
-    pub favorite: bool,
-    #[serde(default)]
-    pub folder_id: Option<String>,
-    /// The files attached to the item. Only the attachment commands change this.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub attachments: Vec<AttachmentRef>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ItemPayload {
-    Login {
-        #[serde(default = "default_schema_version")]
-        schema_version: u32,
-        name: String,
-        username: String,
-        password: String,
-        urls: Vec<String>,
-        notes: String,
-        /// The one-time code secret (base32) or `otpauth://` link; empty for none.
-        #[serde(default)]
-        totp: String,
-        #[serde(flatten, default)]
-        meta: ItemMeta,
-    },
-    Note {
-        #[serde(default = "default_schema_version")]
-        schema_version: u32,
-        name: String,
-        content: String,
-        #[serde(flatten, default)]
-        meta: ItemMeta,
-    },
-    SshKey {
-        #[serde(default = "default_schema_version")]
-        schema_version: u32,
-        name: String,
-        key_type: String,
-        public_key: String,
-        private_key: String,
-        #[serde(default)]
-        passphrase: String,
-        #[serde(default)]
-        notes: String,
-        #[serde(flatten, default)]
-        meta: ItemMeta,
-    },
-    SshHost {
-        #[serde(default = "default_schema_version")]
-        schema_version: u32,
-        name: String,
-        hostname: String,
-        #[serde(default = "default_port")]
-        port: u16,
-        username: String,
-        auth: SshAuth,
-        #[serde(default)]
-        host_keys: Vec<SshHostKey>,
-        #[serde(default)]
-        notes: String,
-        #[serde(flatten, default)]
-        meta: ItemMeta,
-    },
-    /// A payment card. The number is kept as digits only and the expiry as a
-    /// two digit month and a four digit year; `normalize` sees to that on save.
-    Card {
-        #[serde(default = "default_schema_version")]
-        schema_version: u32,
-        name: String,
-        #[serde(default)]
-        cardholder_name: String,
-        #[serde(default)]
-        number: String,
-        #[serde(default)]
-        exp_month: String,
-        #[serde(default)]
-        exp_year: String,
-        #[serde(default)]
-        code: String,
-        #[serde(default)]
-        pin: String,
-        #[serde(default)]
-        notes: String,
-        #[serde(flatten, default)]
-        meta: ItemMeta,
-    },
-    /// A folder that items are filed in. Items point at it with `folder_id`. It is
-    /// not shown in the item list and has no favorite or folder of its own.
-    Folder {
-        #[serde(default = "default_schema_version")]
-        schema_version: u32,
-        name: String,
-    },
-}
-
-/// What a folder-less item reports for its organisation data.
-static NO_META: ItemMeta = ItemMeta {
-    favorite: false,
-    folder_id: None,
-    attachments: Vec::new(),
-};
-
-fn default_schema_version() -> u32 {
-    SCHEMA_VERSION
-}
-
-fn default_port() -> u16 {
-    22
-}
-
-/// The `ssh` command that opens a saved host, to paste into a terminal. It never names a key
-/// file: the key stays in the vault. A user name that `ssh` would read as an option is refused,
-/// and anything a shell treats specially is quoted.
-fn connect_command(username: &str, hostname: &str, port: u16) -> Result<String> {
-    if username.starts_with('-') {
-        return Err(AppError::InvalidInput);
-    }
-    let target = shell_word(&format!("{username}@{hostname}"));
-    Ok(if port == 22 {
-        format!("ssh {target}")
-    } else {
-        format!("ssh {target} -p {port}")
-    })
-}
-
-/// `text` as one shell word: left alone when it only has plain characters, else single-quoted.
-fn shell_word(text: &str) -> String {
-    let plain = text
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "@._:%+,-".contains(c));
-    if plain {
-        text.to_string()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    }
-}
-
-impl ItemPayload {
-    pub fn type_str(&self) -> &'static str {
-        match self {
-            ItemPayload::Login { .. } => ITEM_TYPE_LOGIN,
-            ItemPayload::Note { .. } => ITEM_TYPE_NOTE,
-            ItemPayload::SshKey { .. } => ITEM_TYPE_SSH_KEY,
-            ItemPayload::SshHost { .. } => ITEM_TYPE_SSH_HOST,
-            ItemPayload::Card { .. } => ITEM_TYPE_CARD,
-            ItemPayload::Folder { .. } => ITEM_TYPE_FOLDER,
-        }
-    }
-
-    pub fn name(&self) -> &str {
-        match self {
-            ItemPayload::Login { name, .. }
-            | ItemPayload::Note { name, .. }
-            | ItemPayload::SshKey { name, .. }
-            | ItemPayload::SshHost { name, .. }
-            | ItemPayload::Card { name, .. }
-            | ItemPayload::Folder { name, .. } => name,
-        }
-    }
-
-    pub fn meta(&self) -> &ItemMeta {
-        match self {
-            ItemPayload::Login { meta, .. }
-            | ItemPayload::Note { meta, .. }
-            | ItemPayload::SshKey { meta, .. }
-            | ItemPayload::SshHost { meta, .. }
-            | ItemPayload::Card { meta, .. } => meta,
-            ItemPayload::Folder { .. } => &NO_META,
-        }
-    }
-
-    /// `None` for a folder, which cannot be a favorite or sit in another folder.
-    pub fn meta_mut(&mut self) -> Option<&mut ItemMeta> {
-        match self {
-            ItemPayload::Login { meta, .. }
-            | ItemPayload::Note { meta, .. }
-            | ItemPayload::SshKey { meta, .. }
-            | ItemPayload::SshHost { meta, .. }
-            | ItemPayload::Card { meta, .. } => Some(meta),
-            ItemPayload::Folder { .. } => None,
-        }
-    }
-
-    pub fn username(&self) -> Option<&str> {
-        match self {
-            ItemPayload::Login { username, .. } => Some(username),
-            ItemPayload::SshHost { username, .. } => Some(username),
-            _ => None,
-        }
-    }
-
-    pub fn schema_version(&self) -> u32 {
-        match self {
-            ItemPayload::Login { schema_version, .. }
-            | ItemPayload::Note { schema_version, .. }
-            | ItemPayload::SshKey { schema_version, .. }
-            | ItemPayload::SshHost { schema_version, .. }
-            | ItemPayload::Card { schema_version, .. }
-            | ItemPayload::Folder { schema_version, .. } => *schema_version,
-        }
-    }
-
-    pub fn field(&self, field: &str) -> Option<&str> {
-        match (self, field) {
-            (ItemPayload::Login { username, .. }, "username") => Some(username),
-            (ItemPayload::SshHost { username, .. }, "username") => Some(username),
-            (ItemPayload::Login { password, .. }, "password") => Some(password),
-            (ItemPayload::Note { content, .. }, "content") => Some(content),
-            (ItemPayload::SshKey { public_key, .. }, "public_key") => Some(public_key),
-            (ItemPayload::Card { number, .. }, "number") => Some(number),
-            (ItemPayload::Card { code, .. }, "code") => Some(code),
-            (ItemPayload::Card { pin, .. }, "pin") => Some(pin),
-            (
-                ItemPayload::Card {
-                    cardholder_name, ..
-                },
-                "cardholder_name",
-            ) => Some(cardholder_name),
-            _ => None,
-        }
-    }
-
-    /// The text to put on the clipboard for a field. `totp` is the code for right now, and
-    /// `connect_command` is the `ssh` command for a saved host.
-    pub fn copy_value(&self, field: &str) -> Result<String> {
-        if field == "totp" {
-            return match self {
-                ItemPayload::Login { totp, .. } if !totp.trim().is_empty() => {
-                    Ok(totp::current_code(totp)?.code)
-                }
-                _ => Err(AppError::InvalidInput),
-            };
-        }
-        if field == "connect_command" {
-            return match self {
-                ItemPayload::SshHost {
-                    username,
-                    hostname,
-                    port,
-                    ..
-                } => connect_command(username, hostname, *port),
-                _ => Err(AppError::InvalidInput),
-            };
-        }
-        self.field(field)
-            .map(str::to_string)
-            .ok_or(AppError::InvalidInput)
-    }
-
-    pub fn with_name_suffix(&self, suffix: &str) -> ItemPayload {
-        let mut payload = self.clone();
-        match &mut payload {
-            ItemPayload::Login { name, .. }
-            | ItemPayload::Note { name, .. }
-            | ItemPayload::SshKey { name, .. }
-            | ItemPayload::SshHost { name, .. }
-            | ItemPayload::Card { name, .. }
-            | ItemPayload::Folder { name, .. } => {
-                *name = format!("{name}{suffix}");
-            }
-        }
-        payload
-    }
-
-    pub fn subtitle(&self) -> Option<String> {
-        match self {
-            ItemPayload::Login { username, .. } => {
-                if username.trim().is_empty() {
-                    None
-                } else {
-                    Some(username.clone())
-                }
-            }
-            ItemPayload::Note { .. } | ItemPayload::Folder { .. } => None,
-            ItemPayload::Card { number, .. } => card::subtitle(number),
-            ItemPayload::SshKey { key_type, .. } => Some(format!("{key_type} key")),
-            ItemPayload::SshHost {
-                username,
-                hostname,
-                port,
-                ..
-            } => {
-                if *port == 22 {
-                    Some(format!("{username}@{hostname}"))
-                } else {
-                    Some(format!("{username}@{hostname}:{port}"))
-                }
-            }
-        }
-    }
-
-    /// Puts values in the form they are stored in. Card numbers lose their spaces and
-    /// dashes, and a short month or year is filled out. Run before `validate`.
-    pub fn normalize(&mut self) {
-        if let ItemPayload::Login { totp, .. } = self {
-            *totp = totp::normalize(totp);
-        }
-        if let ItemPayload::Card {
-            cardholder_name,
-            number,
-            exp_month,
-            exp_year,
-            code,
-            pin,
-            ..
-        } = self
-        {
-            *cardholder_name = cardholder_name.trim().to_string();
-            *number = card::normalize_number(number);
-            *exp_month = card::normalize_month(exp_month);
-            *exp_year = card::normalize_year(exp_year);
-            *code = code.trim().to_string();
-            *pin = pin.trim().to_string();
-        }
-    }
-
-    pub fn validate(&self) -> Result<()> {
-        if self.name().trim().is_empty() {
-            return Err(AppError::InvalidInput);
-        }
-        match self {
-            ItemPayload::SshKey {
-                key_type,
-                public_key,
-                private_key,
-                ..
-            } => {
-                if key_type.trim().is_empty()
-                    || public_key.trim().is_empty()
-                    || private_key.trim().is_empty()
-                {
-                    return Err(AppError::InvalidInput);
-                }
-            }
-            ItemPayload::SshHost {
-                hostname,
-                port,
-                username,
-                auth,
-                ..
-            } => {
-                if hostname.trim().is_empty() || *port == 0 || username.trim().is_empty() {
-                    return Err(AppError::InvalidInput);
-                }
-                let reference = match auth {
-                    SshAuth::Key { key_item_id } => key_item_id,
-                    SshAuth::Password { login_item_id } => login_item_id,
-                };
-                if reference.trim().is_empty() {
-                    return Err(AppError::InvalidInput);
-                }
-            }
-            ItemPayload::Login { totp, .. } => totp::validate(totp)?,
-            ItemPayload::Card {
-                number,
-                exp_month,
-                exp_year,
-                code,
-                pin,
-                ..
-            } => {
-                let valid = card::valid_number(number)
-                    && card::valid_month(exp_month)
-                    && card::valid_year(exp_year)
-                    && card::valid_code(code)
-                    && card::valid_pin(pin);
-                if !valid {
-                    return Err(AppError::InvalidInput);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-}
+pub use myvault_core::item::{ItemMeta, ItemPayload, SshAuth, SshHostKey, ITEM_TYPE_FOLDER};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ItemIndexEntry {
@@ -923,7 +520,9 @@ pub fn save_item(
 /// The one-time code for a login right now. The secret itself stays in the vault.
 pub fn item_totp(conn: &Connection, session: &VaultSession, id: &str) -> Result<totp::TotpCode> {
     match get_item(conn, session, id)? {
-        ItemPayload::Login { totp, .. } if !totp.trim().is_empty() => totp::current_code(&totp),
+        ItemPayload::Login { totp, .. } if !totp.trim().is_empty() => {
+            Ok(totp::current_code(&totp)?)
+        }
         _ => Err(AppError::InvalidInput),
     }
 }
@@ -2090,7 +1689,7 @@ mod tests {
         assert_eq!(payload.copy_value("username").unwrap(), "user@example.com");
         assert!(matches!(
             payload.copy_value("nothing"),
-            Err(AppError::InvalidInput)
+            Err(myvault_core::CoreError::InvalidInput)
         ));
     }
 
@@ -2098,16 +1697,16 @@ mod tests {
     fn copying_totp_fails_when_there_is_no_secret() {
         assert!(matches!(
             login("Plain").copy_value("totp"),
-            Err(AppError::InvalidInput)
+            Err(myvault_core::CoreError::InvalidInput)
         ));
         assert!(matches!(
             card("Visa").copy_value("totp"),
-            Err(AppError::InvalidInput)
+            Err(myvault_core::CoreError::InvalidInput)
         ));
         let blank = login_with_totp("Blank", "   ");
         assert!(matches!(
             blank.copy_value("totp"),
-            Err(AppError::InvalidInput)
+            Err(myvault_core::CoreError::InvalidInput)
         ));
     }
 
@@ -2136,7 +1735,7 @@ mod tests {
         for field in ["password", "private_key", "nope"] {
             assert!(matches!(
                 host.copy_value(field),
-                Err(AppError::InvalidInput)
+                Err(myvault_core::CoreError::InvalidInput)
             ));
         }
     }
@@ -2174,7 +1773,7 @@ mod tests {
         let option = ssh_host_at("-oProxyCommand=x", "host", 22);
         assert!(matches!(
             option.copy_value("connect_command"),
-            Err(AppError::InvalidInput)
+            Err(myvault_core::CoreError::InvalidInput)
         ));
     }
 
@@ -2182,11 +1781,11 @@ mod tests {
     fn only_a_host_has_a_connect_command() {
         assert!(matches!(
             login("GitHub").copy_value("connect_command"),
-            Err(AppError::InvalidInput)
+            Err(myvault_core::CoreError::InvalidInput)
         ));
         assert!(matches!(
             card("Visa").copy_value("connect_command"),
-            Err(AppError::InvalidInput)
+            Err(myvault_core::CoreError::InvalidInput)
         ));
     }
 

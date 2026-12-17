@@ -20,8 +20,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-argon2 = "0.6.0"
-aes-gcm = "0.11.1"
 zeroize = "1.9.0"
 thiserror = "2.0.20"
 uuid = { version = "1.26.1", features = ["v4"] }
@@ -35,15 +33,10 @@ ssh-key = { version = "0.7.0-rc.11", features = ["rand_core", "getrandom"] }
 hkdf = "0.13.0"
 sha2 = "0.11.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "query"] }
-totp-rs = { version = "6.0.0", features = ["otpauth", "zeroize"] }
+myvault-core = { path = "../../../crates/myvault-core" }
 tauri-plugin-dialog = "2"
 printpdf = { version = "0.13.2", default-features = false }
 
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = 3
-panic = "abort"
-strip = true
+[dev-dependencies]
+myvault-core = { path = "../../../crates/myvault-core", features = ["testing"] }

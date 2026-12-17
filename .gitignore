@@ -24,3 +24,7 @@ __pycache__/
 # OS / editor
 .DS_Store
 .idea/
+
+# wasm-pack output
+pkg/
+pkg-node/

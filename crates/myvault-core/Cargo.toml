@@ -1,0 +1,25 @@
+[package]
+name = "myvault-core"
+version = "0.1.0"
+description = "MyVault core: the cryptography and item formats shared by the desktop app and the browser extension"
+edition = "2021"
+
+[features]
+# Makes `KdfParams::for_tests` (cheap Argon2 settings) available to other crates' tests.
+testing = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+argon2 = "0.6.0"
+aes-gcm = "0.11.1"
+zeroize = "1.9.0"
+getrandom = "0.4.3"
+hkdf = "0.13.0"
+sha2 = "0.11.0"
+thiserror = "2.0.20"
+totp-rs = { version = "6.0.0", features = ["otpauth", "zeroize"] }
+
+[dev-dependencies]
+base64 = "0.23.1"
+myvault-core = { path = ".", features = ["testing"] }
