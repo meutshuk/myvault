@@ -85,20 +85,26 @@ Details and task breakdown: `docs/PHASE5_PLAN.md`.
 ### Platform
 
 - macOS first (code kept cross-platform); Windows/Linux packaging later
+- Android app (Phase 7): vault, sync, system autofill and save, generator, and a
+  biometric unlock on the phone. Same account and Rust core as the desktop. Plan:
+  `docs/PHASE7_MOBILE_PLAN.md`
 
 ## Out of scope — v1
 
 - Organizations / sharing
 - SSH agent socket (using vault keys from external CLI tools)
 - SFTP, port forwarding, session recording
-- Mobile apps
+- iOS app (needs a paid Apple Developer account for AutoFill; planned as Phase 9)
+- SSH terminal on the phone (planned as Phase 8)
 - Web vault (all crypto stays in the desktop client)
 - End-user self-hosting (a single operator-hosted instance)
 - Server-side password reset (zero-knowledge: the server cannot reset a master
   password; recovery works only with the user-held recovery kit, and the encrypted
   export remains the backup)
-- Touch ID and WebAuthn passkeys as unlock methods (the master password is the
-  only way to unlock; Touch ID needs a code-signed app, and it was dropped)
+- Touch ID and WebAuthn passkeys as unlock methods on the desktop (the master
+  password is the only way to unlock there; Touch ID needs a code-signed app, and it
+  was dropped). The Android app is the exception: it may unlock with a strong
+  biometric under the rules in `docs/SECURITY_MODEL.md`
 
 ## Success criteria (Definition of Done)
 

@@ -77,6 +77,21 @@ stop and flag it; do not silently change architecture.
   and security invariants. Flag discrepancies instead of guessing.
 - Do not commit secrets or `.env` files; `.env.example` is the template.
 
+## Android app (Phase 7, planned)
+
+Plan of record: `docs/PHASE7_MOBILE_PLAN.md`; trust boundary: the "Android app" section
+of `docs/SECURITY_MODEL.md`. Do not start a task until the owner has approved 7.0.
+Invariants for this work, in addition to the ones above:
+
+- The autofill service never holds the vault and never puts a secret in a
+  `FillResponse` before the person unlocks and picks a login.
+- `autofill_fill` returns the credential to the Kotlin plugin only, not to React.
+- Biometric unlock uses a Keystore key that needs a strong biometric and is
+  invalidated on enrollment changes; the master password stays required after a
+  restart, after 7 days and after 5 failed attempts.
+- A web domain is trusted only from a known browser package; matching is on the
+  registrable domain.
+
 ## Browser extension
 
 `apps/extension` (WXT, React, Chrome/Brave/Edge and Firefox) signs in to the sync
@@ -130,9 +145,9 @@ attachments that sync, 10 MiB a file and 100 MiB an account (5C); changing the
 master password, the recovery kit (a PDF made in Rust) and resetting a forgotten
 master password with it (5D). The recovery key is held only by the person: the
 server keeps a hash of one derived key and a Vault Key wrapped under another, and
-the Vault Key itself never changes. There is no biometric or passkey unlock: the
-master password is the only way in, and Touch ID was dropped by the owner (it
-needs an Apple-signed app). New payload fields are `#[serde(default)]`
+the Vault Key itself never changes. On the desktop there is no biometric or passkey
+unlock: the master password is the only way in, and Touch ID was dropped by the owner
+(it needs an Apple-signed app). The Android app is the one exception (Phase 7, below). New payload fields are `#[serde(default)]`
 only, and `crypto::SCHEMA_VERSION` must not be bumped (it is bound into every
 item's AAD).
 

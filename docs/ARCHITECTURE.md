@@ -225,6 +225,14 @@ Set `MYVAULT_LOG=0` to silence it.
 | 6C    | Extension popup UI                       | done        |
 | 6D    | In-page autofill, save and update        | done        |
 | 6E    | Firefox, end-to-end tests, release prep  | done        |
+| 7A    | Android build, mobile shell, screens     | planned     |
+| 7B    | Biometric unlock (Android)               | planned     |
+| 7C    | Autofill matching + AutofillService      | planned     |
+| 7D    | Android release build                    | planned     |
+| 8     | SSH tab on Android                       | not started |
+| 9     | iOS app and AutoFill                     | not started |
+
+Phase 7 plan: `docs/PHASE7_MOBILE_PLAN.md`.
 
 5E was dropped: Touch ID-protected Keychain items need an app signed with an Apple
 Developer team ID and a `keychain-access-groups` entitlement, and the owner chose not
