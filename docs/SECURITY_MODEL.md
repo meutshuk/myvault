@@ -224,6 +224,91 @@ is not a key rotation. A full re-key is a different feature.
   password, KDF, and Vault Key wrapping all stay in the desktop client, and the
   web page never receives them.
 
+## Browser extension (Phase 6)
+
+The extension is a second client, next to the desktop app. It signs in to the same
+sync server with the same account and keeps its own device record. It is a new
+trust boundary: the browser is a weaker place to hold keys than the Rust core, so
+this section limits what it may hold and do. Plan: `docs/PHASE6_EXTENSION_PLAN.md`.
+
+### Where crypto and keys live
+
+- All cryptography in the extension runs in the shared Rust core (`myvault-core`,
+  RustCrypto) compiled to WASM. No second implementation in JavaScript, and no
+  WebCrypto or JS Argon2 for vault data. The desktop app uses the same crate, so the
+  key hierarchy, AAD strings and payload formats are identical.
+- The master password and Master Key exist only inside the WASM call that unlocks the
+  vault, and are zeroized before it returns. React, the content script and the page
+  never see them.
+- The Vault Key lives in WASM memory in the background context. To survive the
+  browser stopping an idle background worker, a copy is kept in `storage.session`
+  (memory only, never written to disk, cleared when the browser exits, not exposed to
+  content scripts). Lock, sign-out, auto-lock and idle-lock clear both.
+- `storage.local` and IndexedDB hold only what the server already holds: item
+  ciphertext, nonces, versions, KDF params, the wrapped Vault Key, the sync cursor
+  and the device id. The refresh token is wrapped under the Vault Key, as on desktop.
+  Settings (auto-lock time, never-save sites) hold no secrets.
+- The sync server URL is fixed at build time and is not entered in the UI.
+- **SSH private keys and passphrases never reach JavaScript.** The WASM core returns a
+  redacted view of `ssh_key` items. SSH items are listed only, and are opened in the
+  desktop app.
+- Editing an item is a patch on the decrypted JSON, so fields the extension does not
+  know about survive. `crypto::SCHEMA_VERSION` is never bumped.
+
+### Threats
+
+| Adversary | Capability | What stops it |
+|---|---|---|
+| Malicious or compromised web page | Runs JS in the page, reads the page DOM, plants hidden fields, tries to message the extension | The page gets no item list and no keys. The inline menu and save bar are extension-origin iframes the page cannot read. The page only receives the one credential the user asked to fill, only if the frame's origin matches the item |
+| Compromised content script | Runs in the isolated world of any page | Content scripts hold no keys and cannot decrypt. The background checks every message by sender: origin comes from the sender, never the payload. It can list, search and fill only through the narrow messages below |
+| Other extensions | Message ours or read shared browser storage | Ours accepts messages only from itself. `storage.session` and `storage.local` are unreadable by other extensions. IndexedDB holds ciphertext only |
+| Disk thief | Reads the browser profile | Only ciphertext, the wrapped Vault Key and the wrapped refresh token. The profile has nothing to unlock the vault without the master password |
+| Phishing page that looks like a known site | Gets the user to fill on a look-alike domain | Fill matches on the registrable domain from the public suffix list. The exact host, not a substring, decides. Cross-site iframes and `http:` pages ask first |
+| Compromised local machine while unlocked | Malware, memory inspection, a debugger on the browser | Not defended, same as the desktop app |
+
+### Messages from content scripts
+
+A content script may send only: report whether the vault is locked and how many items
+match this frame, ask for a fill after the user's gesture on our iframe, report a
+captured form submit, and ask to open the popup. It can never list, search, read or
+export items. The popup and our iframes use a separate set of messages that the
+background accepts only from the extension origin.
+
+### Autofill policy
+
+| Policy | Default |
+|---|---|
+| Fill on page load | Off. A fill needs a user action (inline menu click, popup Autofill, keyboard shortcut, context menu). Opt-in setting with a warning |
+| Matching | Registrable domain by default (public suffix list). Stricter modes: exact host, exact URL |
+| Extra confirmation before fill | The page is `http:`, the form is in a cross-origin iframe, or the field is hidden or zero-size |
+| Cards | Filled only from the inline menu or popup, never automatically |
+| One-time codes | Filled only on the next page after a fill from the same item on the same site, within 5 minutes. Otherwise the user copies it |
+| Save and update prompts | Shown by an extension iframe. Pending credentials sit in `storage.session` per tab for at most 2 minutes. The password is never sent back to the page. "Never for this site" is stored |
+| Page DOM | Extension UI is built with `textContent` or React, never `innerHTML` with vault or page data |
+
+### Other extension policies
+
+| Policy | Default |
+|---|---|
+| Auto-lock | 15 min by default (1, 5, 15, 60 min, or when the browser exits). Also locks when the system locks or goes idle. Lock zeroizes WASM keys and clears `storage.session` |
+| Clipboard | Copied secrets are cleared after 45 s, only if the clipboard still holds the copied value. Note: the browser clipboard API is called from the extension context, not a page. This is weaker than the desktop's Rust clipboard and is documented as a limitation |
+| Revoked device | A password change on any device revokes the others. A 401 on refresh signs the extension out, wipes local data and asks for a full sign-in |
+| Logging | Never log secrets, keys, decrypted payloads or form values |
+| Telemetry | None |
+
+### Security tests for the extension
+
+- Core: round-trip with desktop-produced ciphertext in both directions (fixtures),
+  wrong key or AAD rejected, patch keeps unknown fields and cannot change the item
+  type, SSH secrets absent from redacted views
+- Router: a content script cannot list, search or fill for another origin
+- Sync: pagination past the server page size, 409 gives a conflict copy, tombstones
+  applied, 401 on refresh signs out
+- Page isolation: a hostile fixture page cannot read the inline menu or save bar,
+  cannot message the extension, and hidden fields do not get filled
+- Storage: only ciphertext and wrapped keys in `storage.local` and IndexedDB; no
+  secrets in the console
+
 ## React boundary
 
 Plaintext secrets may transit React **only** for display in an unlocked session.

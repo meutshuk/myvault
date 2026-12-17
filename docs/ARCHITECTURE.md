@@ -44,6 +44,23 @@ docs/               PROJECT_SPEC, ARCHITECTURE, SECURITY_MODEL, DATABASE_SCHEMA
 docker-compose.yml  operator backend (api; external PostgreSQL)
 ```
 
+## Browser extension (Phase 6)
+
+A second client, planned in `docs/PHASE6_EXTENSION_PLAN.md`. It does not talk to the
+desktop app. It signs in to the sync server itself and holds its own device record.
+
+```
+popup / iframes (React) ─ typed messages ─▶ background (service worker / event page)
+content script (page, no keys) ─────────────▶   router → session → store → sync
+                                                 └─ myvault-core as WASM
+                                                          │ HTTPS (ciphertext)
+                                                          ▼  FastAPI (untrusted)
+```
+
+The crypto, item payloads, TOTP and generator move to a shared crate
+(`crates/myvault-core`) used natively by the desktop app and as WASM by the extension.
+`docs/SECURITY_MODEL.md` has the extension's trust boundary.
+
 ## Key management
 
 ```
@@ -203,6 +220,11 @@ Set `MYVAULT_LOG=0` to silence it.
 | 5C    | Encrypted attachments + sync             | done        |
 | 5D    | Change password, recovery kit, reset     | done        |
 | 5E    | Touch ID unlock                          | blocked     |
+| 6A    | Shared Rust core crate + WASM build      | planned     |
+| 6B    | Extension foundation: session, sync      | planned     |
+| 6C    | Extension popup UI                       | planned     |
+| 6D    | In-page autofill, save and update        | planned     |
+| 6E    | Firefox, end-to-end tests, release prep  | planned     |
 
 5E is blocked on its first task, a signing spike: Touch ID-protected Keychain items
 need an app signed with an Apple Developer team ID and a `keychain-access-groups`

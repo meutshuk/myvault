@@ -78,6 +78,10 @@ Details and task breakdown: `docs/PHASE5_PLAN.md`.
 - Recovery kit: a random recovery key, downloadable as a PDF, as the last resort
   for a forgotten master password. It is the only recovery path
 - Touch ID unlock (macOS, opt-in per device)
+- Browser extension (Phase 6): Chrome, Brave, Edge and Firefox. Autofill, save and
+  update prompts, one-time codes, card fill, quick create and a generator. It signs
+  in to the same account on its own and runs the shared Rust core as WASM. See
+  `docs/PHASE6_EXTENSION_PLAN.md`
 
 ### Platform
 
@@ -85,7 +89,6 @@ Details and task breakdown: `docs/PHASE5_PLAN.md`.
 
 ## Out of scope — v1
 
-- Browser extension, autofill
 - Organizations / sharing
 - SSH agent socket (using vault keys from external CLI tools)
 - SFTP, port forwarding, session recording
