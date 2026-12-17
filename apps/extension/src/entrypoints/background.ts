@@ -1,3 +1,19 @@
+import { browser } from "wxt/browser";
+
+import { vault } from "../background/instance";
+
 export default defineBackground(() => {
-  // The session, sync engine and message router are added in the next commits.
+  // Keep the session key out of reach of content scripts, which run in web pages.
+  void browser.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })?.catch?.(() => {});
+
+  // A restarted worker reopens the vault from the memory-only key if it is still there.
+  const ready = vault.restore();
+
+  browser.alarms.onAlarm.addListener((alarm) => {
+    void ready.then(() => vault.handleAlarm(alarm.name));
+  });
+  browser.idle?.onStateChanged.addListener((state) => {
+    void ready.then(() => vault.handleIdleState(state));
+  });
+
 });

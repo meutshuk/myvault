@@ -33,3 +33,4 @@ pkg-node/
 apps/extension/.output/
 apps/extension/.wxt/
 apps/extension/src/wasm/pkg/
+apps/extension/public/wasm/

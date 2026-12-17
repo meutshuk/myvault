@@ -5,7 +5,7 @@
   "type": "module",
   "description": "MyVault browser extension (Chrome, Brave, Edge, Firefox)",
   "scripts": {
-    "wasm": "wasm-pack build ../../crates/myvault-wasm --target web --release --out-dir ../../apps/extension/src/wasm/pkg --out-name myvault_wasm",
+    "wasm": "wasm-pack build ../../crates/myvault-wasm --target web --release --out-dir ../../apps/extension/src/wasm/pkg --out-name myvault_wasm && node scripts/patch-wasm-glue.mjs && mkdir -p public/wasm && cp src/wasm/pkg/myvault_wasm_bg.wasm public/wasm/",
     "dev": "pnpm wasm && wxt",
     "dev:firefox": "pnpm wasm && wxt -b firefox --mv3",
     "build": "pnpm wasm && wxt build",
@@ -16,7 +16,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
-    "typecheck": "wxt prepare && tsc --noEmit"
+    "typecheck": "pnpm wasm:ensure && wxt prepare && tsc --noEmit",
+    "wasm:ensure": "test -f src/wasm/pkg/myvault_wasm_bg.wasm || pnpm wasm",
+    "pretest": "pnpm wasm:ensure"
   },
   "dependencies": {
     "@fontsource/geist": "^5.3.1",
