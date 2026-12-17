@@ -369,15 +369,15 @@ export function ItemDetail({
         <div className="detail-identity">
           <ItemGlyph type={payload.type} size="large" />
           <div className="detail-heading">
-            <span className="detail-kind">
-              {kind}
+            <div className="detail-meta">
+              <span className="detail-kind">{kind}</span>
               {folderName && (
-                <span className="detail-folder">
+                <span className="tag detail-folder" title={`Folder: ${folderName}`}>
                   <Icon name="folder" size={14} />
-                  {folderName}
+                  <span className="detail-folder-name">{folderName}</span>
                 </span>
               )}
-            </span>
+            </div>
             <h1 className="detail-title">{payload.name}</h1>
           </div>
         </div>

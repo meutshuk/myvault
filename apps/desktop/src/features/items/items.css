@@ -234,24 +234,34 @@
   min-width: 0;
 }
 
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .detail-kind {
   font-size: var(--text-label-sm);
   font-weight: 500;
-  line-height: 16px;
+  line-height: 20px;
   letter-spacing: 0.4px;
   text-transform: uppercase;
   color: var(--on-surface-variant);
 }
 
+/* The folder is a pill (the shared .tag) so it lines up with the kind label */
 .detail-folder {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: var(--space-2);
-  padding-left: var(--space-2);
-  border-left: 1px solid var(--outline-variant);
-  letter-spacing: normal;
-  text-transform: none;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+}
+
+.detail-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .detail-title {

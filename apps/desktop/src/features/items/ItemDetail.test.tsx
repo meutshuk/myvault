@@ -274,6 +274,17 @@ describe("ItemDetail", () => {
     expect(await screen.findByText("Work")).toBeInTheDocument();
   });
 
+  it("shows the folder as a pill beside the item kind, not inside its text", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, folder_id: "f1" });
+    renderDetail({ folders: [{ id: "f1", name: "Work" }] });
+
+    const pill = (await screen.findByText("Work")).closest(".tag");
+    expect(pill).not.toBeNull();
+    expect(pill).toHaveAttribute("title", "Folder: Work");
+    // Kind and folder are siblings in one row, so they can be centred together.
+    expect(pill?.previousElementSibling).toHaveTextContent("Login");
+  });
+
   it("shows no folder for an item outside every folder", async () => {
     fakeApi.itemGet.mockResolvedValue({ ...login, folder_id: "gone" });
     renderDetail({ folders: [{ id: "f1", name: "Work" }] });
