@@ -77,12 +77,36 @@ stop and flag it; do not silently change architecture.
   and security invariants. Flag discrepancies instead of guessing.
 - Do not commit secrets or `.env` files; `.env.example` is the template.
 
-## Browser extension (planned)
+## Browser extension
 
-Phase 6 adds `apps/extension` (WXT, Chrome/Brave/Edge/Firefox) and shared crates in
-`crates/` (`myvault-core`, `myvault-wasm`). Plan of record:
-`docs/PHASE6_EXTENSION_PLAN.md`. Never bump `crypto::SCHEMA_VERSION`; extension edits
-patch the decrypted JSON so unknown fields survive.
+`apps/extension` (WXT, React, Chrome/Brave/Edge and Firefox) signs in to the sync
+server itself. The crypto lives in `crates/myvault-core`, used natively by the desktop
+app and as WASM (`crates/myvault-wasm`) by the extension. Plan of record:
+`docs/PHASE6_EXTENSION_PLAN.md`; trust boundary: `docs/SECURITY_MODEL.md`.
+Details and the store notes: `apps/extension/README.md`.
+
+```bash
+pnpm --filter @myvault/extension test        # Vitest (jsdom, fake-indexeddb)
+pnpm --filter @myvault/extension typecheck
+pnpm --filter @myvault/extension lint
+pnpm --filter @myvault/extension build       # Chrome MV3, .output/chrome-mv3
+pnpm --filter @myvault/extension build:firefox && pnpm --filter @myvault/extension lint:firefox
+pnpm --filter @myvault/extension test:e2e    # real browser + real server (see its README)
+cargo test -p myvault-core -p myvault-wasm   # from the repo root, with the macOS prefix if needed
+```
+
+Extension invariants (in addition to the ones above):
+
+- Only the WASM core decrypts. Content scripts hold no keys and are never given item
+  lists. A secret reaches a page only through a one-use fill token bound to tab, frame,
+  item and intent (15 s), and the page URL always comes from the browser's `sender`.
+- The inline menu and the save bar are extension pages in frames; the page cannot read
+  them, and the save bar never receives a password.
+- Edits are patches of the decrypted JSON (`encrypt_patch`), so TOTP, folder,
+  attachments and fields from a newer app survive. Never bump `crypto::SCHEMA_VERSION`.
+- SSH private keys never cross into JS: views are redacted in WASM.
+- The sync URL is fixed at build time (`WXT_MYVAULT_SYNC_URL`), never typed into the UI.
+- No clipboard auto-clear in the extension (owner decision).
 
 ## Current status
 
@@ -111,6 +135,11 @@ server keeps a hash of one derived key and a Vault Key wrapped under another, an
 the Vault Key itself never changes. New payload fields are `#[serde(default)]`
 only, and `crypto::SCHEMA_VERSION` must not be bumped (it is bound into every
 item's AAD).
+
+Phase 6 is built: the shared core crate, the extension (sign-in, offline unlock, sync
+with conflict copies, popup, inline menu, fill, save and update prompts, one-time codes,
+cards), Firefox support and an end-to-end suite. Not built: autofill on page load,
+per-item match modes, Safari, passkeys.
 
 Operating the backend: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
 The server stores ciphertext only; refresh tokens are wrapped under the vault key

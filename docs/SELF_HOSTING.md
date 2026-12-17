@@ -97,6 +97,22 @@ Set `TRUST_PROXY=true` in `.env` so rate limits key on the real client IP
 container or VM from the API, point the tunnel at the API's LAN address instead
 and firewall it to the tunnel connector.
 
+## Building the browser extension for your server
+
+The extension's server address is fixed when it is built (it is not a setting and is
+never typed into the extension). Build it once for your own URL:
+
+```bash
+WXT_MYVAULT_SYNC_URL=https://vault.example.com pnpm extension:build           # Chrome, Brave, Edge
+WXT_MYVAULT_SYNC_URL=https://vault.example.com pnpm extension:build:firefox   # Firefox
+WXT_MYVAULT_SYNC_URL=https://vault.example.com pnpm extension:zip             # store package
+```
+
+Use an `https://` URL for anything but local testing. The extension talks to the API
+with its own host permission, so `CORS_ORIGINS` does not need to change. Load the
+`apps/extension/.output/chrome-mv3` folder unpacked (chrome://extensions, Developer
+mode) or install the zip from a store listing of your own.
+
 ## Inspecting the data (DBeaver and friends)
 
 Connect DBeaver (or `psql`) to your PostgreSQL server with the credentials from
