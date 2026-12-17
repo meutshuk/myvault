@@ -467,6 +467,24 @@ pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
     serde_json::to_vec(&Value::Object(merged)).map_err(|_| CoreError::Internal)
 }
 
+/// The plaintext of a copy of an item, for a sync conflict: the same fields with `suffix`
+/// added to the name. Every field is kept, including ones this version does not know.
+pub fn copy_item_json(current: &[u8], suffix: &str) -> Result<Vec<u8>> {
+    let Value::Object(mut object) = parse_payload(current)? else {
+        return Err(CoreError::InvalidInput);
+    };
+    let name = object
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or(CoreError::InvalidInput)?
+        .to_string();
+    object.insert("name".into(), Value::String(format!("{name}{suffix}")));
+    let value = Value::Object(object);
+    // Still has to be a well-formed item.
+    serde_json::from_value::<ItemPayload>(value.clone()).map_err(|_| CoreError::InvalidInput)?;
+    serde_json::to_vec(&value).map_err(|_| CoreError::Internal)
+}
+
 /// The item as a client may show it in detail: all its fields, except SSH private keys and
 /// passphrases, which are removed. Those are only ever used by the desktop app.
 pub fn redacted_view(plaintext: &[u8]) -> Result<Value> {
@@ -616,6 +634,17 @@ mod tests {
 
         assert!(new_item_json(&json!({"type": "login", "name": "", "username": "", "password": "", "urls": [], "notes": ""})).is_err());
         assert!(new_item_json(&json!({"type": "unknown"})).is_err());
+    }
+
+    #[test]
+    fn a_copy_gets_the_suffix_and_keeps_every_other_field() {
+        let copy = copy_item_json(&login_json(), " (conflict copy)").unwrap();
+        let value: Value = serde_json::from_slice(&copy).unwrap();
+        assert_eq!(value["name"], "AWS (conflict copy)");
+        assert_eq!(value["password"], "old-pass");
+        assert_eq!(value["from_a_newer_app"], json!({"keep": [1, 2, 3]}));
+        assert!(copy_item_json(b"not json", "x").is_err());
+        assert!(copy_item_json(br#"{"type":"login"}"#, "x").is_err());
     }
 
     #[test]
