@@ -1,0 +1,160 @@
+# Phase 7: MyVault for Android (vault + autofill)
+
+## Status
+
+| Task | Branch | State |
+|------|--------|-------|
+| 7.0 docs and security gate | `docs/mobile-plan` | **waiting for owner approval** |
+| 7.1 Rust core runs on Android | `chore/android-build` | todo |
+| 7.2 mobile shell and navigation | `feature/mobile-shell` | todo |
+| 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | todo |
+| 7.4 vault list and item detail | `feature/mobile-vault-list` | todo |
+| 7.5 add and edit screens | `feature/mobile-item-editor` | todo |
+| 7.6 generator and settings tabs | `feature/mobile-settings` | todo |
+| 7.7 biometric unlock | `feature/android-biometric-unlock` | todo |
+| 7.8 autofill matching core | `feature/autofill-matching` | todo |
+| 7.9 Android AutofillService | `feature/android-autofill` | todo |
+| 7.10 release build | `chore/android-release` | todo |
+
+Phase 6 is the browser extension, so the phone work is Phase 7. Later phases, only
+when the owner asks: **8** SSH tab on Android, **9** iOS.
+
+## Context
+
+The Stitch export (`~/Downloads/stitch_secure_vault_password_manager`, the `*_mobile`
+screens) shows a phone app: sign in / create account (email, OTP, master password),
+a vault list with a bottom tab bar (Vault, SSH, Generator, Settings), a type picker,
+add/edit screens for login, credit card, secure note, SSH key and SSH host, and an SSH
+terminal. The goal is an Android app that syncs with the desktop and **fills
+passwords into other apps and browsers**, and saves new ones.
+
+Owner decisions:
+
+- **Android first.** iOS autofill needs a Credential Provider extension and a paid
+  Apple Developer account, which is the signing problem that got Touch ID dropped.
+- **Biometric unlock on the phone**, with the master password still required after a
+  restart and every 7 days. This is a change to the security model (5E dropped
+  biometrics on the desktop); it is recorded in `docs/SECURITY_MODEL.md` first.
+- **No SSH tab in v1.** The Android app is vault, autofill, generator and settings.
+
+## What already exists
+
+- A Tauri 2 Android scaffold in `apps/desktop/src-tauri/gen/android/` (commit
+  `da36e2f`) with a placeholder `MyVaultAutofillService.kt` that fills fake values.
+  It is replaced in 7.9.
+- The Rust core and every IPC command. The phone is another synced device and signs
+  in with the same `account_*` and `sync_*` commands.
+- `crates/myvault-core` (shared crypto, items, TOTP, generator) and the extension's
+  matching rules in `apps/extension/src/background/match.ts`. The Android matcher
+  follows the same rules (registrable domain by default); 7.8 decides whether it
+  lives in `myvault-core` so both clients share it.
+- The React app, `src/lib/ipc.ts` (still the only `invoke` caller), `src/components/`
+  and the Arctic Slate tokens in `src/styles/tokens.css`.
+- `Login.urls` in the item payload, used for matching. No payload change, and
+  `crypto::SCHEMA_VERSION` is not bumped.
+
+## Approach
+
+The same Tauri app builds for Android. Rust remains the only place secrets live. React
+gets a mobile shell (one column, bottom tabs, full-screen editors) chosen on Android.
+The autofill service is Kotlin that never holds the vault: it asks a small Tauri
+plugin, backed by Rust, for one login, and only after the user unlocks and picks it.
+
+### Autofill flow
+
+1. `onFillRequest` reads the screen and finds the username and password fields, plus
+   the web domain (browsers) or the calling package (apps).
+2. It answers with a **locked** dataset: an "Unlock MyVault" row using
+   `setAuthentication(IntentSender)`. No secret is in the response.
+3. Tapping it opens `AutofillActivity`, which shows the mobile picker (modelled on
+   `extension_vault_autofill`). The user unlocks (biometric or master password), sees
+   the matches and the domain or app asking, and picks one.
+4. React calls `autofill_fill(item_id)`. Rust hands the username and password **only
+   to the Kotlin plugin**, which builds the `Dataset` and returns it as
+   `EXTRA_AUTHENTICATION_RESULT`. The webview never receives the password.
+5. `onSaveRequest` opens the same activity on a save screen. The captured password
+   goes from Kotlin to Rust and waits there; React only sees the site and username.
+
+Matching: registrable domain on `urls` (exact host first, then the same registrable
+domain); native apps match `androidapp://<package>` entries. An app with no match
+suggests nothing on its own; the user searches and picks, and is offered to remember
+`androidapp://<package>` on that login.
+
+### Biometric unlock
+
+After a master-password unlock, if the person turned it on, Rust wraps the Vault Key
+under a random device key. The device key is encrypted by an Android Keystore AES key
+that needs a strong biometric for every use and is invalidated when a fingerprint is
+added. The wrapped blob is stored in SQLite `meta` and never leaves the phone. Unlock
+runs `BiometricPrompt` with a `CryptoObject`; Kotlin decrypts the device key, hands it
+to Rust once, Rust unwraps the Vault Key and zeroizes the device key.
+
+## Tasks
+
+One task, one commit, tests in the same commit. One branch per task, from `develop`.
+
+**7.0 Docs and security gate.** This file, `SECURITY_MODEL.md`, `PROJECT_SPEC.md`,
+`ARCHITECTURE.md` roadmap, `AGENTS.md`. **Stop for the owner's approval.**
+
+**7.1 Rust core runs on Android.**
+- `cfg(desktop)` the native menu and `arboard`; on mobile, copy through
+  `tauri-plugin-clipboard-manager` from Rust (still `item_copy_field`, same
+  auto-clear, and mark the clip sensitive on Android 13+).
+- `reqwest` on `rustls` instead of `native-tls`.
+- Vault database in the app data dir; application id `com.myvault.app`; keep the
+  autofill service when regenerating `gen/android`.
+- SSH commands are not registered on mobile yet.
+- Done when `pnpm tauri android dev` shows the current UI on an emulator, and tests
+  and clippy pass for the host and `aarch64-linux-android`.
+
+**7.2 Mobile shell and navigation.** `src/mobile/MobileApp.tsx`, chosen in `App.tsx`
+on Android (`@tauri-apps/plugin-os`). Bottom tabs: Vault, Generator, Settings. Stack
+navigation with the Android back button, safe-area insets, 390px layout, 16px margins,
+mobile type sizes in `tokens.css`.
+
+**7.3 Onboarding and unlock screens.** Sign in and Create account, the three steps,
+OTP, complexity meter, "Your vault is ready". Reuse the `features/onboarding` and
+`features/lock` hooks; only the layout is new, in `src/mobile/onboarding/`.
+
+**7.4 Vault list and item detail.** `vault_items_list_mobile`: search, count and sort,
+category drawer (All, Favorites, Logins, Cards, SSH Keys, SSH Hosts, Notes, Folders),
+detail screen with copy buttons (Rust clipboard) and live TOTP.
+
+**7.5 Add and edit screens.** Type picker and editors for the five item types. Reuse
+the form logic in `features/items` and `components/ItemParts`.
+
+**7.6 Generator and settings tabs.** Generator; settings for account and sync status,
+devices, auto-lock, biometric toggle, "Set MyVault as autofill service"
+(`Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE`), change password, recovery kit, sign
+out.
+
+**7.7 Biometric unlock.** Local Tauri plugin `src-tauri/plugins/myvault-android/`
+(Kotlin and Rust): `biometric_enroll`, `biometric_unlock`, `biometric_disable`. Rust in
+`src-tauri/src/device_unlock.rs`. Tests: wrap and unwrap, wrong AAD, expiry after 7
+days, cleared on lock and sign-out, five failures force the master password.
+
+**7.8 Autofill matching core.** `autofill.rs` (or `myvault-core`): the matcher,
+`autofill_candidates` (names and usernames only) and `autofill_fill` (result goes to
+the plugin). Table tests: look-alike domains, subdomains, IP hosts, `http:`, package
+names.
+
+**7.9 Android AutofillService.** Rewrite `MyVaultAutofillService.kt`: field parsing,
+locked dataset, `AutofillActivity`, save flow, inline suggestions on Android 11+.
+JUnit tests for the field parser; an instrumented test against a sample login screen.
+
+**7.10 Release build.** Signed APK/AAB with a local keystore kept out of git,
+`FLAG_SECURE` on every vault screen, `allowBackup="false"`, install notes in the
+README. **Phase gate review.**
+
+## Verification
+
+- Every task: `pnpm --filter @myvault/desktop test lint typecheck` and, in
+  `apps/desktop/src-tauri`, `cargo fmt --check`, `cargo clippy --all-targets -- -D
+  warnings`, `cargo test`; from 7.1 also `cargo clippy --target aarch64-linux-android`.
+- Emulator: create an account, add a login for `example.com`, see it on the desktop.
+- Autofill: set MyVault as the autofill service, open Chrome on a test login page and
+  a sample app, check the locked row, the biometric prompt (`adb emu finger touch 1`),
+  the fill, and saving a new login.
+- Security: the password is absent from `adb logcat`, from webview IPC for
+  `autofill_fill`, and from screenshots; the vault locks when the app is backgrounded;
+  biometric unlock fails after a new fingerprint is enrolled.

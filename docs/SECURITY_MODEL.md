@@ -309,6 +309,80 @@ background accepts only from the extension origin.
 - Storage: only ciphertext and wrapped keys in `storage.local` and IndexedDB; no
   secrets in the console
 
+## Android app (Phase 7)
+
+The Android app is another client on the same account. It is the same Tauri app with
+the same Rust core, so the key hierarchy, AAD strings and payload formats do not
+change. Plan: `docs/PHASE7_MOBILE_PLAN.md`. This section is a **change to the model**:
+it adds a biometric unlock (5E dropped one on the desktop) and an operating-system
+autofill service, which is a second trust boundary.
+
+### Biometric unlock (Android only)
+
+| Item | Decision |
+|---|---|
+| Opt-in | Off until the person turns it on in Settings, after a master-password unlock |
+| What is stored | In SQLite `meta`: the Vault Key wrapped with AES-256-GCM under a random 256-bit **device key** (AAD `myvault:device-unlock:v1` + account id + device id), plus a Keystore-encrypted copy of the device key. Never sent to the server or into backups |
+| Keystore key | AES-256-GCM in the Android Keystore (StrongBox when present), `setUserAuthenticationRequired(true)` with per-use authentication, **Class 3 / `BIOMETRIC_STRONG` only** (no device PIN fallback), `setInvalidatedByBiometricEnrollment(true)` |
+| Unlock | `BiometricPrompt` with a `CryptoObject`. Kotlin decrypts the device key and passes it to Rust once. Rust unwraps the Vault Key, zeroizes the device key and opens the vault |
+| Master password still required | After a device restart, 7 days after the last master-password unlock, after 5 failed biometric attempts, when a fingerprint or face is added or removed (the Keystore key is invalidated), after a password change or recovery, and after sign-out |
+| What it does not change | The master password stays the root of trust and the only way to recover. Lock zeroizes the Vault Key and deletes nothing else. Turning biometrics off, or signing out, deletes the wrapped blob and the Keystore key |
+| What it does not defend | A rooted phone or malware that can use the Keystore while the person authenticates; someone who can make the owner authenticate. Same class as "compromised local machine while unlocked" |
+
+### Autofill service
+
+The service runs in our process but is driven by what other apps put on screen, so
+every input to it is untrusted.
+
+- **No secrets before the person acts.** The fill response has only a locked row.
+  Usernames and passwords are never in the `FillResponse`, in logs or in intents,
+  until the person has unlocked and picked a login.
+- **Passwords skip the webview.** `autofill_fill` returns the credential to the Kotlin
+  plugin, not to React. React only sees names, usernames and the site or app asking.
+  Same for saving: a captured password goes from Kotlin to Rust and stays there until
+  the person confirms; React gets the site and username.
+- **Web matching.** A web domain is trusted only when the request comes from a known
+  browser package (a list shipped in the app: Chrome, Firefox, Brave, Edge, Samsung
+  Internet, Vivaldi, Opera, DuckDuckGo). From any other app the domain is ignored and
+  the person must pick manually. Matching is on the **registrable domain** from the
+  public suffix list, never a substring; an `http:` page, or a form in a cross-origin
+  frame, asks for an extra confirmation first.
+- **App matching.** The calling package comes from the system. A login matches only if
+  it lists `androidapp://<package>`. An unmatched app suggests nothing; the person
+  searches, and the app says which package is asking.
+- **Always shown.** The picker shows the domain or package and the app name that is
+  asking, so a look-alike is visible.
+- **Cards and one-time codes.** Not filled by the service in v1. Cards and TOTP are
+  copied from the app, as on the desktop.
+- **Screen and storage.** `FLAG_SECURE` on every vault screen (screenshots and the
+  recents thumbnail are blocked), `allowBackup="false"`, the clipboard marked
+  sensitive on Android 13+ and cleared after 45 s, and no secret or form value in
+  `logcat`.
+- **Locking.** The vault locks when the app goes to the background after a timeout
+  (default 1 minute, configurable), on screen lock and on sign-out. An unlock for
+  autofill follows the same timer.
+
+### Threats
+
+| Adversary | Capability | What stops it |
+|---|---|---|
+| Malicious app on the phone | Draws a fake login screen, claims a site's name | Web domains are trusted only from known browsers; apps match only by package; the picker names who is asking |
+| Look-alike site | Fills on `examp1e.com` | Registrable-domain match; the domain is shown |
+| Another app reading our process | Intents, screenshots, recents | Locked-only response, `FLAG_SECURE`, no exported activity beyond the autofill entry, intents carry ids and never secrets |
+| Stolen locked phone | Disk access | Ciphertext and wrapped blobs only; the device key cannot be used without a strong biometric |
+| Stolen unlocked phone | Uses the app | Auto-lock on background and screen lock; not defended beyond that |
+| Biometric change by an attacker who knows the PIN | Enrols their own fingerprint | The Keystore key is invalidated, so the master password is needed |
+
+### Security tests for the Android app
+
+- Core: wrap and unwrap round trip, wrong AAD or key rejected, expiry after 7 days,
+  five failures force the master password, lock and sign-out clear the blob
+- Matcher: look-alike domains, subdomains, IP hosts, `http:`, unknown browsers, package
+  names, no suggestion for an unmatched app
+- Plugin: `autofill_fill` result never appears in the webview IPC, the log or the
+  intent extras
+- Device: password absent from `logcat` and screenshots; backgrounding locks
+
 ## React boundary
 
 Plaintext secrets may transit React **only** for display in an unlocked session.
