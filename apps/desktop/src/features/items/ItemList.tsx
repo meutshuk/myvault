@@ -1,3 +1,4 @@
+import { Icon } from "../../components/Icon";
 import { ItemGlyph } from "../../components/ItemGlyph";
 import { formatAgo } from "../../lib/format";
 import type { ItemIndexEntry } from "../../lib/ipc";
@@ -19,6 +20,7 @@ type Props = {
 const FALLBACK_SUBTITLE: Record<ItemIndexEntry["item_type"], string> = {
   login: "Login",
   note: "Encrypted note",
+  card: "Credit card",
   ssh_key: "SSH key",
   ssh_host: "SSH host",
 };
@@ -57,6 +59,11 @@ export function ItemList({
             <span className="row-text">
               <span className="row-top">
                 <span className="row-name">{item.name}</span>
+                {item.favorite && (
+                  <span className="row-star" role="img" aria-label="Favorite">
+                    <Icon name="starFill" size={14} />
+                  </span>
+                )}
                 <span className="row-time">{formatAgo(item.updated_at, new Date(now))}</span>
               </span>
               <span className="row-sub mono">{item.subtitle ?? item.username ?? FALLBACK_SUBTITLE[item.item_type]}</span>

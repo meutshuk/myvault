@@ -1,7 +1,26 @@
 import type { ReactNode } from "react";
 
 import { Icon } from "../../components/Icon";
+import type { FolderEntry } from "../../lib/ipc";
 import "./parts.css";
+
+/** The star in an editor bar or an item's header. Filled when the item is a favorite. */
+export function FavoriteButton({ favorite, onToggle, disabled = false }: { favorite: boolean; onToggle: () => void; disabled?: boolean }) {
+  const label = favorite ? "Remove from favorites" : "Add to favorites";
+  return (
+    <button
+      type="button"
+      className={`btn btn-icon${favorite ? " is-favorite" : ""}`}
+      aria-pressed={favorite}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      <Icon name={favorite ? "starFill" : "star"} />
+    </button>
+  );
+}
 
 /** A white card whose rows are split by hairlines. */
 export function FieldCard({ children, className }: { children: ReactNode; className?: string }) {
@@ -31,8 +50,16 @@ export function ValueRow({ label, children, mono = false, actions, alignTop = fa
   );
 }
 
+type EditorBarProps = {
+  onCancel: () => void;
+  submitLabel: string;
+  busy: boolean;
+  favorite: boolean;
+  onToggleFavorite: () => void;
+};
+
 /** Top row of an editor: Cancel on the left; favourite and save on the right. */
-export function EditorBar({ onCancel, submitLabel, busy }: { onCancel: () => void; submitLabel: string; busy: boolean }) {
+export function EditorBar({ onCancel, submitLabel, busy, favorite, onToggleFavorite }: EditorBarProps) {
   return (
     <div className="editor-bar">
       <button type="button" className="btn btn-small" onClick={onCancel}>
@@ -40,15 +67,7 @@ export function EditorBar({ onCancel, submitLabel, busy }: { onCancel: () => voi
         Cancel
       </button>
       <div className="editor-bar-end">
-        <button
-          type="button"
-          className="btn btn-icon"
-          disabled
-          aria-label="Favorite, coming soon"
-          title="Favorites are coming soon"
-        >
-          <Icon name="star" />
-        </button>
+        <FavoriteButton favorite={favorite} onToggle={onToggleFavorite} />
         <button type="submit" className="btn btn-primary" disabled={busy}>
           <Icon name="check" />
           {submitLabel}
@@ -87,16 +106,35 @@ export function TitleCard({ id, kind, value, onChange, autoFocus = false }: Titl
   );
 }
 
-/** Folders are not in the vault yet; the card shows where they will go. */
-export function FolderCard() {
+type FolderCardProps = {
+  folders: FolderEntry[];
+  /** The folder the item is in, or null for none. */
+  value: string | null;
+  onChange: (folderId: string | null) => void;
+};
+
+/** Picks the folder an item is filed in. A folder that no longer exists reads as "No folder". */
+export function FolderCard({ folders, value, onChange }: FolderCardProps) {
+  const known = value !== null && folders.some((folder) => folder.id === value);
   return (
-    <FieldCard className="is-soon">
-      <div className="field-cell field-cell-row">
-        <div className="field-cell-main">
-          <span className="cell-label">Folder</span>
-          <span className="cell-value">No folder</span>
-        </div>
-        <span className="soon">Soon</span>
+    <FieldCard>
+      <div className="field-cell">
+        <label htmlFor="item-folder" className="cell-label">
+          Folder
+        </label>
+        <select
+          id="item-folder"
+          className="cell-input cell-select"
+          value={known ? value : ""}
+          onChange={(event) => onChange(event.target.value || null)}
+        >
+          <option value="">No folder</option>
+          {folders.map((folder) => (
+            <option key={folder.id} value={folder.id}>
+              {folder.name}
+            </option>
+          ))}
+        </select>
       </div>
     </FieldCard>
   );

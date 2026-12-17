@@ -64,6 +64,21 @@ restored on any device they sign in to.
 - Import: Bitwarden (encrypted JSON export), 1Password export
 - Export: encrypted backup, plus plaintext CSV with an explicit warning
 
+### Organisation, protection and recovery (Phase 5)
+
+Details and task breakdown: `docs/PHASE5_PLAN.md`.
+
+- Favorites and flat folders on every item type
+- Credit card items (cardholder, number, expiry, security code, PIN)
+- One-time codes (TOTP): the secret lives in the login item; codes are computed
+  in the Rust core
+- Encrypted attachments (10 MiB per file, 100 MiB per account; both are server
+  settings) that sync through the server as opaque blobs
+- Change master password
+- Recovery kit: a random recovery key, downloadable as a PDF, as the last resort
+  for a forgotten master password. It is the only recovery path
+- Touch ID unlock (macOS, opt-in per device)
+
 ### Platform
 
 - macOS first (code kept cross-platform); Windows/Linux packaging later
@@ -71,14 +86,16 @@ restored on any device they sign in to.
 ## Out of scope — v1
 
 - Browser extension, autofill
-- TOTP codes
 - Organizations / sharing
 - SSH agent socket (using vault keys from external CLI tools)
 - SFTP, port forwarding, session recording
 - Mobile apps
 - Web vault (all crypto stays in the desktop client)
 - End-user self-hosting (a single operator-hosted instance)
-- Password recovery (zero-knowledge = no recovery; encrypted export is the backup)
+- Server-side password reset (zero-knowledge: the server cannot reset a master
+  password; recovery works only with the user-held recovery kit, and the encrypted
+  export remains the backup)
+- WebAuthn passkeys as an unlock method (Touch ID covers device unlock)
 
 ## Success criteria (Definition of Done)
 

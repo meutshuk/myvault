@@ -239,8 +239,10 @@ export function ImpexPanel({ onImported }: Props) {
           {importResult && (
             <p className="success-text" role="status">
               Imported {importResult.total} item{importResult.total === 1 ? "" : "s"}:{" "}
-              {importResult.logins} logins, {importResult.notes} notes, {importResult.ssh_keys} SSH
-              keys and {importResult.ssh_hosts} servers.
+              {importResult.logins} logins, {importResult.notes} notes, {importResult.cards} cards,{" "}
+              {importResult.ssh_keys} SSH keys and {importResult.ssh_hosts} servers.
+              {importResult.folders > 0 &&
+                ` ${importResult.folders} folder${importResult.folders === 1 ? "" : "s"} created.`}
             </p>
           )}
 

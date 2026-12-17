@@ -1,9 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type ItemType = "login" | "note" | "ssh_key" | "ssh_host";
+export type ItemType = "login" | "note" | "card" | "ssh_key" | "ssh_host";
 
-export type LoginItem = {
+/** Organisation data every item carries. Missing means "not a favorite, no folder". */
+export type ItemMeta = {
+  favorite?: boolean;
+  folder_id?: string | null;
+};
+
+export type LoginItem = ItemMeta & {
   type: "login";
   schema_version?: number;
   name: string;
@@ -13,14 +19,28 @@ export type LoginItem = {
   notes: string;
 };
 
-export type NoteItem = {
+export type NoteItem = ItemMeta & {
   type: "note";
   schema_version?: number;
   name: string;
   content: string;
 };
 
-export type SshKeyItem = {
+/** Month is "01" to "12" and year four digits; both are empty when not set. */
+export type CardItem = ItemMeta & {
+  type: "card";
+  schema_version?: number;
+  name: string;
+  cardholder_name: string;
+  number: string;
+  exp_month: string;
+  exp_year: string;
+  code: string;
+  pin: string;
+  notes: string;
+};
+
+export type SshKeyItem = ItemMeta & {
   type: "ssh_key";
   schema_version?: number;
   name: string;
@@ -41,7 +61,7 @@ export type SshHostKey = {
   added_at: string;
 };
 
-export type SshHostItem = {
+export type SshHostItem = ItemMeta & {
   type: "ssh_host";
   schema_version?: number;
   name: string;
@@ -53,7 +73,7 @@ export type SshHostItem = {
   notes: string;
 };
 
-export type ItemPayload = LoginItem | NoteItem | SshKeyItem | SshHostItem;
+export type ItemPayload = LoginItem | NoteItem | CardItem | SshKeyItem | SshHostItem;
 
 export type ItemIndexEntry = {
   id: string;
@@ -61,7 +81,14 @@ export type ItemIndexEntry = {
   name: string;
   username: string | null;
   subtitle?: string | null;
+  favorite?: boolean;
+  folder_id?: string | null;
   updated_at: string;
+};
+
+export type FolderEntry = {
+  id: string;
+  name: string;
 };
 
 export type VaultStatus = {
@@ -142,9 +169,12 @@ export type SyncDevice = {
 };
 
 export type ImportSummary = {
+  /** Items imported; folders are counted separately. */
   total: number;
+  folders: number;
   logins: number;
   notes: number;
+  cards: number;
   ssh_keys: number;
   ssh_hosts: number;
 };
@@ -165,6 +195,15 @@ export const api = {
   itemSave: (id: string | null, payload: ItemPayload) =>
     invoke<string>("item_save", { id, payload }),
   itemDelete: (id: string) => invoke<void>("item_delete", { id }),
+  itemSetFavorite: (id: string, favorite: boolean) =>
+    invoke<void>("item_set_favorite", { id, favorite }),
+  itemSetFolder: (id: string, folderId: string | null) =>
+    invoke<void>("item_set_folder", { id, folderId }),
+  folderList: () => invoke<FolderEntry[]>("folder_list"),
+  /** Creates a folder, or renames the one with this id. Returns its id. */
+  folderSave: (id: string | null, name: string) => invoke<string>("folder_save", { id, name }),
+  /** Deletes a folder. Its items stay and move to "No folder". */
+  folderDelete: (id: string) => invoke<void>("folder_delete", { id }),
   itemCopyField: (id: string, field: string) =>
     invoke<void>("item_copy_field", { id, field }),
 

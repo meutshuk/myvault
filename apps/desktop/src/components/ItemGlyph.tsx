@@ -4,6 +4,7 @@ import { Icon, type IconName } from "./Icon";
 const ITEM_ICONS: Record<ItemType, IconName> = {
   login: "login",
   note: "note",
+  card: "card",
   ssh_host: "terminal",
   ssh_key: "key",
 };

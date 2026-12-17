@@ -139,6 +139,126 @@ describe("VaultShell layout", () => {
     expect(screen.queryByRole("button", { name: /^github/i })).not.toBeInTheDocument();
   });
 
+  it("lists only favorites in the Favorites section", async () => {
+    fakeApi.itemList.mockResolvedValue([{ ...items[0], favorite: true }, items[1]]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const favorites = await screen.findByRole("button", { name: /^favorites, 1$/i });
+    fireEvent.click(favorites);
+
+    expect(favorites).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Favorites (1)")).toBeInTheDocument();
+    expect(screen.getByText("prod-web-01")).toBeInTheDocument();
+    expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+  });
+
+  it("reloads the list after an item is starred", async () => {
+    fakeApi.itemList.mockResolvedValue([items[1]]);
+    fakeApi.itemGet.mockResolvedValue({
+      type: "login",
+      name: "GitHub",
+      username: "me",
+      password: "x",
+      urls: [],
+      notes: "",
+    });
+    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const star = await screen.findByRole("button", { name: /add to favorites/i });
+    fakeApi.itemList.mockResolvedValue([{ ...items[1], favorite: true }]);
+    fireEvent.click(star);
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("l1", true));
+    expect(await screen.findByRole("button", { name: /^favorites, 1$/i })).toBeInTheDocument();
+  });
+
+  it("shows a folder's items when it is chosen and goes back to All items", async () => {
+    fakeApi.itemList.mockResolvedValue([{ ...items[0], folder_id: "f1" }, items[1]]);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const work = await screen.findByRole("button", { name: "Work, 1" });
+    fireEvent.click(work);
+
+    expect(work).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Work (1)")).toBeInTheDocument();
+    expect(screen.getByText("prod-web-01")).toBeInTheDocument();
+    expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^all items, 2$/i }));
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    expect(work).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("creates a folder from the sidebar and shows it", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    fakeApi.folderSave.mockResolvedValue("f9");
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fakeApi.folderList.mockResolvedValue([{ id: "f9", name: "Work" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await vi.waitFor(() => expect(fakeApi.folderSave).toHaveBeenCalledWith(null, "Work"));
+    expect(await screen.findByRole("button", { name: "Work, 0" })).toBeInTheDocument();
+  });
+
+  it("deletes the open folder from the manager and falls back to All items", async () => {
+    fakeApi.itemList.mockResolvedValue([{ ...items[0], folder_id: "f1" }, items[1]]);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    fakeApi.folderDelete.mockResolvedValue(undefined);
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Work, 1" }));
+    expect(screen.getByText("Work (1)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage folders" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Work" }));
+    // After the delete, the item is out of the folder and the folder is gone.
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.folderList.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+
+    await vi.waitFor(() => expect(fakeApi.folderDelete).toHaveBeenCalledWith("f1"));
+    expect(await screen.findByText("All items (2)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("renames a folder from the manager", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    fakeApi.folderSave.mockResolvedValue("f1");
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    await screen.findByRole("button", { name: "Work, 0" });
+    fireEvent.click(screen.getByRole("button", { name: "Manage folders" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rename Work" }));
+    fireEvent.change(screen.getByLabelText("New name for Work"), { target: { value: "Office" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => expect(fakeApi.folderSave).toHaveBeenCalledWith("f1", "Office"));
+  });
+
+  it("offers the folders when creating an item", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Work" }]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    act(() => menuHandler?.("new-login"));
+    expect(await screen.findByRole("option", { name: "Work" })).toBeInTheDocument();
+  });
+
   it("lists the most recently updated items first", async () => {
     fakeApi.itemList.mockResolvedValue([
       { ...items[1], updated_at: "2026-01-01T00:00:00Z" },
@@ -167,6 +287,114 @@ describe("VaultShell layout", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /new item/i }));
     expect(await screen.findByRole("heading", { name: /create a vault item/i })).toBeInTheDocument();
+  });
+
+  it("offers credit cards in the type picker and opens the card form", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fireEvent.click(screen.getByRole("button", { name: /new item/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /add a credit card/i }));
+
+    expect(await screen.findByRole("heading", { name: /new credit card/i })).toBeInTheDocument();
+  });
+
+  it("opens the card form from the File menu and saves a card", async () => {
+    fakeApi.itemSave.mockResolvedValue("c9");
+    await renderShell();
+    act(() => menuHandler?.("new-card"));
+    expect(await screen.findByRole("heading", { name: /new credit card/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "Travel Visa" } });
+    fireEvent.change(screen.getByLabelText("Card number"), { target: { value: "4111111111111111" } });
+    fireEvent.click(screen.getByRole("button", { name: /create credit card/i }));
+
+    await vi.waitFor(() =>
+      expect(fakeApi.itemSave).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ type: "card", name: "Travel Visa", number: "4111111111111111" }),
+      ),
+    );
+  });
+
+  it("shows only credit cards from the sidebar and the View menu", async () => {
+    fakeApi.itemList.mockResolvedValue([
+      ...items,
+      {
+        id: "c1",
+        item_type: "card",
+        name: "Travel Visa",
+        username: null,
+        subtitle: "Visa •••• 4242",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fireEvent.click(screen.getByRole("button", { name: /^credit cards, 1$/i }));
+    expect(screen.getByText("Credit cards (1)")).toBeInTheDocument();
+    expect(screen.getByText("Travel Visa")).toBeInTheDocument();
+    expect(screen.getByText("Visa •••• 4242")).toBeInTheDocument();
+    expect(screen.queryByText("prod-web-01")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^all items/i }));
+    act(() => menuHandler?.("filter-card"));
+    expect(screen.getByRole("button", { name: /^credit cards/i })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("finds a card by its brand or last four digits", async () => {
+    fakeApi.itemList.mockResolvedValue([
+      {
+        id: "c1",
+        item_type: "card",
+        name: "Travel",
+        username: null,
+        subtitle: "Visa •••• 4242",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      ...items,
+    ]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByText("prod-web-01");
+
+    fireEvent.change(screen.getByLabelText(/search the vault/i), { target: { value: "4242" } });
+    expect(screen.getByText("Travel")).toBeInTheDocument();
+    expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+  });
+
+  it("edits a card from its page in the card form", async () => {
+    fakeApi.itemList.mockResolvedValue([
+      {
+        id: "c1",
+        item_type: "card",
+        name: "Travel Visa",
+        username: null,
+        subtitle: "Visa •••• 1111",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    fakeApi.itemGet.mockResolvedValue({
+      type: "card",
+      name: "Travel Visa",
+      cardholder_name: "Alex Doe",
+      number: "4111111111111111",
+      exp_month: "09",
+      exp_year: "2030",
+      code: "123",
+      pin: "",
+      notes: "",
+    });
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^edit$/i }));
+    expect(await screen.findByRole("heading", { name: /edit credit card/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Card number")).toHaveValue("4111 1111 1111 1111");
+    expect(screen.getByLabelText("Expiry")).toHaveValue("09/30");
   });
 
   it("opens settings in place of the list and goes back", async () => {

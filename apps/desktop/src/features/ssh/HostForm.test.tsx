@@ -62,6 +62,32 @@ describe("HostForm", () => {
     );
   });
 
+  it("saves the favorite flag and keeps the folder", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const item = {
+      type: "ssh_host" as const,
+      name: "prod-web",
+      hostname: "10.0.0.5",
+      port: 22,
+      username: "deploy",
+      auth: { method: "key" as const, key_item_id: "key-1" },
+      host_keys: [],
+      notes: "",
+      folder_id: "folder-1",
+    };
+    render(<HostForm id="h1" item={item} items={items} onSave={onSave} onCancel={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /add to favorites/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        "h1",
+        expect.objectContaining({ favorite: true, folder_id: "folder-1" }),
+      ),
+    );
+  });
+
   it("supports password authentication from a login item", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(

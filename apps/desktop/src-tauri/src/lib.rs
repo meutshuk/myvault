@@ -1,3 +1,4 @@
+mod card;
 mod clipboard;
 mod commands;
 mod crypto;
@@ -62,6 +63,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .build(app)?,
         )
         .item(&MenuItemBuilder::with_id("new-note", "New Note").build(app)?)
+        .item(&MenuItemBuilder::with_id("new-card", "New Credit Card").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("new-ssh-key", "New SSH Key").build(app)?)
         .item(&MenuItemBuilder::with_id("new-ssh-host", "New Server").build(app)?)
@@ -107,6 +109,11 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .accelerator("CmdOrCtrl+5")
                 .build(app)?,
         )
+        .item(
+            &MenuItemBuilder::with_id("filter-card", "Credit Cards")
+                .accelerator("CmdOrCtrl+6")
+                .build(app)?,
+        )
         .separator()
         .item(
             &MenuItemBuilder::with_id("toggle-terminal", "Show or Hide Session")
@@ -131,6 +138,11 @@ pub fn run() {
         commands::item_get,
         commands::item_save,
         commands::item_delete,
+        commands::item_set_favorite,
+        commands::item_set_folder,
+        commands::folder_list,
+        commands::folder_save,
+        commands::folder_delete,
         commands::item_copy_field,
         commands::generator_generate,
         commands::settings_get,

@@ -36,6 +36,11 @@
   color: var(--on-surface);
 }
 
+.glyph-card {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
 /* Item list: white cards on the page surface */
 
 .list {
@@ -127,6 +132,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.row-star {
+  display: inline-flex;
+  flex: none;
+  /* Sits right after the name and pushes the time to the far edge. */
+  margin-right: auto;
+  color: var(--warning);
 }
 
 .row-name {
@@ -228,6 +241,17 @@
   letter-spacing: 0.4px;
   text-transform: uppercase;
   color: var(--on-surface-variant);
+}
+
+.detail-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: var(--space-2);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--outline-variant);
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .detail-title {

@@ -43,8 +43,10 @@ describe("ImpexPanel", () => {
   it("imports items successfully and notifies parent", async () => {
     fakeApi.vaultImport.mockResolvedValue({
       total: 3,
+      folders: 0,
       logins: 2,
       notes: 1,
+      cards: 0,
       ssh_keys: 0,
       ssh_hosts: 0,
     });
@@ -62,9 +64,28 @@ describe("ImpexPanel", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /import items/i }));
 
-    expect(await screen.findByText(/imported 3 items/i)).toBeInTheDocument();
+    expect(await screen.findByText(/imported 3 items/i)).toHaveTextContent(/0 cards/);
     expect(fakeApi.vaultImport).toHaveBeenCalledWith("bitwarden", '{"items":[]}', undefined);
     expect(onImported).toHaveBeenCalled();
+  });
+
+  it("says how many folders an import created", async () => {
+    fakeApi.vaultImport.mockResolvedValue({
+      total: 1,
+      folders: 2,
+      logins: 1,
+      notes: 0,
+      cards: 0,
+      ssh_keys: 0,
+      ssh_hosts: 0,
+    });
+
+    render(<ImpexPanel onImported={onImported} />);
+    fireEvent.change(screen.getByLabelText(/source format/i), { target: { value: "bitwarden" } });
+    fireEvent.change(screen.getByLabelText(/or paste content/i), { target: { value: '{"items":[]}' } });
+    fireEvent.click(screen.getByRole("button", { name: /import items/i }));
+
+    expect(await screen.findByText(/2 folders created/i)).toBeInTheDocument();
   });
 
   it("switches to export tab and validates passphrase match", async () => {

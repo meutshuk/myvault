@@ -8,7 +8,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
 });
 
 import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
-import type { ItemIndexEntry, LoginItem, SshHostItem, SshKeyItem } from "../../lib/ipc";
+import type { CardItem, ItemIndexEntry, LoginItem, SshHostItem, SshKeyItem } from "../../lib/ipc";
 import { ItemDetail } from "./ItemDetail";
 
 const login: LoginItem = {
@@ -31,8 +31,21 @@ const entry = (id: string, item_type: ItemIndexEntry["item_type"], name: string)
   updated_at: "2026-12-03T10:00:00Z",
 });
 
+const cardItem: CardItem = {
+  type: "card",
+  name: "Travel Visa",
+  cardholder_name: "Alex Doe",
+  number: "4111111111111111",
+  exp_month: "09",
+  exp_year: "2030",
+  code: "123",
+  pin: "4321",
+  notes: "For trips",
+};
+
 const index: ItemIndexEntry[] = [
   entry("1", "login", "GitHub"),
+  entry("c1", "card", "Travel Visa"),
   entry("h1", "ssh_host", "prod-web-01"),
   entry("k1", "ssh_key", "laptop-ed25519"),
 ];
@@ -68,6 +81,8 @@ function renderDetail(
     onEdit?: () => void;
     onConnect?: (id: string) => void;
     onSelect?: (id: string) => void;
+    onChanged?: () => void;
+    folders?: { id: string; name: string }[];
   } = {},
 ) {
   return render(
@@ -75,13 +90,111 @@ function renderDetail(
       id={overrides.id ?? "1"}
       copyClearSecs={45}
       items={index}
+      folders={overrides.folders}
       onEdit={overrides.onEdit ?? (() => {})}
       onDeleted={overrides.onDeleted ?? (() => {})}
       onConnect={overrides.onConnect ?? (() => {})}
       onSelect={overrides.onSelect}
+      onChanged={overrides.onChanged}
     />,
   );
 }
+
+describe("ItemDetail for a credit card", () => {
+  it("shows the number as its last four digits and hides the code and PIN", async () => {
+    fakeApi.itemGet.mockResolvedValue(cardItem);
+    renderDetail({ id: "c1" });
+
+    expect(await screen.findByText("Travel Visa")).toBeInTheDocument();
+    expect(screen.getByText("Credit card")).toBeInTheDocument();
+    expect(screen.getByText("Alex Doe")).toBeInTheDocument();
+    expect(screen.getByLabelText("Card number hidden")).toHaveTextContent("•••• 1111");
+    expect(screen.getByText("09/30")).toBeInTheDocument();
+    expect(screen.getByLabelText("Security code hidden")).toHaveTextContent("•••");
+    expect(screen.getByLabelText("PIN hidden")).toHaveTextContent("••••");
+    expect(screen.getByText("For trips")).toBeInTheDocument();
+
+    expect(screen.queryByText(/4111/)).not.toBeInTheDocument();
+    expect(screen.queryByText("123")).not.toBeInTheDocument();
+    expect(screen.queryByText("4321")).not.toBeInTheDocument();
+  });
+
+  it("reveals the number in groups and hides it again", async () => {
+    fakeApi.itemGet.mockResolvedValue(cardItem);
+    renderDetail({ id: "c1" });
+    await screen.findByText("Travel Visa");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show card number" }));
+    expect(screen.getByText("4111 1111 1111 1111")).toBeInTheDocument();
+    // Only the number was revealed.
+    expect(screen.getByLabelText("Security code hidden")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide card number" }));
+    expect(screen.queryByText("4111 1111 1111 1111")).not.toBeInTheDocument();
+  });
+
+  it("reveals the security code and PIN one at a time", async () => {
+    fakeApi.itemGet.mockResolvedValue(cardItem);
+    renderDetail({ id: "c1" });
+    await screen.findByText("Travel Visa");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show security code" }));
+    expect(screen.getByText("123")).toBeInTheDocument();
+    expect(screen.queryByText("4321")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show pin" }));
+    expect(screen.getByText("4321")).toBeInTheDocument();
+  });
+
+  it("copies each value through the Rust core", async () => {
+    fakeApi.itemGet.mockResolvedValue(cardItem);
+    fakeApi.itemCopyField.mockResolvedValue(undefined);
+    renderDetail({ id: "c1" });
+    await screen.findByText("Travel Visa");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy card number" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("c1", "number"));
+    expect(await screen.findByRole("status")).toHaveTextContent(/card number copied/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy security code" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("c1", "code"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy pin" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("c1", "pin"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy cardholder name" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("c1", "cardholder_name"));
+  });
+
+  it("shows what is not set and offers nothing to copy for it", async () => {
+    fakeApi.itemGet.mockResolvedValue({
+      ...cardItem,
+      cardholder_name: "",
+      number: "",
+      exp_month: "",
+      exp_year: "",
+      code: "",
+      pin: "",
+      notes: "",
+    });
+    renderDetail({ id: "c1" });
+    await screen.findByText("Travel Visa");
+
+    expect(screen.getAllByText("Not set")).toHaveLength(5);
+    expect(screen.queryByRole("button", { name: /^copy/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^show/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the card in the editor", async () => {
+    fakeApi.itemGet.mockResolvedValue(cardItem);
+    const onEdit = vi.fn();
+    renderDetail({ id: "c1", onEdit });
+    await screen.findByText("Travel Visa");
+
+    fireEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+    expect(onEdit).toHaveBeenCalledWith(cardItem);
+  });
+});
 
 describe("ItemDetail", () => {
   it("masks the password until revealed", async () => {
@@ -98,6 +211,50 @@ describe("ItemDetail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /hide/i }));
     expect(screen.queryByText((_, element) => element?.className === "secret")).not.toBeInTheDocument();
+  });
+
+  it("stars an item through the Rust core and tells the list to reload", async () => {
+    fakeApi.itemGet.mockResolvedValue(login);
+    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
+    const onChanged = vi.fn();
+    renderDetail({ onChanged });
+
+    const star = await screen.findByRole("button", { name: /add to favorites/i });
+    expect(star).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(star);
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("1", true));
+    expect(await screen.findByRole("button", { name: /remove from favorites/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("shows the folder an item is filed in", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, folder_id: "f1" });
+    renderDetail({ folders: [{ id: "f1", name: "Work" }] });
+
+    expect(await screen.findByText("Work")).toBeInTheDocument();
+  });
+
+  it("shows no folder for an item outside every folder", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, folder_id: "gone" });
+    renderDetail({ folders: [{ id: "f1", name: "Work" }] });
+
+    await screen.findByText("GitHub");
+    expect(screen.queryByText("Work")).not.toBeInTheDocument();
+  });
+
+  it("removes the star from a favorite", async () => {
+    fakeApi.itemGet.mockResolvedValue({ ...login, favorite: true });
+    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole("button", { name: /remove from favorites/i }));
+
+    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("1", false));
+    expect(await screen.findByRole("button", { name: /add to favorites/i })).toBeInTheDocument();
   });
 
   it("copies a field through the Rust core and counts down to the clear", async () => {

@@ -95,3 +95,12 @@ CREATE INDEX idx_items_user_updated ON items (user_id, updated_at);
 - Encrypted payload format changes require a `schema_version` bump plus a
   documented migration or a compatibility reader. Never change a shipped format
   in place.
+- **Additive fields (Phase 5):** a new payload field is added only as a
+  `#[serde(default)]` field, which is the compatibility reader: older payloads
+  still decode and the new field takes its default. `crypto::SCHEMA_VERSION`
+  is **not** bumped for this, because it is bound into every item's AAD
+  (`crypto::item_aad`) and a bump would make every existing item undecryptable.
+  `storage::SCHEMA_VERSION` (the SQLite `user_version`) is a separate constant;
+  it is bumped when a new local table is added.
+- A client skips an item whose type or payload it cannot decode instead of
+  failing the whole list, so an older build keeps working next to newer ones.

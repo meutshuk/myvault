@@ -25,6 +25,7 @@ pub fn ssh_key_generate(
     };
     let payload = ItemPayload::SshKey {
         schema_version: SCHEMA_VERSION,
+        meta: Default::default(),
         name,
         key_type: generated.key_type,
         public_key: generated.public_key,
@@ -54,6 +55,7 @@ pub fn ssh_key_import(
     };
     let payload = ItemPayload::SshKey {
         schema_version: SCHEMA_VERSION,
+        meta: Default::default(),
         name,
         key_type: imported.key_type,
         public_key: imported.public_key,
@@ -167,18 +169,10 @@ pub fn ssh_respond_hostkey(
 
     let conn = state.db();
     let session = state.vault();
-    let host = vault::get_item(&conn, &session, &answer.host_item_id)?;
-    if let ItemPayload::SshHost {
-        schema_version,
-        name,
-        hostname,
-        port,
-        username,
-        auth,
-        mut host_keys,
-        notes,
-    } = host
-    {
+    let mut host = vault::get_item(&conn, &session, &answer.host_item_id)?;
+    // Edit the host in place so every other field, including favorite and folder,
+    // is saved back exactly as it was.
+    if let ItemPayload::SshHost { host_keys, .. } = &mut host {
         let already_known = host_keys
             .iter()
             .any(|key| key.key_type == answer.key_type && key.fingerprint == answer.fingerprint);
@@ -188,17 +182,7 @@ pub fn ssh_respond_hostkey(
                 fingerprint: answer.fingerprint,
                 added_at: storage::now(&conn)?,
             });
-            let payload = ItemPayload::SshHost {
-                schema_version,
-                name,
-                hostname,
-                port,
-                username,
-                auth,
-                host_keys,
-                notes,
-            };
-            vault::save_item(&conn, &session, Some(answer.host_item_id), &payload)?;
+            vault::save_item(&conn, &session, Some(answer.host_item_id), &host)?;
         }
     }
     Ok(())

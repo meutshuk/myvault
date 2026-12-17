@@ -4,13 +4,19 @@ import { describe, expect, it, vi } from "vitest";
 import type { TerminalSession } from "../terminal/useSessions";
 import { Sidebar } from "./Sidebar";
 
-const counts = { all: 5, login: 2, note: 1, ssh_host: 1, ssh_key: 1 };
+const counts = { all: 6, favorites: 2, login: 2, card: 1, note: 1, ssh_host: 1, ssh_key: 1 };
 
 function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props: Parameters<typeof Sidebar>[0] = {
     counts,
     filter: "all",
     onFilter: vi.fn(),
+    folders: [],
+    folderCounts: {},
+    activeFolderId: null,
+    onFolder: vi.fn(),
+    onCreateFolder: vi.fn().mockResolvedValue(undefined),
+    onManageFolders: vi.fn(),
     sessions: [],
     activeSessionId: null,
     onOpenSession: vi.fn(),
@@ -51,17 +57,92 @@ const session = (overrides: Partial<TerminalSession>): TerminalSession => ({
 describe("Sidebar", () => {
   it("lists each section with its count and reports a choice", () => {
     const props = renderSidebar();
-    expect(screen.getByRole("button", { name: /^all items, 5$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^all items, 6$/i })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: /^ssh keys, 1$/i }));
     expect(props.onFilter).toHaveBeenCalledWith("ssh_key");
   });
 
-  it("shows favorites, credit cards and folders as coming soon", () => {
-    renderSidebar();
-    expect(screen.getByRole("button", { name: /favorites, coming soon/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /credit cards, coming soon/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /add folder, coming soon/i })).toBeDisabled();
+  it("makes Favorites a real section", () => {
+    const props = renderSidebar();
+    const favorites = screen.getByRole("button", { name: /^favorites, 2$/i });
+    expect(favorites).toBeEnabled();
+    fireEvent.click(favorites);
+    expect(props.onFilter).toHaveBeenCalledWith("favorites");
+  });
+
+  it("counts credit cards and filters by them", () => {
+    const props = renderSidebar();
+    const cards = screen.getByRole("button", { name: /^credit cards, 1$/i });
+    expect(cards).toBeEnabled();
+    fireEvent.click(cards);
+    expect(props.onFilter).toHaveBeenCalledWith("card");
     expect(screen.getByRole("button", { name: /^ssh hosts, 1$/i })).toBeEnabled();
+  });
+
+  it("has nothing left marked as coming soon among the sections", () => {
+    renderSidebar();
+    const sections = screen.getByRole("group", { name: "Sections" });
+    expect(sections).not.toHaveTextContent(/soon/i);
+  });
+
+  it("lists folders with their counts and reports a choice", () => {
+    const props = renderSidebar({
+      folders: [
+        { id: "f1", name: "Work" },
+        { id: "f2", name: "Home" },
+      ],
+      folderCounts: { f1: 3 },
+      activeFolderId: "f1",
+      filter: null,
+    });
+    const work = screen.getByRole("button", { name: "Work, 3" });
+    expect(work).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Home, 0" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Home, 0" }));
+    expect(props.onFolder).toHaveBeenCalledWith("f2");
+  });
+
+  it("says there are no folders and has nothing to manage", () => {
+    renderSidebar();
+    expect(screen.getByText(/no folders yet/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage folders" })).toBeDisabled();
+  });
+
+  it("adds a folder from the inline form", async () => {
+    const props = renderSidebar();
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    const input = screen.getByLabelText("Folder name");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: "  Work " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await vi.waitFor(() => expect(props.onCreateFolder).toHaveBeenCalledWith("Work"));
+    await vi.waitFor(() => expect(screen.queryByLabelText("Folder name")).not.toBeInTheDocument());
+  });
+
+  it("keeps the form open and shows the error when a folder cannot be added", async () => {
+    renderSidebar({ onCreateFolder: vi.fn().mockRejectedValue("vault is locked") });
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/vault is locked/i);
+    expect(screen.getByLabelText("Folder name")).toHaveValue("Work");
+  });
+
+  it("closes the folder form on Escape without adding anything", () => {
+    const props = renderSidebar();
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    fireEvent.keyDown(screen.getByLabelText("Folder name"), { key: "Escape" });
+    expect(screen.queryByLabelText("Folder name")).not.toBeInTheDocument();
+    expect(props.onCreateFolder).not.toHaveBeenCalled();
+  });
+
+  it("opens the folder manager", () => {
+    const props = renderSidebar({ folders: [{ id: "f1", name: "Work" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Manage folders" }));
+    expect(props.onManageFolders).toHaveBeenCalled();
   });
 
   it("collapses and expands the sections under all items", () => {

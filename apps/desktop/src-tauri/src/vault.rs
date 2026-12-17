@@ -1,7 +1,10 @@
+use std::collections::HashMap;
+
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::card;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
 use crate::error::{AppError, Result};
 use crate::storage::{self, ItemRecord};
@@ -14,6 +17,8 @@ pub const ITEM_TYPE_LOGIN: &str = "login";
 pub const ITEM_TYPE_NOTE: &str = "note";
 pub const ITEM_TYPE_SSH_KEY: &str = "ssh_key";
 pub const ITEM_TYPE_SSH_HOST: &str = "ssh_host";
+pub const ITEM_TYPE_FOLDER: &str = "folder";
+pub const ITEM_TYPE_CARD: &str = "card";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "method", rename_all = "snake_case")]
@@ -29,6 +34,17 @@ pub struct SshHostKey {
     pub added_at: String,
 }
 
+/// Organisation data every item carries. It is flattened into the payload JSON, so
+/// `favorite` and `folder_id` sit next to `name`, and payloads written before these
+/// existed still decode (both fall back to their defaults).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ItemMeta {
+    #[serde(default)]
+    pub favorite: bool,
+    #[serde(default)]
+    pub folder_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ItemPayload {
@@ -40,12 +56,16 @@ pub enum ItemPayload {
         password: String,
         urls: Vec<String>,
         notes: String,
+        #[serde(flatten, default)]
+        meta: ItemMeta,
     },
     Note {
         #[serde(default = "default_schema_version")]
         schema_version: u32,
         name: String,
         content: String,
+        #[serde(flatten, default)]
+        meta: ItemMeta,
     },
     SshKey {
         #[serde(default = "default_schema_version")]
@@ -58,6 +78,8 @@ pub enum ItemPayload {
         passphrase: String,
         #[serde(default)]
         notes: String,
+        #[serde(flatten, default)]
+        meta: ItemMeta,
     },
     SshHost {
         #[serde(default = "default_schema_version")]
@@ -72,8 +94,46 @@ pub enum ItemPayload {
         host_keys: Vec<SshHostKey>,
         #[serde(default)]
         notes: String,
+        #[serde(flatten, default)]
+        meta: ItemMeta,
+    },
+    /// A payment card. The number is kept as digits only and the expiry as a
+    /// two digit month and a four digit year; `normalize` sees to that on save.
+    Card {
+        #[serde(default = "default_schema_version")]
+        schema_version: u32,
+        name: String,
+        #[serde(default)]
+        cardholder_name: String,
+        #[serde(default)]
+        number: String,
+        #[serde(default)]
+        exp_month: String,
+        #[serde(default)]
+        exp_year: String,
+        #[serde(default)]
+        code: String,
+        #[serde(default)]
+        pin: String,
+        #[serde(default)]
+        notes: String,
+        #[serde(flatten, default)]
+        meta: ItemMeta,
+    },
+    /// A folder that items are filed in. Items point at it with `folder_id`. It is
+    /// not shown in the item list and has no favorite or folder of its own.
+    Folder {
+        #[serde(default = "default_schema_version")]
+        schema_version: u32,
+        name: String,
     },
 }
+
+/// What a folder-less item reports for its organisation data.
+static NO_META: ItemMeta = ItemMeta {
+    favorite: false,
+    folder_id: None,
+};
 
 fn default_schema_version() -> u32 {
     SCHEMA_VERSION
@@ -90,6 +150,8 @@ impl ItemPayload {
             ItemPayload::Note { .. } => ITEM_TYPE_NOTE,
             ItemPayload::SshKey { .. } => ITEM_TYPE_SSH_KEY,
             ItemPayload::SshHost { .. } => ITEM_TYPE_SSH_HOST,
+            ItemPayload::Card { .. } => ITEM_TYPE_CARD,
+            ItemPayload::Folder { .. } => ITEM_TYPE_FOLDER,
         }
     }
 
@@ -98,7 +160,32 @@ impl ItemPayload {
             ItemPayload::Login { name, .. }
             | ItemPayload::Note { name, .. }
             | ItemPayload::SshKey { name, .. }
-            | ItemPayload::SshHost { name, .. } => name,
+            | ItemPayload::SshHost { name, .. }
+            | ItemPayload::Card { name, .. }
+            | ItemPayload::Folder { name, .. } => name,
+        }
+    }
+
+    pub fn meta(&self) -> &ItemMeta {
+        match self {
+            ItemPayload::Login { meta, .. }
+            | ItemPayload::Note { meta, .. }
+            | ItemPayload::SshKey { meta, .. }
+            | ItemPayload::SshHost { meta, .. }
+            | ItemPayload::Card { meta, .. } => meta,
+            ItemPayload::Folder { .. } => &NO_META,
+        }
+    }
+
+    /// `None` for a folder, which cannot be a favorite or sit in another folder.
+    pub fn meta_mut(&mut self) -> Option<&mut ItemMeta> {
+        match self {
+            ItemPayload::Login { meta, .. }
+            | ItemPayload::Note { meta, .. }
+            | ItemPayload::SshKey { meta, .. }
+            | ItemPayload::SshHost { meta, .. }
+            | ItemPayload::Card { meta, .. } => Some(meta),
+            ItemPayload::Folder { .. } => None,
         }
     }
 
@@ -115,7 +202,9 @@ impl ItemPayload {
             ItemPayload::Login { schema_version, .. }
             | ItemPayload::Note { schema_version, .. }
             | ItemPayload::SshKey { schema_version, .. }
-            | ItemPayload::SshHost { schema_version, .. } => *schema_version,
+            | ItemPayload::SshHost { schema_version, .. }
+            | ItemPayload::Card { schema_version, .. }
+            | ItemPayload::Folder { schema_version, .. } => *schema_version,
         }
     }
 
@@ -125,6 +214,15 @@ impl ItemPayload {
             (ItemPayload::Login { password, .. }, "password") => Some(password),
             (ItemPayload::Note { content, .. }, "content") => Some(content),
             (ItemPayload::SshKey { public_key, .. }, "public_key") => Some(public_key),
+            (ItemPayload::Card { number, .. }, "number") => Some(number),
+            (ItemPayload::Card { code, .. }, "code") => Some(code),
+            (ItemPayload::Card { pin, .. }, "pin") => Some(pin),
+            (
+                ItemPayload::Card {
+                    cardholder_name, ..
+                },
+                "cardholder_name",
+            ) => Some(cardholder_name),
             _ => None,
         }
     }
@@ -135,7 +233,9 @@ impl ItemPayload {
             ItemPayload::Login { name, .. }
             | ItemPayload::Note { name, .. }
             | ItemPayload::SshKey { name, .. }
-            | ItemPayload::SshHost { name, .. } => {
+            | ItemPayload::SshHost { name, .. }
+            | ItemPayload::Card { name, .. }
+            | ItemPayload::Folder { name, .. } => {
                 *name = format!("{name}{suffix}");
             }
         }
@@ -151,7 +251,8 @@ impl ItemPayload {
                     Some(username.clone())
                 }
             }
-            ItemPayload::Note { .. } => None,
+            ItemPayload::Note { .. } | ItemPayload::Folder { .. } => None,
+            ItemPayload::Card { number, .. } => card::subtitle(number),
             ItemPayload::SshKey { key_type, .. } => Some(format!("{key_type} key")),
             ItemPayload::SshHost {
                 username,
@@ -165,6 +266,28 @@ impl ItemPayload {
                     Some(format!("{username}@{hostname}:{port}"))
                 }
             }
+        }
+    }
+
+    /// Puts values in the form they are stored in. Card numbers lose their spaces and
+    /// dashes, and a short month or year is filled out. Run before `validate`.
+    pub fn normalize(&mut self) {
+        if let ItemPayload::Card {
+            cardholder_name,
+            number,
+            exp_month,
+            exp_year,
+            code,
+            pin,
+            ..
+        } = self
+        {
+            *cardholder_name = cardholder_name.trim().to_string();
+            *number = card::normalize_number(number);
+            *exp_month = card::normalize_month(exp_month);
+            *exp_year = card::normalize_year(exp_year);
+            *code = code.trim().to_string();
+            *pin = pin.trim().to_string();
         }
     }
 
@@ -204,6 +327,23 @@ impl ItemPayload {
                     return Err(AppError::InvalidInput);
                 }
             }
+            ItemPayload::Card {
+                number,
+                exp_month,
+                exp_year,
+                code,
+                pin,
+                ..
+            } => {
+                if !card::valid_number(number)
+                    || !card::valid_month(exp_month)
+                    || !card::valid_year(exp_year)
+                    || !card::valid_code(code)
+                    || !card::valid_pin(pin)
+                {
+                    return Err(AppError::InvalidInput);
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -217,6 +357,8 @@ pub struct ItemIndexEntry {
     pub name: String,
     pub username: Option<String>,
     pub subtitle: Option<String>,
+    pub favorite: bool,
+    pub folder_id: Option<String>,
     pub updated_at: String,
 }
 
@@ -334,10 +476,194 @@ pub fn unlock(conn: &Connection, session: &mut VaultSession, password: &[u8]) ->
 pub fn list_items(conn: &Connection, session: &VaultSession) -> Result<Vec<ItemIndexEntry>> {
     let key = session.key()?;
     let records = storage::list_items(conn, false)?;
-    records
-        .iter()
-        .map(|record| index_entry(key, record))
-        .collect()
+    let mut entries = Vec::with_capacity(records.len());
+    for record in &records {
+        if record.item_type == ITEM_TYPE_FOLDER {
+            continue;
+        }
+        match index_entry(key, record) {
+            Ok(entry) => entries.push(entry),
+            // The record decrypted, but its JSON is a type or shape this build
+            // does not know (an item from a newer app). Leave it out of the list
+            // rather than failing the whole vault. A record that fails to decrypt
+            // is still an error: that is tampering or a wrong key, not a new type.
+            Err(AppError::Serde(_)) => crate::logging::event("item-skipped"),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(entries)
+}
+
+/// Loads an item, changes its organisation data, and saves it again. Saving bumps the
+/// version and marks it dirty, so the change syncs like any other edit. The secrets
+/// are decrypted and re-encrypted here and never leave Rust.
+fn update_meta(
+    conn: &Connection,
+    session: &VaultSession,
+    id: &str,
+    change: impl FnOnce(&mut ItemMeta),
+) -> Result<()> {
+    let mut payload = get_item(conn, session, id)?;
+    change(payload.meta_mut().ok_or(AppError::InvalidInput)?);
+    save_item(conn, session, Some(id.to_string()), &payload)?;
+    Ok(())
+}
+
+pub fn set_favorite(
+    conn: &Connection,
+    session: &VaultSession,
+    id: &str,
+    favorite: bool,
+) -> Result<()> {
+    update_meta(conn, session, id, |meta| meta.favorite = favorite)
+}
+
+pub fn set_folder(
+    conn: &Connection,
+    session: &VaultSession,
+    id: &str,
+    folder_id: Option<String>,
+) -> Result<()> {
+    session.key()?;
+    if let Some(folder_id) = &folder_id {
+        live_folder(conn, folder_id)?;
+    }
+    update_meta(conn, session, id, |meta| meta.folder_id = folder_id)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FolderEntry {
+    pub id: String,
+    pub name: String,
+}
+
+fn live_folder(conn: &Connection, id: &str) -> Result<ItemRecord> {
+    storage::get_item(conn, id)?
+        .filter(|record| !record.deleted && record.item_type == ITEM_TYPE_FOLDER)
+        .ok_or(AppError::ItemNotFound)
+}
+
+/// All folders, sorted by name.
+pub fn list_folders(conn: &Connection, session: &VaultSession) -> Result<Vec<FolderEntry>> {
+    let key = session.key()?;
+    let mut folders = Vec::new();
+    for record in storage::list_items(conn, false)? {
+        if record.item_type != ITEM_TYPE_FOLDER {
+            continue;
+        }
+        match decrypt_payload(key, &record) {
+            Ok(payload) => folders.push(FolderEntry {
+                id: record.id.clone(),
+                name: payload.name().to_string(),
+            }),
+            Err(AppError::Serde(_)) => crate::logging::event("item-skipped"),
+            Err(error) => return Err(error),
+        }
+    }
+    folders.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(folders)
+}
+
+/// Creates a folder, or renames the one with this id.
+pub fn save_folder(
+    conn: &Connection,
+    session: &VaultSession,
+    id: Option<String>,
+    name: &str,
+) -> Result<String> {
+    session.key()?;
+    if let Some(existing) = &id {
+        live_folder(conn, existing)?;
+    }
+    let payload = ItemPayload::Folder {
+        schema_version: SCHEMA_VERSION,
+        name: name.trim().to_string(),
+    };
+    save_item(conn, session, id, &payload)
+}
+
+/// Deletes a folder. Items in it are kept and move to "No folder". It is one
+/// transaction, so a failure part-way leaves the folder and its items as they were.
+pub fn delete_folder(conn: &Connection, session: &VaultSession, id: &str) -> Result<()> {
+    let key = session.key()?;
+    live_folder(conn, id)?;
+    let transaction = conn.unchecked_transaction()?;
+    for record in storage::list_items(conn, false)? {
+        if record.item_type == ITEM_TYPE_FOLDER {
+            continue;
+        }
+        let mut payload = match decrypt_payload(key, &record) {
+            Ok(payload) => payload,
+            Err(AppError::Serde(_)) => continue,
+            Err(error) => return Err(error),
+        };
+        let in_folder = payload.meta().folder_id.as_deref() == Some(id);
+        if let (true, Some(meta)) = (in_folder, payload.meta_mut()) {
+            meta.folder_id = None;
+            save_item(conn, session, Some(record.id.clone()), &payload)?;
+        }
+    }
+    delete_item(conn, session, id)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+/// An item being imported. `source_id` is the id it had where it came from (a backup
+/// or another app's export); other imported items point at it by that id.
+pub struct ImportEntry {
+    pub source_id: Option<String>,
+    pub payload: ItemPayload,
+}
+
+/// Saves imported items as new items, all or nothing. Every item gets a new id, so
+/// folder and SSH host references are rewritten to the new ids: folders are saved
+/// first, then everything else, then SSH hosts (which point at keys and logins).
+pub fn import_items(
+    conn: &Connection,
+    session: &VaultSession,
+    mut entries: Vec<ImportEntry>,
+) -> Result<()> {
+    session.key()?;
+    let transaction = conn.unchecked_transaction()?;
+    let rank = |payload: &ItemPayload| match payload {
+        ItemPayload::Folder { .. } => 0,
+        ItemPayload::SshHost { .. } => 2,
+        _ => 1,
+    };
+    // A stable sort keeps the original order inside each group.
+    entries.sort_by_key(|entry| rank(&entry.payload));
+
+    let mut new_ids: HashMap<String, String> = HashMap::new();
+    for entry in entries {
+        let mut payload = entry.payload;
+        if let Some(meta) = payload.meta_mut() {
+            // A folder the import does not contain leaves the item without one.
+            meta.folder_id = meta
+                .folder_id
+                .take()
+                .and_then(|old| new_ids.get(&old).cloned());
+        }
+        if let ItemPayload::SshHost { auth, .. } = &mut payload {
+            let reference = match auth {
+                SshAuth::Key { key_item_id } => key_item_id,
+                SshAuth::Password { login_item_id } => login_item_id,
+            };
+            if let Some(new_id) = new_ids.get(reference.as_str()) {
+                *reference = new_id.clone();
+            }
+        }
+        let new_id = save_item(conn, session, None, &payload)?;
+        if let Some(old_id) = entry.source_id {
+            new_ids.insert(old_id, new_id);
+        }
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 pub fn get_item(conn: &Connection, session: &VaultSession, id: &str) -> Result<ItemPayload> {
@@ -355,19 +681,26 @@ pub fn save_item(
     payload: &ItemPayload,
 ) -> Result<String> {
     let key = session.key()?;
+    let mut payload = payload.clone();
+    payload.normalize();
     payload.validate()?;
 
-    let (id, version, created_at) = match id {
+    let (id, version, created_at, synced_version) = match id {
         Some(existing_id) => {
             let record = storage::get_item(conn, &existing_id)?.ok_or(AppError::ItemNotFound)?;
-            (existing_id, record.version + 1, record.created_at)
+            (
+                existing_id,
+                record.version + 1,
+                record.created_at,
+                record.synced_version,
+            )
         }
-        None => (uuid::Uuid::new_v4().to_string(), 1, storage::now(conn)?),
+        None => (uuid::Uuid::new_v4().to_string(), 1, storage::now(conn)?, 0),
     };
 
     let item_type = payload.type_str();
     let aad = crypto::item_aad(&id, item_type, SCHEMA_VERSION);
-    let plaintext = Zeroizing::new(serde_json::to_vec(payload)?);
+    let plaintext = Zeroizing::new(serde_json::to_vec(&payload)?);
     let envelope = crypto::encrypt(key, &plaintext, &aad)?;
     let now = storage::now(conn)?;
 
@@ -379,7 +712,7 @@ pub fn save_item(
         version,
         deleted: false,
         dirty: true,
-        synced_version: 0,
+        synced_version,
         created_at,
         updated_at: now,
     };
@@ -407,6 +740,8 @@ fn index_entry(key: &Key, record: &ItemRecord) -> Result<ItemIndexEntry> {
         name: payload.name().to_string(),
         username: payload.username().map(str::to_string),
         subtitle: payload.subtitle(),
+        favorite: payload.meta().favorite,
+        folder_id: payload.meta().folder_id.clone(),
         updated_at: record.updated_at.clone(),
     })
 }
@@ -439,6 +774,7 @@ mod tests {
     fn login(name: &str) -> ItemPayload {
         ItemPayload::Login {
             schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
             name: name.to_string(),
             username: "user@example.com".to_string(),
             password: "s3cret".to_string(),
@@ -592,6 +928,24 @@ mod tests {
     }
 
     #[test]
+    fn editing_a_synced_item_keeps_its_synced_version() {
+        // The push sends `synced_version` as the base version. If an edit reset
+        // it to 0, the server would answer 409 and every edit of a synced item
+        // would turn into a conflict copy.
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        storage::mark_synced(&conn, &id, 3, "2026-01-01T00:00:00.000Z").unwrap();
+
+        save_item(&conn, &session, Some(id.clone()), &login("GitHub work")).unwrap();
+
+        let record = storage::get_item(&conn, &id).unwrap().unwrap();
+        assert_eq!(record.synced_version, 3);
+        assert_eq!(record.version, 4);
+        assert!(record.dirty);
+    }
+
+    #[test]
     fn stored_ciphertext_does_not_contain_plaintext() {
         let conn = storage::open_in_memory().unwrap();
         let session = unlocked_session(&conn);
@@ -607,6 +961,7 @@ mod tests {
     fn ssh_key(name: &str) -> ItemPayload {
         ItemPayload::SshKey {
             schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
             name: name.to_string(),
             key_type: "ssh-ed25519".to_string(),
             public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI test".to_string(),
@@ -621,6 +976,7 @@ mod tests {
     fn ssh_host(name: &str) -> ItemPayload {
         ItemPayload::SshHost {
             schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
             name: name.to_string(),
             hostname: "10.0.0.5".to_string(),
             port: 2222,
@@ -709,6 +1065,446 @@ mod tests {
         ));
     }
 
+    fn store_raw(conn: &Connection, session: &VaultSession, id: &str, item_type: &str, json: &str) {
+        let aad = crypto::item_aad(id, item_type, SCHEMA_VERSION);
+        let envelope = crypto::encrypt(session.key().unwrap(), json.as_bytes(), &aad).unwrap();
+        let now = storage::now(conn).unwrap();
+        storage::upsert_item(
+            conn,
+            &ItemRecord {
+                id: id.to_string(),
+                item_type: item_type.to_string(),
+                ciphertext: envelope.ciphertext,
+                nonce: envelope.nonce,
+                version: 1,
+                deleted: false,
+                dirty: false,
+                synced_version: 1,
+                created_at: now.clone(),
+                updated_at: now,
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn payloads_written_before_favorites_and_folders_still_decode() {
+        let login: ItemPayload = serde_json::from_str(
+            r#"{"type":"login","schema_version":1,"name":"Old","username":"u","password":"p","urls":["a.com"],"notes":""}"#,
+        )
+        .unwrap();
+        assert_eq!(login.meta(), &ItemMeta::default());
+
+        let host: ItemPayload = serde_json::from_str(
+            r#"{"type":"ssh_host","schema_version":1,"name":"h","hostname":"10.0.0.5","port":2222,"username":"deploy","auth":{"method":"key","key_item_id":"k"},"host_keys":[],"notes":""}"#,
+        )
+        .unwrap();
+        assert_eq!(host.meta(), &ItemMeta::default());
+        assert!(matches!(host, ItemPayload::SshHost { port: 2222, .. }));
+    }
+
+    #[test]
+    fn organisation_data_is_stored_flat_next_to_the_name() {
+        let mut payload = login("GitHub");
+        payload.meta_mut().unwrap().favorite = true;
+        payload.meta_mut().unwrap().folder_id = Some("folder-1".to_string());
+
+        let value = serde_json::to_value(&payload).unwrap();
+        assert_eq!(value["favorite"], true);
+        assert_eq!(value["folder_id"], "folder-1");
+        assert!(value.get("meta").is_none());
+
+        let back: ItemPayload = serde_json::from_value(value).unwrap();
+        assert_eq!(back, payload);
+    }
+
+    #[test]
+    fn organisation_data_roundtrips_for_every_item_type() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let note = ItemPayload::Note {
+            schema_version: SCHEMA_VERSION,
+            name: "n".to_string(),
+            content: "c".to_string(),
+            meta: ItemMeta::default(),
+        };
+        for mut payload in [login("a"), note, ssh_key("k"), ssh_host("h")] {
+            payload.meta_mut().unwrap().favorite = true;
+            payload.meta_mut().unwrap().folder_id = Some("folder-1".to_string());
+            let id = save_item(&conn, &session, None, &payload).unwrap();
+            assert_eq!(get_item(&conn, &session, &id).unwrap(), payload);
+
+            let entry = list_items(&conn, &session)
+                .unwrap()
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .unwrap();
+            assert!(entry.favorite);
+            assert_eq!(entry.folder_id.as_deref(), Some("folder-1"));
+        }
+    }
+
+    #[test]
+    fn set_favorite_bumps_the_version_marks_dirty_and_keeps_the_secrets() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        storage::mark_synced(&conn, &id, 2, "2026-01-01T00:00:00.000Z").unwrap();
+
+        set_favorite(&conn, &session, &id, true).unwrap();
+
+        let record = storage::get_item(&conn, &id).unwrap().unwrap();
+        assert_eq!(record.version, 3);
+        assert_eq!(record.synced_version, 2);
+        assert!(record.dirty);
+        let fetched = get_item(&conn, &session, &id).unwrap();
+        assert!(fetched.meta().favorite);
+        assert_eq!(fetched.field("password"), Some("s3cret"));
+        assert!(list_items(&conn, &session).unwrap()[0].favorite);
+
+        set_favorite(&conn, &session, &id, false).unwrap();
+        assert!(!get_item(&conn, &session, &id).unwrap().meta().favorite);
+    }
+
+    #[test]
+    fn set_folder_moves_an_item_in_and_out_of_a_folder() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        let folder = save_folder(&conn, &session, None, "Work").unwrap();
+
+        set_folder(&conn, &session, &id, Some(folder.clone())).unwrap();
+        let fetched = get_item(&conn, &session, &id).unwrap();
+        assert_eq!(fetched.meta().folder_id.as_deref(), Some(folder.as_str()));
+        assert_eq!(fetched.field("password"), Some("s3cret"));
+
+        set_folder(&conn, &session, &id, None).unwrap();
+        assert_eq!(
+            get_item(&conn, &session, &id).unwrap().meta().folder_id,
+            None
+        );
+    }
+
+    #[test]
+    fn organisation_commands_need_an_unlocked_vault_and_an_existing_item() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        assert!(matches!(
+            set_favorite(&conn, &session, "missing", true),
+            Err(AppError::ItemNotFound)
+        ));
+
+        let locked = VaultSession::default();
+        assert!(matches!(
+            set_favorite(&conn, &locked, "x", true),
+            Err(AppError::Locked)
+        ));
+        assert!(matches!(
+            set_folder(&conn, &locked, "x", None),
+            Err(AppError::Locked)
+        ));
+    }
+
+    #[test]
+    fn list_items_skips_an_item_from_a_newer_app_but_keeps_the_rest() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        store_raw(
+            &conn,
+            &session,
+            "future-1",
+            "hologram",
+            r#"{"type":"hologram","schema_version":1,"name":"From the future"}"#,
+        );
+
+        let index = list_items(&conn, &session).unwrap();
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].id, id);
+    }
+
+    #[test]
+    fn list_items_still_fails_on_a_tampered_record() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+
+        let mut record = storage::get_item(&conn, &id).unwrap().unwrap();
+        record.ciphertext[0] ^= 0xff;
+        storage::upsert_item(&conn, &record).unwrap();
+
+        assert!(matches!(
+            list_items(&conn, &session),
+            Err(AppError::Decryption)
+        ));
+    }
+
+    #[test]
+    fn folders_are_saved_renamed_and_listed_by_name() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let work = save_folder(&conn, &session, None, "  work ").unwrap();
+        save_folder(&conn, &session, None, "Banking").unwrap();
+        save_folder(&conn, &session, None, "personal").unwrap();
+
+        let names: Vec<String> = list_folders(&conn, &session)
+            .unwrap()
+            .into_iter()
+            .map(|folder| folder.name)
+            .collect();
+        assert_eq!(names, ["Banking", "personal", "work"]);
+
+        let version = storage::get_item(&conn, &work).unwrap().unwrap().version;
+        let renamed = save_folder(&conn, &session, Some(work.clone()), "Work").unwrap();
+        assert_eq!(renamed, work);
+        assert_eq!(
+            storage::get_item(&conn, &work).unwrap().unwrap().version,
+            version + 1
+        );
+        assert!(list_folders(&conn, &session)
+            .unwrap()
+            .iter()
+            .any(|folder| folder.id == work && folder.name == "Work"));
+    }
+
+    #[test]
+    fn a_folder_needs_a_name_and_a_rename_needs_a_folder() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        assert!(matches!(
+            save_folder(&conn, &session, None, "   "),
+            Err(AppError::InvalidInput)
+        ));
+
+        // A login's id is not a folder, so it cannot be renamed as one.
+        let login_id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        assert!(matches!(
+            save_folder(&conn, &session, Some(login_id.clone()), "Oops"),
+            Err(AppError::ItemNotFound)
+        ));
+        assert_eq!(
+            get_item(&conn, &session, &login_id).unwrap().name(),
+            "GitHub"
+        );
+    }
+
+    #[test]
+    fn folders_do_not_appear_in_the_item_list() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        save_folder(&conn, &session, None, "Work").unwrap();
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+
+        let index = list_items(&conn, &session).unwrap();
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].id, id);
+    }
+
+    #[test]
+    fn deleting_a_folder_moves_its_items_to_no_folder() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let folder = save_folder(&conn, &session, None, "Work").unwrap();
+        let other = save_folder(&conn, &session, None, "Home").unwrap();
+
+        let inside = save_item(&conn, &session, None, &login("In work")).unwrap();
+        let elsewhere = save_item(&conn, &session, None, &login("At home")).unwrap();
+        let loose = save_item(&conn, &session, None, &login("Loose")).unwrap();
+        set_folder(&conn, &session, &inside, Some(folder.clone())).unwrap();
+        set_folder(&conn, &session, &elsewhere, Some(other.clone())).unwrap();
+        let version = storage::get_item(&conn, &inside).unwrap().unwrap().version;
+        let loose_version = storage::get_item(&conn, &loose).unwrap().unwrap().version;
+
+        delete_folder(&conn, &session, &folder).unwrap();
+
+        let moved = get_item(&conn, &session, &inside).unwrap();
+        assert_eq!(moved.meta().folder_id, None);
+        assert_eq!(moved.field("password"), Some("s3cret"));
+        assert_eq!(
+            storage::get_item(&conn, &inside).unwrap().unwrap().version,
+            version + 1
+        );
+        assert_eq!(
+            get_item(&conn, &session, &elsewhere)
+                .unwrap()
+                .meta()
+                .folder_id
+                .as_deref(),
+            Some(other.as_str())
+        );
+        assert_eq!(
+            storage::get_item(&conn, &loose).unwrap().unwrap().version,
+            loose_version
+        );
+
+        let names: Vec<String> = list_folders(&conn, &session)
+            .unwrap()
+            .into_iter()
+            .map(|folder| folder.name)
+            .collect();
+        assert_eq!(names, ["Home"]);
+        assert!(storage::get_item(&conn, &folder).unwrap().unwrap().deleted);
+    }
+
+    #[test]
+    fn a_failed_folder_delete_changes_nothing() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let folder = save_folder(&conn, &session, None, "Work").unwrap();
+        let good = save_item(&conn, &session, None, &login("Good")).unwrap();
+        let bad = save_item(&conn, &session, None, &login("Bad")).unwrap();
+        set_folder(&conn, &session, &good, Some(folder.clone())).unwrap();
+        set_folder(&conn, &session, &bad, Some(folder.clone())).unwrap();
+
+        let mut record = storage::get_item(&conn, &bad).unwrap().unwrap();
+        record.ciphertext[0] ^= 0xff;
+        storage::upsert_item(&conn, &record).unwrap();
+
+        assert!(delete_folder(&conn, &session, &folder).is_err());
+
+        assert!(!storage::get_item(&conn, &folder).unwrap().unwrap().deleted);
+        assert_eq!(
+            get_item(&conn, &session, &good)
+                .unwrap()
+                .meta()
+                .folder_id
+                .as_deref(),
+            Some(folder.as_str())
+        );
+    }
+
+    #[test]
+    fn folder_commands_reject_unknown_ids_and_locked_vaults() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        let folder = save_folder(&conn, &session, None, "Work").unwrap();
+
+        assert!(matches!(
+            set_folder(&conn, &session, &id, Some("missing".to_string())),
+            Err(AppError::ItemNotFound)
+        ));
+        assert!(matches!(
+            delete_folder(&conn, &session, "missing"),
+            Err(AppError::ItemNotFound)
+        ));
+        // A login is not a folder, and a folder is not a favorite.
+        assert!(matches!(
+            delete_folder(&conn, &session, &id),
+            Err(AppError::ItemNotFound)
+        ));
+        assert!(matches!(
+            set_favorite(&conn, &session, &folder, true),
+            Err(AppError::InvalidInput)
+        ));
+
+        let locked = VaultSession::default();
+        assert!(matches!(
+            list_folders(&conn, &locked),
+            Err(AppError::Locked)
+        ));
+        assert!(matches!(
+            save_folder(&conn, &locked, None, "x"),
+            Err(AppError::Locked)
+        ));
+        assert!(matches!(
+            delete_folder(&conn, &locked, &folder),
+            Err(AppError::Locked)
+        ));
+    }
+
+    fn entry(source_id: Option<&str>, payload: ItemPayload) -> ImportEntry {
+        ImportEntry {
+            source_id: source_id.map(str::to_string),
+            payload,
+        }
+    }
+
+    fn folder_payload(name: &str) -> ItemPayload {
+        ItemPayload::Folder {
+            schema_version: SCHEMA_VERSION,
+            name: name.to_string(),
+        }
+    }
+
+    #[test]
+    fn import_gives_items_new_ids_and_rewrites_their_references() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+
+        let mut member = login("GitHub");
+        member.meta_mut().unwrap().folder_id = Some("old-folder".to_string());
+        let mut stray = login("Stray");
+        stray.meta_mut().unwrap().folder_id = Some("not-in-the-import".to_string());
+        let mut host = ssh_host("prod");
+        if let ItemPayload::SshHost { auth, .. } = &mut host {
+            *auth = SshAuth::Key {
+                key_item_id: "old-key".to_string(),
+            };
+        }
+
+        // The host and the member come before what they point at.
+        import_items(
+            &conn,
+            &session,
+            vec![
+                entry(Some("old-host"), host),
+                entry(None, stray),
+                entry(Some("old-login"), member),
+                entry(Some("old-key"), ssh_key("laptop")),
+                entry(Some("old-folder"), folder_payload("Work")),
+            ],
+        )
+        .unwrap();
+
+        let folders = list_folders(&conn, &session).unwrap();
+        assert_eq!(folders.len(), 1);
+        let index = list_items(&conn, &session).unwrap();
+        assert_eq!(index.len(), 4);
+        let by_name = |name: &str| index.iter().find(|entry| entry.name == name).unwrap();
+
+        assert_eq!(
+            by_name("GitHub").folder_id.as_deref(),
+            Some(folders[0].id.as_str())
+        );
+        // A folder that is not part of the import leaves the item with none.
+        assert_eq!(by_name("Stray").folder_id, None);
+
+        let restored = get_item(&conn, &session, &by_name("prod").id).unwrap();
+        match restored {
+            ItemPayload::SshHost {
+                auth: SshAuth::Key { key_item_id },
+                ..
+            } => assert_eq!(key_item_id, by_name("laptop").id),
+            other => panic!("expected an ssh host, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn import_is_all_or_nothing() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+
+        let result = import_items(
+            &conn,
+            &session,
+            vec![entry(None, login("Fine")), entry(None, login("   "))],
+        );
+
+        assert!(matches!(result, Err(AppError::InvalidInput)));
+        assert!(list_items(&conn, &session).unwrap().is_empty());
+        assert!(storage::list_items(&conn, true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_folder_payload_is_stored_as_its_own_type() {
+        let value = serde_json::to_value(folder_payload("Work")).unwrap();
+        assert_eq!(value["type"], "folder");
+        assert_eq!(value["name"], "Work");
+        assert!(value.get("favorite").is_none());
+        assert_eq!(folder_payload("Work").meta(), &ItemMeta::default());
+    }
+
     #[test]
     fn changing_the_stored_item_type_breaks_decryption() {
         let conn = storage::open_in_memory().unwrap();
@@ -722,6 +1518,230 @@ mod tests {
         assert!(matches!(
             get_item(&conn, &session, &id),
             Err(AppError::Decryption)
+        ));
+    }
+
+    fn card(name: &str) -> ItemPayload {
+        ItemPayload::Card {
+            schema_version: SCHEMA_VERSION,
+            meta: Default::default(),
+            name: name.to_string(),
+            cardholder_name: "Alex Doe".to_string(),
+            number: "4111111111111111".to_string(),
+            exp_month: "09".to_string(),
+            exp_year: "2030".to_string(),
+            code: "123".to_string(),
+            pin: "4321".to_string(),
+            notes: "Travel card".to_string(),
+        }
+    }
+
+    fn with_card<F: FnOnce(&mut ItemPayload)>(change: F) -> ItemPayload {
+        let mut payload = card("Visa");
+        change(&mut payload);
+        payload
+    }
+
+    #[test]
+    fn a_card_roundtrips_through_the_vault() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &card("Visa")).unwrap();
+
+        assert_eq!(get_item(&conn, &session, &id).unwrap(), card("Visa"));
+        let index = list_items(&conn, &session).unwrap();
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].item_type, "card");
+        assert_eq!(index[0].name, "Visa");
+        assert_eq!(index[0].username, None);
+    }
+
+    #[test]
+    fn a_card_is_stored_as_flat_json_of_its_own_type() {
+        let mut payload = card("Visa");
+        payload.meta_mut().unwrap().favorite = true;
+        let value = serde_json::to_value(&payload).unwrap();
+        assert_eq!(value["type"], "card");
+        assert_eq!(value["number"], "4111111111111111");
+        assert_eq!(value["exp_year"], "2030");
+        assert_eq!(value["favorite"], true);
+        assert!(value.get("meta").is_none());
+    }
+
+    #[test]
+    fn a_card_with_only_a_name_is_valid_and_fields_default_to_empty() {
+        let payload: ItemPayload =
+            serde_json::from_str(r#"{"type":"card","name":"Blank"}"#).unwrap();
+        assert!(payload.validate().is_ok());
+        assert_eq!(payload.field("number"), Some(""));
+        assert_eq!(payload.subtitle(), None);
+    }
+
+    #[test]
+    fn saving_a_card_cleans_up_its_number_and_expiry() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let messy = with_card(|payload| {
+            if let ItemPayload::Card {
+                number,
+                exp_month,
+                exp_year,
+                code,
+                cardholder_name,
+                ..
+            } = payload
+            {
+                *number = "4111 1111-1111 1111".to_string();
+                *exp_month = "9".to_string();
+                *exp_year = "30".to_string();
+                *code = " 123 ".to_string();
+                *cardholder_name = "  Alex Doe ".to_string();
+            }
+        });
+
+        let id = save_item(&conn, &session, None, &messy).unwrap();
+        assert_eq!(get_item(&conn, &session, &id).unwrap(), card("Visa"));
+    }
+
+    #[test]
+    fn a_card_with_a_bad_part_is_rejected_and_nothing_is_saved() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let bad = [
+            with_card(|p| set_card_field(p, "number", "4111")),
+            with_card(|p| set_card_field(p, "number", "4111x11111111111")),
+            with_card(|p| set_card_field(p, "code", "12")),
+            with_card(|p| set_card_field(p, "code", "12345")),
+            with_card(|p| set_card_field(p, "pin", "123")),
+            with_card(|p| set_card_field(p, "exp_month", "13")),
+            with_card(|p| set_card_field(p, "exp_month", "00")),
+            with_card(|p| set_card_field(p, "exp_year", "203")),
+            with_card(|p| set_card_field(p, "name", "  ")),
+        ];
+        for payload in &bad {
+            assert!(
+                matches!(
+                    save_item(&conn, &session, None, payload),
+                    Err(AppError::InvalidInput)
+                ),
+                "{payload:?} should be rejected"
+            );
+        }
+        assert!(storage::list_items(&conn, true).unwrap().is_empty());
+    }
+
+    fn set_card_field(payload: &mut ItemPayload, field: &str, value: &str) {
+        let ItemPayload::Card {
+            name,
+            number,
+            exp_month,
+            exp_year,
+            code,
+            pin,
+            ..
+        } = payload
+        else {
+            panic!("not a card");
+        };
+        let target = match field {
+            "name" => name,
+            "number" => number,
+            "exp_month" => exp_month,
+            "exp_year" => exp_year,
+            "code" => code,
+            "pin" => pin,
+            other => panic!("unknown field {other}"),
+        };
+        *target = value.to_string();
+    }
+
+    #[test]
+    fn the_card_subtitle_never_shows_more_than_the_last_four_digits() {
+        let subtitle = card("Visa").subtitle().unwrap();
+        assert_eq!(subtitle, "Visa •••• 1111");
+        assert!(!subtitle.contains("411111"));
+
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        save_item(&conn, &session, None, &card("Visa")).unwrap();
+        let listed = list_items(&conn, &session).unwrap();
+        assert_eq!(listed[0].subtitle.as_deref(), Some("Visa •••• 1111"));
+        let index_json = serde_json::to_string(&listed).unwrap();
+        assert!(!index_json.contains("4111111111111111"));
+        assert!(!index_json.contains("123"));
+        assert!(!index_json.contains("4321"));
+    }
+
+    #[test]
+    fn card_fields_can_be_copied_by_name() {
+        let payload = card("Visa");
+        assert_eq!(payload.field("number"), Some("4111111111111111"));
+        assert_eq!(payload.field("code"), Some("123"));
+        assert_eq!(payload.field("pin"), Some("4321"));
+        assert_eq!(payload.field("cardholder_name"), Some("Alex Doe"));
+        assert_eq!(payload.field("notes"), None);
+        assert_eq!(payload.field("password"), None);
+    }
+
+    #[test]
+    fn a_card_can_be_starred_filed_and_renamed() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &card("Visa")).unwrap();
+        let folder = save_folder(&conn, &session, None, "Money").unwrap();
+
+        set_favorite(&conn, &session, &id, true).unwrap();
+        set_folder(&conn, &session, &id, Some(folder.clone())).unwrap();
+
+        let stored = get_item(&conn, &session, &id).unwrap();
+        assert!(stored.meta().favorite);
+        assert_eq!(stored.meta().folder_id.as_deref(), Some(folder.as_str()));
+        assert_eq!(stored.with_name_suffix(" (copy)").name(), "Visa (copy)");
+    }
+
+    #[test]
+    fn card_secrets_are_not_in_the_stored_ciphertext() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &card("Visa")).unwrap();
+        let record = storage::get_item(&conn, &id).unwrap().unwrap();
+        let haystack = String::from_utf8_lossy(&record.ciphertext).to_string();
+        assert!(!haystack.contains("4111111111111111"));
+        assert!(!haystack.contains("Alex Doe"));
+    }
+
+    #[test]
+    fn an_imported_card_is_cleaned_up_and_keeps_its_folder() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let mut payload = with_card(|p| set_card_field(p, "number", "4111 1111 1111 1111"));
+        payload.meta_mut().unwrap().folder_id = Some("old-folder".to_string());
+
+        import_items(
+            &conn,
+            &session,
+            vec![
+                entry(Some("old-folder"), folder_payload("Money")),
+                entry(None, payload),
+            ],
+        )
+        .unwrap();
+
+        let index = list_items(&conn, &session).unwrap();
+        assert_eq!(index.len(), 1);
+        let stored = get_item(&conn, &session, &index[0].id).unwrap();
+        assert_eq!(stored.field("number"), Some("4111111111111111"));
+        let folders = list_folders(&conn, &session).unwrap();
+        assert_eq!(index[0].folder_id.as_deref(), Some(folders[0].id.as_str()));
+    }
+
+    #[test]
+    fn a_locked_vault_denies_cards() {
+        let conn = storage::open_in_memory().unwrap();
+        let locked = VaultSession::default();
+        assert!(matches!(
+            save_item(&conn, &locked, None, &card("Visa")),
+            Err(AppError::Locked)
         ));
     }
 }

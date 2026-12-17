@@ -36,6 +36,22 @@ function renderList(overrides: Partial<ComponentProps<typeof ItemList>> = {}) {
 }
 
 describe("ItemList", () => {
+  it("shows a card's brand and last four digits, and a plain label when there are none", () => {
+    renderList({
+      items: [
+        { ...items[0], id: "c1", item_type: "card", name: "Travel Visa", subtitle: "Visa •••• 4242" },
+        { ...items[0], id: "c2", item_type: "card", name: "Spare card", subtitle: null, username: null },
+      ],
+    });
+    expect(screen.getByText("Visa •••• 4242")).toBeInTheDocument();
+    expect(screen.getByText("Credit card")).toBeInTheDocument();
+  });
+
+  it("marks favorite rows with a star", () => {
+    renderList({ items: [{ ...items[0], favorite: true }, items[1]] });
+    expect(screen.getAllByRole("img", { name: "Favorite" })).toHaveLength(1);
+  });
+
   it("renders item names and usernames", () => {
     renderList();
     expect(screen.getByText("GitHub")).toBeInTheDocument();

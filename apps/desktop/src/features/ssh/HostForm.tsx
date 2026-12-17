@@ -3,7 +3,15 @@ import { useState, type FormEvent } from "react";
 import { FingerprintArt } from "../../components/FingerprintArt";
 import { Icon } from "../../components/Icon";
 import { formatDate } from "../../lib/format";
-import { toMessage, type ItemIndexEntry, type ItemPayload, type SshAuth, type SshHostItem, type SshHostKey } from "../../lib/ipc";
+import {
+  toMessage,
+  type FolderEntry,
+  type ItemIndexEntry,
+  type ItemPayload,
+  type SshAuth,
+  type SshHostItem,
+  type SshHostKey,
+} from "../../lib/ipc";
 import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../items/ItemParts";
 import "../items/editor.css";
 
@@ -11,13 +19,16 @@ type Props = {
   id: string | null;
   item: SshHostItem | null;
   items: ItemIndexEntry[];
+  folders?: FolderEntry[];
   onSave: (id: string | null, payload: ItemPayload) => Promise<void>;
   onCancel: () => void;
 };
 
-export function HostForm({ id, item, items, onSave, onCancel }: Props) {
+export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Props) {
   const editing = item !== null;
   const [name, setName] = useState(item?.name ?? "");
+  const [favorite, setFavorite] = useState(item?.favorite ?? false);
+  const [folderId, setFolderId] = useState<string | null>(item?.folder_id ?? null);
   const [hostname, setHostname] = useState(item?.hostname ?? "");
   const [port, setPort] = useState(String(item?.port ?? 22));
   const [username, setUsername] = useState(item?.username ?? "");
@@ -74,6 +85,8 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
         auth,
         host_keys: hostKeys,
         notes,
+        favorite,
+        folder_id: folderId,
       });
     } catch (err) {
       setError(toMessage(err));
@@ -93,7 +106,13 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
   return (
     <form className="pane editor" onSubmit={submit}>
       <h1 className="visually-hidden">{editing ? "Edit SSH host" : "New SSH host"}</h1>
-      <EditorBar onCancel={onCancel} submitLabel={editing ? "Save changes" : "Create SSH host"} busy={busy} />
+      <EditorBar
+        onCancel={onCancel}
+        submitLabel={editing ? "Save changes" : "Create SSH host"}
+        busy={busy}
+        favorite={favorite}
+        onToggleFavorite={() => setFavorite((current) => !current)}
+      />
       {error && (
         <p className="error-text" role="alert">
           {error}
@@ -101,7 +120,7 @@ export function HostForm({ id, item, items, onSave, onCancel }: Props) {
       )}
 
       <TitleCard id="host-name" kind="SSH host" value={name} onChange={setName} autoFocus />
-      <FolderCard />
+      <FolderCard folders={folders} value={folderId} onChange={setFolderId} />
 
       <FieldCard>
         <div className="field-cell-grid">
