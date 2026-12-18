@@ -24,7 +24,6 @@ zeroize = "1.9.0"
 thiserror = "2.0.20"
 uuid = { version = "1.26.1", features = ["v4"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
-arboard = "3.6.1"
 getrandom = "0.4.3"
 russh = { version = "=0.63.1", default-features = false, features = ["ring", "rsa", "flate2"] }
 tokio = { version = "1.53.1", features = ["rt", "sync", "io-util", "macros", "time"] }
@@ -32,11 +31,22 @@ base64 = "0.23.1"
 ssh-key = { version = "0.7.0-rc.11", features = ["rand_core", "getrandom"] }
 hkdf = "0.13.0"
 sha2 = "0.11.0"
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "query"] }
 myvault-core = { path = "../../../crates/myvault-core" }
 tauri-plugin-dialog = "2"
 printpdf = { version = "0.13.2", default-features = false }
 
+
+# Desktop keeps the operating system's TLS stack and clipboard. Android has no OpenSSL, so
+# it uses rustls (ring) with the bundled Mozilla roots, and the Tauri clipboard plugin.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard = "3.6.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "query"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+tauri-plugin-clipboard-manager = "2"
 
 [dev-dependencies]
 myvault-core = { path = "../../../crates/myvault-core", features = ["testing"] }
