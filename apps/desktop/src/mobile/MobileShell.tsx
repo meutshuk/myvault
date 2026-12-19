@@ -1,11 +1,11 @@
 import { useCallback, useState } from "react";
 
-import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import type { ItemView } from "../features/vault/itemFilter";
 import { api, type ItemPayload, type ItemType, type Settings } from "../lib/ipc";
 import { CategoryDrawer } from "./CategoryDrawer";
 import { EditorScreen, type EditTarget } from "./EditorScreen";
+import { GeneratorScreen } from "./GeneratorScreen";
 import { ItemScreen } from "./ItemScreen";
 import {
   EDITOR_ROUTE_ID,
@@ -15,9 +15,12 @@ import {
   itemIdOf,
   itemRoute,
   pickerRoute,
+  settingsRoute,
+  settingsSectionOf,
   useMobileNav,
 } from "./navigation";
 import { NewItemScreen } from "./NewItemScreen";
+import { SettingsScreen } from "./SettingsScreen";
 import { TabBar } from "./TabBar";
 import { useBackButton } from "./useBackButton";
 import { useVaultItems } from "./useVaultItems";
@@ -36,6 +39,8 @@ const NEW_TITLES: Record<ItemType, string> = {
 
 type Props = {
   settings?: Settings | null;
+  /** Called with the new values after a setting is saved, so the rest of the app sees them. */
+  onSettingsChanged?: (settings: Settings) => void;
   onLocked: () => void;
 };
 
@@ -44,7 +49,7 @@ type Props = {
  * bottom tabs. The vault tab lists and opens items; the editors arrive in 7.5, and the
  * generator and settings screens in 7.6, so those two show what is coming.
  */
-export function MobileShell({ settings = null, onLocked }: Props) {
+export function MobileShell({ settings = null, onSettingsChanged, onLocked }: Props) {
   const { state, selectTab, push, back, show } = useMobileNav();
   const data = useVaultItems();
   const [view, setView] = useState<ItemView>({ filter: "all", folderId: null, query: "" });
@@ -88,6 +93,11 @@ export function MobileShell({ settings = null, onLocked }: Props) {
     // A new item leaves the picker behind and opens; an edit just returns to its item.
     if (wasNew) show([itemRoute(savedId, "")]);
     else back();
+  };
+
+  const saveSettings = async (next: Settings) => {
+    await api.settingsSet(next);
+    onSettingsChanged?.(next);
   };
 
   const lock = async () => {
@@ -163,18 +173,17 @@ export function MobileShell({ settings = null, onLocked }: Props) {
           </>
         )}
         {state.tab === "settings" && (
-          <div className="m-pane m-placeholder">
-            <p className="muted">Account, sync, auto-lock and autofill settings arrive in task 7.6.</p>
-            <Button variant="tonal" onClick={() => void lock()}>
-              <Icon name="lock" size={18} /> Lock vault
-            </Button>
-          </div>
+          <SettingsScreen
+            section={settingsSectionOf(current)}
+            settings={settings}
+            onOpen={(section) => push(settingsRoute(section))}
+            onSaveSettings={saveSettings}
+            onImported={() => void data.reload()}
+            onAccountChanged={() => void data.sync.refreshStatus()}
+            onLock={() => void lock()}
+          />
         )}
-        {state.tab === "generator" && (
-          <div className="m-pane m-placeholder">
-            <p className="muted">The password generator arrives in task 7.6.</p>
-          </div>
-        )}
+        {state.tab === "generator" && <GeneratorScreen clearSecs={settings?.clipboard_clear_secs ?? DEFAULT_CLEAR_SECS} />}
       </main>
 
       <TabBar active={state.tab} onSelect={selectTab} />

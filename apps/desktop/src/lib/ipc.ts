@@ -96,6 +96,9 @@ export type SshHostItem = ItemMeta & {
   notes: string;
 };
 
+/** Whether the phone offers autofill, and whether MyVault is the service the person chose. */
+export type AutofillStatus = { supported: boolean; enabled: boolean };
+
 export type ItemPayload = LoginItem | NoteItem | CardItem | SshKeyItem | SshHostItem;
 
 export type ItemIndexEntry = {
@@ -272,6 +275,10 @@ export const api = {
 
   generatePassword: (options: PasswordOptions) =>
     invoke<string>("generator_generate", { options }),
+  /** Copies a generated password through Rust; the clipboard clears on the usual timer. */
+  generatorCopy: (text: string) => invoke<void>("generator_copy", { text }),
+  autofillStatus: () => invoke<AutofillStatus>("autofill_status"),
+  autofillOpenSettings: () => invoke<void>("autofill_open_settings"),
 
   sshKeyGenerate: (name: string, keyType: string) =>
     invoke<SshKeySummary>("ssh_key_generate", { name, keyType }),
@@ -343,6 +350,11 @@ export const api = {
   vaultExportEncrypted: (passphrase: string) =>
     invoke<string>("vault_export_encrypted", { passphrase }),
   vaultExportCsv: () => invoke<string>("vault_export_csv"),
+  /** Android: writes the backup where the person chooses. False if they closed the dialog. */
+  vaultExportEncryptedSave: (passphrase: string, fileName: string) =>
+    invoke<boolean>("vault_export_encrypted_save", { passphrase, fileName }),
+  /** Android: as above, for the plaintext CSV. */
+  vaultExportCsvSave: (fileName: string) => invoke<boolean>("vault_export_csv_save", { fileName }),
   vaultImport: (
     format: "myvault" | "bitwarden" | "1password",
     content: string,

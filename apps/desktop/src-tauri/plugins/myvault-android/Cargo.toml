@@ -1,0 +1,20 @@
+[package]
+name = "tauri-plugin-myvault-android"
+version = "0.1.0"
+description = "MyVault's own Android hooks: the autofill service switch, and later biometric unlock."
+edition = "2021"
+publish = false
+build = "build.rs"
+# The Tauri CLI finds a plugin's Android project through `links`.
+links = "tauri-plugin-myvault-android"
+
+[lib]
+name = "tauri_plugin_myvault_android"
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

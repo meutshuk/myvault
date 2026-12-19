@@ -51,6 +51,11 @@ export const fakeApi = {
   syncRevokeDevice: vi.fn(),
   vaultExportEncrypted: vi.fn(),
   vaultExportCsv: vi.fn(),
+  vaultExportEncryptedSave: vi.fn(),
+  vaultExportCsvSave: vi.fn(),
+  generatorCopy: vi.fn(),
+  autofillStatus: vi.fn(),
+  autofillOpenSettings: vi.fn(),
   vaultImport: vi.fn(),
 };
 
@@ -73,5 +78,6 @@ export function resetFakeApi() {
   fakeApi.folderList.mockResolvedValue([]);
   fakeApi.recoveryStatus.mockResolvedValue({ configured: false, created_at: null });
   fakeApi.attachmentList.mockResolvedValue([]);
+  fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: false });
   fakeApi.settingsSet.mockResolvedValue(undefined);
 }

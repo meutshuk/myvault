@@ -2763,6 +2763,7 @@ dependencies = [
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
+ "tauri-plugin-myvault-android",
  "thiserror 2.0.20",
  "tokio",
  "uuid",
@@ -5071,6 +5072,16 @@ dependencies = [
  "thiserror 2.0.20",
  "toml",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-myvault-android"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.20",
 ]
 
 [[package]]

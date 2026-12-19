@@ -1,6 +1,7 @@
-use tauri::State;
+use tauri::{AppHandle, State};
 use zeroize::Zeroizing;
 
+use super::attachments::{choose_save_target, write_target};
 use crate::error::{AppError, Result};
 use crate::impex::{self, ImportSummary};
 use crate::state::AppState;
@@ -38,6 +39,51 @@ pub fn vault_export_csv(state: State<AppState>) -> Result<String> {
         .map(|(_, item)| item)
         .collect();
     impex::export_csv(&items)
+}
+
+/// Saves text the person is about to keep: asks where, then writes it. `false` if they
+/// closed the dialog. Android's save dialog answers with a `content://` address that the
+/// webview cannot download to, so Android exports go through here instead of a download.
+async fn save_text(
+    app: AppHandle,
+    file_name: String,
+    text: Zeroizing<String>,
+    owner_only: bool,
+) -> Result<bool> {
+    let Some(target) = choose_save_target(&app, "Save export", &file_name).await else {
+        return Ok(false);
+    };
+    let writer = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        write_target(&writer, target, text.as_bytes(), owner_only)
+    })
+    .await
+    .map_err(|_| AppError::Internal)??;
+    Ok(true)
+}
+
+/// The encrypted backup, saved where the person chooses.
+#[tauri::command]
+pub async fn vault_export_encrypted_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    passphrase: String,
+    file_name: String,
+) -> Result<bool> {
+    let json = Zeroizing::new(vault_export_encrypted(state.clone(), passphrase)?);
+    save_text(app, file_name, json, false).await
+}
+
+/// The plaintext CSV, saved where the person chooses (readable by them alone where the
+/// system has file modes).
+#[tauri::command]
+pub async fn vault_export_csv_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_name: String,
+) -> Result<bool> {
+    let csv = Zeroizing::new(vault_export_csv(state.clone())?);
+    save_text(app, file_name, csv, true).await
 }
 
 #[tauri::command]

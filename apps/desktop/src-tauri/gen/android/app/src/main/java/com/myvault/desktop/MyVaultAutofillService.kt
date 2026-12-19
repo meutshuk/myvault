@@ -17,11 +17,23 @@ import android.widget.RemoteViews
 
 class MyVaultAutofillService : AutofillService() {
 
+    private companion object {
+        const val PLACEHOLDER_OFFERS_NOTHING = true
+    }
+
     override fun onFillRequest(
         request: FillRequest,
         cancellationSignal: CancellationSignal,
         callback: FillCallback
     ) {
+        // Placeholder until task 7.9 writes the real service (locked dataset, unlock, pick).
+        // It used to offer a fake login; now that Settings can choose MyVault as the service,
+        // it must offer nothing rather than a made-up credential.
+        if (PLACEHOLDER_OFFERS_NOTHING) {
+            callback.onSuccess(null)
+            return
+        }
+
         val structure = request.fillContexts.lastOrNull()?.structure
         if (structure == null) {
             callback.onSuccess(null)

@@ -47,6 +47,7 @@ beforeEach(() => {
   backHandler = null;
   unregister.mockClear();
   exit.mockClear();
+  fakeApi.generatePassword.mockResolvedValue("Xk9#generated-Pw");
   fakeApi.itemList.mockResolvedValue(ITEMS);
   fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Production" }]);
   fakeApi.itemGet.mockResolvedValue({
@@ -284,5 +285,115 @@ describe("MobileShell add and edit", () => {
 
     expect(fakeApi.itemSave).not.toHaveBeenCalled();
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+});
+
+describe("MobileShell generator", () => {
+  it("makes a password on open, copies it through Rust, and makes another on request", async () => {
+    fakeApi.generatorCopy.mockResolvedValue(undefined);
+    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60 }} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generator" }));
+
+    expect(await screen.findByText("Xk9#generated-Pw")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(fakeApi.generatorCopy).toHaveBeenCalledWith("Xk9#generated-Pw"));
+    expect(await screen.findByText(/clipboard clears in 30 s/i)).toBeInTheDocument();
+
+    fakeApi.generatePassword.mockResolvedValue("second-Pw-1!");
+    fireEvent.click(screen.getByRole("button", { name: "New password" }));
+    expect(await screen.findByText("second-Pw-1!")).toBeInTheDocument();
+    expect(screen.queryByText(/clipboard clears/i)).not.toBeInTheDocument();
+  });
+
+  it("makes a new password when the length changes", async () => {
+    render(<MobileShell onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generator" }));
+    await screen.findByText("Xk9#generated-Pw");
+
+    fireEvent.change(screen.getByLabelText("Length"), { target: { value: "32" } });
+    await waitFor(() =>
+      expect(fakeApi.generatePassword).toHaveBeenLastCalledWith(expect.objectContaining({ length: 32 })),
+    );
+  });
+
+  it("shows an error when the copy fails", async () => {
+    fakeApi.generatorCopy.mockRejectedValue("the vault is locked");
+    render(<MobileShell onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generator" }));
+    await screen.findByText("Xk9#generated-Pw");
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await screen.findByText(/locked/i)).toBeInTheDocument();
+  });
+});
+
+describe("MobileShell settings", () => {
+  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
+
+  it("lists the sections and opens one with a back arrow", async () => {
+    render(<MobileShell settings={settings} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    for (const label of ["Security", "Account and devices", "Import and export"]) {
+      expect(screen.getByRole("button", { name: new RegExp(label) })).toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: /Security/ }));
+    expect(within(screen.getByRole("banner")).getByRole("heading", { name: "Security" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Lock when idle")).toBeInTheDocument();
+
+    await pressBack();
+    expect(screen.getByRole("button", { name: /Import and export/ })).toBeInTheDocument();
+  });
+
+  it("saves a security setting and tells the app", async () => {
+    const onSettingsChanged = vi.fn();
+    render(<MobileShell settings={settings} onSettingsChanged={onSettingsChanged} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /Security/ }));
+
+    fireEvent.change(await screen.findByLabelText("Lock when idle"), { target: { value: "900" } });
+    await waitFor(() => expect(fakeApi.settingsSet).toHaveBeenCalledWith({ ...settings, auto_lock_secs: 900 }));
+    expect(onSettingsChanged).toHaveBeenCalledWith({ ...settings, auto_lock_secs: 900 });
+  });
+
+  it("offers to choose MyVault as the autofill service and opens Android's screen", async () => {
+    fakeApi.autofillOpenSettings.mockResolvedValue(undefined);
+    render(<MobileShell settings={settings} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Choose MyVault" }));
+    expect(fakeApi.autofillOpenSettings).toHaveBeenCalled();
+  });
+
+  it("says when autofill is on, and checks again when the app comes back", async () => {
+    render(<MobileShell settings={settings} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByRole("button", { name: "Choose MyVault" });
+
+    fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: true });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText("On")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose MyVault" })).not.toBeInTheDocument();
+  });
+
+  it("checks again when the window regains focus", async () => {
+    render(<MobileShell settings={settings} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByRole("button", { name: "Choose MyVault" });
+
+    fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: true });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(await screen.findByText("On")).toBeInTheDocument();
+  });
+
+  it("leaves the autofill card out where the phone has no autofill", async () => {
+    fakeApi.autofillStatus.mockResolvedValue({ supported: false, enabled: false });
+    render(<MobileShell settings={settings} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(fakeApi.autofillStatus).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Autofill" })).not.toBeInTheDocument();
   });
 });

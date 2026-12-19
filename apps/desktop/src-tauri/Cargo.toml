@@ -48,6 +48,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 webpki-roots = "1"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-fs = "2"
+tauri-plugin-myvault-android = { path = "plugins/myvault-android" }
 
 [dev-dependencies]
 myvault-core = { path = "../../../crates/myvault-core", features = ["testing"] }
