@@ -43,7 +43,7 @@ One-time repository setup (Settings > Secrets and variables > Actions > Variable
 
 | Name | Kind | Value |
 | --- | --- | --- |
-| `MYVAULT_SYNC_URL` | variable | the `https://` URL of the sync server. Builds bake it in, and the workflow stops if it is unset or not https. |
+| `MYVAULT_SYNC_URL` | variable | the sync server URL, scheme and host only (`https://vault.example.com`). Builds bake it in. The workflow stops if it is unset, or is `http://` for anything but a private-network host (`localhost`, `10.x`, `192.168.x`, `172.16-31.x`, `*.local`); such a build only works on that network and the run prints a warning. |
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | the updater private key (the file's contents, or its path in a local build). |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | its password. |
 
