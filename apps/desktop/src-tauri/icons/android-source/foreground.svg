@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>MyVault Android foreground</title>
+  <defs></defs>
+  <g transform="translate(512 512) scale(0.96) translate(-512 -512)"><g fill="#112534" stroke="#112534" stroke-width="26" stroke-linejoin="round">
+      <circle cx="512" cy="406" r="170" stroke="none"/>
+      <path d="M452 548 H572 L636 770 H388 Z"/>
+    </g>
+    <g fill="none" stroke="#b3e7fd" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M438 330 L506 406 L438 482"/>
+      <path d="M548 484 H622"/>
+    </g></g>
+</svg>
