@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>MyVault Android monochrome</title>
+  <defs><mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <g fill="none" stroke="#000" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"><path d="M438 330 L506 406 L438 482"/><path d="M548 484 H622"/></g>
+    </mask></defs>
+  <g mask="url(#cut)" transform="translate(512 512) scale(0.96) translate(-512 -512)" fill="#000" stroke="#000" stroke-width="26" stroke-linejoin="round">
+    <circle cx="512" cy="406" r="170" stroke="none"/><path d="M452 548 H572 L636 770 H388 Z"/>
+  </g>
+</svg>
