@@ -12,7 +12,7 @@
 | 7.5 add and edit screens | `feature/mobile-item-editor` | built and run on the emulator; awaiting review |
 | 7.6 generator and settings tabs | `feature/mobile-settings` | built and run on the emulator; awaiting review |
 | 7.7 biometric unlock | `feature/android-biometric-unlock` | built and run on the emulator; awaiting review |
-| 7.8 autofill matching core | `feature/autofill-matching` | todo |
+| 7.8 autofill matching core | `feature/autofill-matching` | built and run on the emulator; awaiting review |
 | 7.9 Android AutofillService | `feature/android-autofill` | todo |
 | 7.10 release build | `chore/android-release` | todo |
 
@@ -225,6 +225,25 @@ tests only.
 `autofill_candidates` (names and usernames only) and `autofill_fill` (result goes to
 the plugin). Table tests: look-alike domains, subdomains, IP hosts, `http:`, package
 names.
+
+Built as: `src-tauri/src/autofill.rs` (no Android in it) with `commands/autofill.rs`.
+`Request` is what Kotlin read off the screen: the calling package (from the system), the
+web domain and scheme, and whether the fields sit in a cross-origin frame. A web domain is
+believed only from a package in the shipped browser list (exact names); from any other app
+it is dropped and the asker is the app. Matching uses the public suffix list (`psl`, private
+suffixes included, as the extension's `tldts` does): exact host first, then the same
+registrable domain; IP addresses, `localhost` and bare suffixes match only the same host;
+`https` logins never match an `http` page; a missing scheme counts as not secure; `androidapp://`
+entries never match a web page and a package matches only itself. `autofill_candidates`
+returns names, usernames and why each matched (plus search results when a query is given);
+`autofill_fill` re-checks the caution rule (`http` or cross-origin needs `confirmed`), decrypts
+in Rust and passes the login to the plugin's `autofillDeliver`, which keeps it in memory for
+one use for at most a minute (`FillHandoff`, taken by the 7.9 activity); the webview gets
+nothing back. `autofill_remember_app` adds `androidapp://<package>` to a login, taking the
+package from the request and checking its shape. Not done here: the Kotlin side that reads the
+screen and consumes `FillHandoff` (7.9), and TypeScript wrappers (the picker is 7.9). Addresses
+saved in Unicode are not converted to punycode, so they match only if saved as the browser
+reports them.
 
 **7.9 Android AutofillService.** Rewrite `MyVaultAutofillService.kt`: field parsing,
 locked dataset, `AutofillActivity`, save flow, inline suggestions on Android 11+.

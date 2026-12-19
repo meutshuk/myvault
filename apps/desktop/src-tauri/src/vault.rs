@@ -278,6 +278,49 @@ pub fn list_items(conn: &Connection, session: &VaultSession) -> Result<Vec<ItemI
     Ok(entries)
 }
 
+/// What matching needs to know about a login: no password, no notes, no one-time secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginRef {
+    pub id: String,
+    pub name: String,
+    pub username: String,
+    pub urls: Vec<String>,
+    pub favorite: bool,
+    pub icon: Option<String>,
+}
+
+/// Every login, for the autofill matcher. Other item types and items from a newer app that
+/// this build cannot read are left out, as in `list_items`.
+pub fn list_logins(conn: &Connection, session: &VaultSession) -> Result<Vec<LoginRef>> {
+    let key = session.key()?;
+    let mut logins = Vec::new();
+    for record in storage::list_items(conn, false)? {
+        if record.item_type != myvault_core::item::ITEM_TYPE_LOGIN {
+            continue;
+        }
+        match decrypt_payload(key, &record) {
+            Ok(ItemPayload::Login {
+                name,
+                username,
+                urls,
+                meta,
+                ..
+            }) => logins.push(LoginRef {
+                id: record.id.clone(),
+                name,
+                username,
+                urls,
+                favorite: meta.favorite,
+                icon: meta.icon,
+            }),
+            Ok(_) => {}
+            Err(AppError::Serde(_)) => crate::logging::event("item-skipped"),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(logins)
+}
+
 /// Loads an item, changes its organisation data, and saves it again. Saving bumps the
 /// version and marks it dirty, so the change syncs like any other edit. The secrets
 /// are decrypted and re-encrypted here and never leave Rust.

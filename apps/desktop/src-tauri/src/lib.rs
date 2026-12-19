@@ -2,6 +2,7 @@ mod attachments;
 mod clipboard;
 mod commands;
 pub use myvault_core::{card, generator, totp};
+mod autofill;
 mod crypto;
 mod device_unlock;
 mod error;
@@ -138,6 +139,9 @@ pub fn run() {
         commands::vault_status,
         commands::autofill::autofill_status,
         commands::autofill::autofill_open_settings,
+        commands::autofill::autofill_candidates,
+        commands::autofill::autofill_fill,
+        commands::autofill::autofill_remember_app,
         commands::device_unlock::device_unlock_status,
         commands::device_unlock::device_unlock_enable,
         commands::device_unlock::device_unlock_disable,
