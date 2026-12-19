@@ -454,6 +454,131 @@ describe("save and update prompts", () => {
   });
 });
 
+describe("generating a password for a sign-up form", () => {
+  const signup = "https://new.example.test/join";
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  type Generated = { token: string; itemId: string; saved: "created" | "updated" | "failed"; name: string };
+  const generate = (extra: Record<string, unknown> = {}, sender: object = page(signup)) =>
+    ask({ type: "generate_for_field", username: "", ...extra }, sender) as Promise<{ ok: true; data: Generated } | { ok: false; error: string }>;
+  const redeem = async (made: Generated, sender: object = page(signup)) => (await ask({ type: "fill_request", itemId: made.itemId, token: made.token }, sender)) as { ok: boolean; data?: { kind: string; password: string }; error?: string };
+  const made = async (extra: Record<string, unknown> = {}, sender?: object) => {
+    const reply = await generate(extra, sender);
+    if (!reply.ok) throw new Error(`generate failed: ${reply.error}`);
+    return reply.data;
+  };
+
+  it("saves a new login for the site at once and hands the password over once, with a token", async () => {
+    const before = stack.items.list().length;
+    const reply = await made({ username: "alex@new.test", hints: { site_name: "Newco" }, icon: PNG });
+    expect(reply).toMatchObject({ saved: "created", name: "Newco" });
+    expect(stack.items.list()).toHaveLength(before + 1);
+    const view = await stack.items.view(reply.itemId);
+    expect(view).toMatchObject({ type: "login", name: "Newco", username: "alex@new.test", urls: ["https://new.example.test"], icon: PNG });
+
+    const filled = await redeem(reply);
+    expect(filled).toEqual({ ok: true, data: { kind: "generated", password: view.password } });
+    expect(await redeem(reply)).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("never puts the password in the reply to the page's own request", async () => {
+    const reply = await generate();
+    const view = await stack.items.view((reply as { data: Generated }).data.itemId);
+    expect(JSON.stringify(reply)).not.toContain(String(view.password));
+  });
+
+  it("makes a strong password: 20 characters with every kind of character", async () => {
+    const reply = await made();
+    const { password } = (await redeem(reply)).data!;
+    expect(password).toHaveLength(20);
+    expect(password).toMatch(/[A-Z]/);
+    expect(password).toMatch(/[a-z]/);
+    expect(password).toMatch(/[0-9]/);
+    expect(password).toMatch(/[^A-Za-z0-9]/);
+    expect((await made()).itemId).not.toBe("");
+  });
+
+  it("a second click on the same site replaces that login's password instead of adding another", async () => {
+    const first = await made({ hints: { site_name: "Newco" } });
+    const count = stack.items.list().length;
+    const firstPassword = (await redeem(first)).data!.password;
+    const second = await made();
+    expect(second).toMatchObject({ saved: "updated", itemId: first.itemId, name: "Newco" });
+    expect(stack.items.list()).toHaveLength(count);
+    const secondPassword = (await redeem(second)).data!.password;
+    expect(secondPassword).not.toBe(firstPassword);
+    expect((await stack.items.view(first.itemId)).password).toBe(secondPassword);
+  });
+
+  it("fills in the username on that login if it had none and the person has typed one since", async () => {
+    const first = await made();
+    expect(stack.items.list().find((e) => e.id === first.itemId)!.username ?? "").toBe("");
+    await made({ username: "alex@new.test" });
+    expect((await stack.items.view(first.itemId)).username).toBe("alex@new.test");
+    await made({ username: "someone-else@new.test" });
+    expect((await stack.items.view(first.itemId)).username).toBe("alex@new.test");
+  });
+
+  it("another site, another tab, or half an hour later each get their own login", async () => {
+    const first = await made();
+    expect((await made({}, page("https://other.example.test/join"))).itemId).not.toBe(first.itemId);
+    expect((await made({}, page(signup, 8))).itemId).not.toBe(first.itemId);
+    clock += 31 * 60_000;
+    const later = await made();
+    expect(later.itemId).not.toBe(first.itemId);
+    expect(later.saved).toBe("created");
+  });
+
+  it("is refused while locked or signed out, and saves nothing", async () => {
+    const before = stack.items.list().length;
+    await stack.session.lock();
+    expect(await generate()).toEqual({ ok: false, error: "locked" });
+    await stack.session.unlock(ACCOUNT.password);
+    await stack.items.loadIndex();
+    expect(stack.items.list()).toHaveLength(before);
+    await stack.session.signOut();
+    expect(await generate()).toEqual({ ok: false, error: "locked" });
+  });
+
+  it("the token belongs to the frame and tab that asked, and expires", async () => {
+    const reply = await made();
+    expect(await redeem(reply, page(signup, 99))).toEqual({ ok: false, error: "forbidden" });
+    const again = await made();
+    expect(await redeem(again, page(signup, 7, 4))).toEqual({ ok: false, error: "forbidden" });
+    const slow = await made();
+    clock += FILL_TOKEN_LIFETIME_MS + 1;
+    expect(await redeem(slow)).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("a token for a generated password cannot be used to read a saved login, nor the other way round", async () => {
+    const reply = await made();
+    expect(await ask({ type: "fill_request", itemId: LOGIN.id, token: reply.token }, page(loginUrl))).toEqual({ ok: false, error: "forbidden" });
+    const token = await (async () => {
+      await ask({ type: "open_menu", kind: "login", rect }, page(loginUrl));
+      await ask({ type: "menu_pick", itemId: LOGIN.id }, inlineMenu(7));
+      return (deliver.mock.calls.at(-1)![2] as { token: string }).token;
+    })();
+    expect(await ask({ type: "fill_request", itemId: reply.itemId, token }, page(signup))).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("only a page's content script can ask, and bad input is refused or cut down", async () => {
+    expect(await ask({ type: "generate_for_field", username: "" }, popup)).toEqual({ ok: false, error: "bad_message" });
+    expect(await ask({ type: "generate_for_field", username: "" }, other)).toEqual({ ok: false, error: "forbidden" });
+    expect(await ask({ type: "generate_for_field", username: 5 }, page(signup))).toEqual({ ok: false, error: "bad_message" });
+    const long = await made({ username: "u".repeat(5000), hints: { site_name: 42 }, icon: "https://x.test/i.ico" });
+    const view = await stack.items.view(long.itemId);
+    expect(String(view.username)).toHaveLength(512);
+    expect(view.name).toBe("example.test");
+    expect(view.icon ?? null).toBeNull();
+  });
+
+  it("still fills the page if the vault could not store it, and says so", async () => {
+    vi.spyOn(stack.items, "create").mockRejectedValueOnce(new Error("disk full"));
+    const reply = await made();
+    expect(reply).toMatchObject({ saved: "failed", itemId: "" });
+    expect((await redeem(reply)).data?.password).toHaveLength(20);
+  });
+});
+
 describe("autofill from the popup, the shortcut and the right-click menu", () => {
   it("the popup fills the open tab's top frame", async () => {
     expect(await ask({ type: "autofill_tab", itemId: LOGIN.id, tabId: 7 }, popup)).toEqual({ ok: true, data: null });
