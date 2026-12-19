@@ -33,6 +33,12 @@ First public release.
   Apple or Microsoft, so macOS asks for right-click > Open on the first launch and Windows
   shows a SmartScreen notice.
 
+### Known limits of this build
+
+- It is built for one sync server on a private network (plain `http://`), so it only signs in
+  and syncs on that network. A build for a public server needs an `https://` URL in the release
+  settings (`docs/RELEASING.md`).
+
 ### Not in this release
 
 - The Android app is not built or published yet.
