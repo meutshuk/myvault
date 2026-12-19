@@ -299,6 +299,71 @@ describe("save and update prompts", () => {
     expect(await ask({ type: "bar_save" }, bar())).toEqual({ ok: false, error: "forbidden" });
   });
 
+  describe("after a password was generated for the sign-up form", () => {
+    const join = "https://new.example.test/join";
+    /** Clicks the generate icon, as the page's content script would, and returns what was kept. */
+    async function generated(extra: Record<string, unknown> = {}) {
+      const made = ((await ask({ type: "generate_for_field", username: "", ...extra }, page(join))) as { data: { itemId: string; token: string } }).data;
+      const filled = (await ask({ type: "fill_request", itemId: made.itemId, token: made.token }, page(join))) as { data: { password: string } };
+      return { itemId: made.itemId, password: filled.data.password };
+    }
+    const countLogins = () => stack.items.list().filter((entry) => entry.item_type === "login").length;
+    const barShown = async (tab = 7, url = join) => ((await ask({ type: "frame_context" }, page(url, tab))) as { data: { bar: boolean } }).data.bar;
+
+    it("the username typed after the password is put on that login, with no second login and no bar", async () => {
+      const { itemId, password } = await generated();
+      const count = countLogins();
+      await submit({ username: "alex@new.test", password }, page(join));
+      expect(countLogins()).toBe(count);
+      expect((await stack.items.view(itemId)).username).toBe("alex@new.test");
+      expect(await barShown()).toBe(false);
+      expect(await ask({ type: "bar_state" }, bar())).toEqual({ ok: false, error: "forbidden" });
+    });
+
+    it("a password-only step, with no username to add, offers nothing either", async () => {
+      const { password } = await generated({ username: "alex@new.test" });
+      const count = countLogins();
+      await submit({ username: "", password }, page(join));
+      expect(countLogins()).toBe(count);
+      expect(await barShown()).toBe(false);
+    });
+
+    it("the same username and password is already saved: nothing to offer", async () => {
+      const { password } = await generated({ username: "alex@new.test" });
+      await submit({ username: "alex@new.test", password }, page(join));
+      expect(await barShown()).toBe(false);
+    });
+
+    it("a different username with that password is a different login, so it is still offered", async () => {
+      const { itemId, password } = await generated({ username: "alex@new.test" });
+      await submit({ username: "sam@new.test", password }, page(join));
+      expect(await barShown()).toBe(true);
+      expect(await ask({ type: "bar_state" }, bar())).toMatchObject({ ok: true, data: { mode: "save", username: "sam@new.test" } });
+      expect((await stack.items.view(itemId)).username).toBe("alex@new.test");
+    });
+
+    it("only a login with that very password and no username is taken: another password, or another site, is not", async () => {
+      const { itemId } = await generated();
+      await submit({ username: "alex@new.test", password: "typed-by-hand-1" }, page(join));
+      expect((await stack.items.view(itemId)).username).toBe("");
+      expect(await barShown()).toBe(true);
+
+      await ask({ type: "bar_dismiss" }, bar());
+      const mine = (await stack.items.view(itemId)).password;
+      await submit({ username: "alex@new.test", password: String(mine) }, page("https://elsewhere.other.test/join", 9));
+      expect((await stack.items.view(itemId)).username).toBe("");
+      expect(await barShown(9, "https://elsewhere.other.test/join")).toBe(true);
+    });
+
+    it("does not touch a login that already has a username", async () => {
+      const entry = stack.items.list().find((e) => e.id === LOGIN.id)!;
+      const password = String((await stack.items.view(LOGIN.id)).password);
+      await submit({ username: "someone-new@example.test", password }, page(loginUrl));
+      expect((await stack.items.view(LOGIN.id)).username).toBe(entry.username);
+      expect(await barShown(7, loginUrl)).toBe(true);
+    });
+  });
+
   describe("naming the saved login", () => {
     const save = async (over: Record<string, unknown> = {}, url = shop) => {
       await submit(over, page(url));
