@@ -20,9 +20,11 @@ type Props = {
   copyClearSecs: number;
   items: ItemIndexEntry[];
   folders?: FolderEntry[];
-  onEdit: (payload: ItemPayload) => void;
+  /** Left out where editing is not offered. */
+  onEdit?: (payload: ItemPayload) => void;
   onDeleted: () => void;
-  onConnect: (id: string) => void;
+  /** Left out where there is no terminal. */
+  onConnect?: (id: string) => void;
   /** The item was changed here, such as starring it, so the list should reload. */
   onChanged?: () => void;
   /** Open another item, such as the key an SSH host signs in with. */
@@ -152,7 +154,7 @@ export function ItemDetail({
         kind={kind}
         folderName={folderName}
         onToggleFavorite={() => void toggleFavorite()}
-        onEdit={() => onEdit(payload)}
+        onEdit={onEdit ? () => onEdit(payload) : undefined}
         onDelete={() => setConfirmingDelete(true)}
       />
 

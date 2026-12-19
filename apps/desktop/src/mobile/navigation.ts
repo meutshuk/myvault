@@ -25,6 +25,18 @@ export type NavAction =
   | { type: "push"; route: Route }
   | { type: "back" };
 
+const ITEM_PREFIX = "item:";
+
+/** The screen for one vault item, opened from the list. */
+export function itemRoute(id: string, title: string): Route {
+  return { id: `${ITEM_PREFIX}${id}`, title };
+}
+
+/** The item a route shows, or null for any other screen. */
+export function itemIdOf(route: Route): string | null {
+  return route.id.startsWith(ITEM_PREFIX) ? route.id.slice(ITEM_PREFIX.length) : null;
+}
+
 export function rootOf(tab: Tab): Route {
   return { id: `${tab}-root`, title: TAB_TITLES[tab] };
 }

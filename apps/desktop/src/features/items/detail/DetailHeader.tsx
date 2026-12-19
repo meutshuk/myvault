@@ -11,7 +11,8 @@ type Props = {
   kind: string;
   folderName: string | null;
   onToggleFavorite: () => void;
-  onEdit: () => void;
+  /** Left out to hide the Edit button. */
+  onEdit?: () => void;
   onDelete: () => void;
 };
 
@@ -35,10 +36,12 @@ export function DetailHeader({ item, kind, folderName, onToggleFavorite, onEdit,
       </div>
       <div className="detail-actions">
         <FavoriteButton favorite={item.favorite ?? false} onToggle={onToggleFavorite} />
-        <Button size="small" onClick={onEdit}>
-          <Icon name="edit" size={16} />
-          Edit
-        </Button>
+        {onEdit && (
+          <Button size="small" onClick={onEdit}>
+            <Icon name="edit" size={16} />
+            Edit
+          </Button>
+        )}
         <IconButton
           icon="trash"
           label={`Delete ${kind.toLowerCase()}…`}

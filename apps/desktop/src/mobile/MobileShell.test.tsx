@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let backHandler: (() => void) | null = null;
@@ -16,17 +16,47 @@ vi.mock("@tauri-apps/api/app", () => ({
 vi.mock("../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/ipc")>();
   const { fakeApi } = await import("../test/fakeIpc");
-  return { ...actual, api: fakeApi };
+  return {
+    ...actual,
+    api: fakeApi,
+    onSyncCompleted: vi.fn().mockResolvedValue(() => {}),
+    onSyncFailed: vi.fn().mockResolvedValue(() => {}),
+  };
 });
 
+import type { ItemIndexEntry } from "../lib/ipc";
 import { fakeApi, resetFakeApi } from "../test/fakeIpc";
 import { MobileShell } from "./MobileShell";
+
+const entry = (over: Partial<ItemIndexEntry> & Pick<ItemIndexEntry, "id" | "name">): ItemIndexEntry => ({
+  item_type: "login",
+  username: null,
+  subtitle: null,
+  updated_at: "2026-12-01T10:00:00Z",
+  ...over,
+});
+
+const ITEMS: ItemIndexEntry[] = [
+  entry({ id: "1", name: "AWS Root Console", username: "ops@acme.dev", favorite: true, updated_at: "2026-12-05T10:00:00Z" }),
+  entry({ id: "2", name: "prod-eu-1.internal", item_type: "ssh_host", subtitle: "deploy@10.24.8.12:2222", folder_id: "f1" }),
+  entry({ id: "3", name: "Production DB Recovery Codes", item_type: "note" }),
+];
 
 beforeEach(() => {
   resetFakeApi();
   backHandler = null;
   unregister.mockClear();
   exit.mockClear();
+  fakeApi.itemList.mockResolvedValue(ITEMS);
+  fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Production" }]);
+  fakeApi.itemGet.mockResolvedValue({
+    type: "login",
+    name: "AWS Root Console",
+    username: "ops@acme.dev",
+    password: "s3cret",
+    urls: ["aws.amazon.com"],
+    notes: "",
+  });
 });
 
 const pressBack = async () => {
@@ -34,11 +64,15 @@ const pressBack = async () => {
   act(() => backHandler?.());
 };
 
+const rows = () => document.querySelectorAll(".m-row");
+
 describe("MobileShell", () => {
-  it("opens on the vault tab with no back arrow", () => {
+  it("opens on the vault tab with a menu button and no back arrow", async () => {
     render(<MobileShell onLocked={() => {}} />);
     expect(screen.getByRole("heading", { name: "Vault", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    await screen.findByText("All items (3)");
   });
 
   it("switches tabs from the bottom bar", () => {
@@ -74,5 +108,105 @@ describe("MobileShell", () => {
     await waitFor(() => expect(backHandler).not.toBeNull());
     unmount();
     await waitFor(() => expect(unregister).toHaveBeenCalled());
+  });
+});
+
+describe("MobileShell vault list", () => {
+  it("lists items newest first with what each one is", async () => {
+    render(<MobileShell onLocked={() => {}} />);
+    await screen.findByText("All items (3)");
+    expect([...rows()].map((row) => row.querySelector(".m-row-name")?.textContent)).toEqual([
+      "AWS Root Console",
+      "prod-eu-1.internal",
+      "Production DB Recovery Codes",
+    ]);
+    expect(within(rows()[0] as HTMLElement).getByRole("img", { name: "Favorite" })).toBeInTheDocument();
+    expect(rows()[1]).toHaveTextContent("deploy@10.24.8.12:2222");
+  });
+
+  it("filters as you type and offers to clear a search with no match", async () => {
+    render(<MobileShell onLocked={() => {}} />);
+    await screen.findByText("All items (3)");
+
+    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "recovery" } });
+    expect(screen.getByText("All items (1)")).toBeInTheDocument();
+    expect(screen.getByText("Search results")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "zzz" } });
+    expect(screen.getByText(/Nothing matches/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all items" }));
+    expect(screen.getByText("All items (3)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Search items")).toHaveValue("");
+  });
+
+  it("says so when the vault is empty", async () => {
+    fakeApi.itemList.mockResolvedValue([]);
+    render(<MobileShell onLocked={() => {}} />);
+    expect(await screen.findByText("Your vault is empty")).toBeInTheDocument();
+  });
+
+  it("picks a section or a folder from the menu", async () => {
+    render(<MobileShell onLocked={() => {}} />);
+    await screen.findByText("All items (3)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const drawer = screen.getByRole("dialog", { name: "Vault sections" });
+    expect(within(drawer).getByRole("button", { name: /Favorites\s*1/ })).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole("button", { name: /Secure notes/ }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Secure notes (1)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("button", { name: /Production\s*1/ }));
+    expect(screen.getByText("Production (1)")).toBeInTheDocument();
+    expect(rows()[0]).toHaveTextContent("prod-eu-1.internal");
+  });
+
+  it("closes the menu with the back button before doing anything else", async () => {
+    render(<MobileShell onLocked={() => {}} />);
+    await screen.findByText("All items (3)");
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    await pressBack();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(exit).not.toHaveBeenCalled();
+  });
+});
+
+describe("MobileShell item", () => {
+  it("opens an item with copy actions but no Edit or Connect, and keeps the search on return", async () => {
+    render(<MobileShell onLocked={() => {}} />);
+    await screen.findByText("All items (3)");
+    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "aws" } });
+
+    fireEvent.click(rows()[0] as HTMLElement);
+    expect(await screen.findByRole("heading", { name: "AWS Root Console", level: 1, hidden: false })).toBeInTheDocument();
+    expect(fakeApi.itemGet).toHaveBeenCalledWith("1");
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /connect/i })).not.toBeInTheDocument();
+
+    await pressBack();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Search items")).toHaveValue("aws");
+    expect(screen.getByText("All items (1)")).toBeInTheDocument();
+  });
+
+  it("copies a field through the Rust core and returns to the list after a delete", async () => {
+    fakeApi.itemCopyField.mockResolvedValue(undefined);
+    fakeApi.itemDelete.mockResolvedValue(undefined);
+    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60 }} onLocked={() => {}} />);
+    await screen.findByText("All items (3)");
+    fireEvent.click(rows()[0] as HTMLElement);
+    await screen.findByText("ops@acme.dev", { selector: ".value-main *, .value-main" }).catch(() => null);
+
+    fireEvent.click(await screen.findByRole("button", { name: /copy password/i }));
+    await waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "password"));
+    expect(await screen.findByText(/clears in 30 s/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /delete login/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete login" }));
+    await waitFor(() => expect(fakeApi.itemDelete).toHaveBeenCalledWith("1"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument());
   });
 });

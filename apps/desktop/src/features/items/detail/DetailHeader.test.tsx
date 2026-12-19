@@ -62,3 +62,11 @@ describe("DetailHeader", () => {
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("DetailHeader without editing", () => {
+  it("hides the Edit button when no handler is given", () => {
+    setup({ onEdit: undefined });
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete secure note/i })).toBeInTheDocument();
+  });
+});
