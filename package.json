@@ -15,7 +15,7 @@
     "typecheck": "pnpm --filter @myvault/desktop typecheck",
     "version:check": "node scripts/version.mjs check",
     "version:set": "node scripts/version.mjs set",
-    "test:scripts": "node --test scripts/version.test.mjs",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "server:dev": "uv run --directory apps/server uvicorn app.main:app --reload --port 8000",
     "server:test": "uv run --directory apps/server pytest",
     "extension:dev": "pnpm --filter @myvault/extension dev",
