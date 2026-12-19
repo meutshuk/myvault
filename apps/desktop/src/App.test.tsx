@@ -53,6 +53,7 @@ describe("App", () => {
       auto_lock_secs: 300,
       clipboard_clear_secs: 45,
       auto_sync_secs: 60,
+      auto_update_check: true,
     });
 
     render(<App />);
@@ -72,6 +73,7 @@ describe("App", () => {
       auto_lock_secs: 300,
       clipboard_clear_secs: 45,
       auto_sync_secs: 60,
+      auto_update_check: true,
     });
 
     render(<App />);

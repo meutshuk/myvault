@@ -21,6 +21,7 @@ pub mod sync;
 mod sync_attachments;
 #[cfg(test)]
 mod test_support;
+pub mod update;
 
 #[tauri::command]
 pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {

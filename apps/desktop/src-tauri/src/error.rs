@@ -57,6 +57,10 @@ pub enum AppError {
     EmailNotConfigured,
     #[error("this account belongs to a different vault on this device")]
     VaultMismatch,
+    #[error("could not check for updates")]
+    UpdateCheck,
+    #[error("the update could not be installed")]
+    UpdateInstall,
     #[error("internal error")]
     Internal,
 }

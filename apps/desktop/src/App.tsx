@@ -15,8 +15,18 @@ import {
 import { ErrorText } from "./components/ErrorText";
 import { isAndroid } from "./lib/platform";
 import { MobileShell } from "./mobile/MobileShell";
+import { UpdateNotice } from "./features/update/UpdateNotice";
 
 export default function App() {
+  return (
+    <>
+      <AppContent />
+      <UpdateNotice />
+    </>
+  );
+}
+
+function AppContent() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);

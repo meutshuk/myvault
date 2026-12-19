@@ -35,7 +35,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
 import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
 import { VaultShell } from "./VaultShell";
 
-const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
+const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: true };
 
 beforeEach(() => {
   resetFakeApi();

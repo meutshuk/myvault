@@ -161,6 +161,8 @@ pub fn run() {
         commands::generator_generate,
         commands::settings_get,
         commands::settings_set,
+        commands::update::update_check,
+        commands::update::update_install,
         commands::ssh::ssh_key_generate,
         commands::ssh::ssh_key_import,
         commands::ssh::ssh_connect,
@@ -193,6 +195,10 @@ pub fn run() {
     ];
 
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Desktop only. The feed URL and key come from tauri.conf.json; the webview is granted
+    // no updater permission and goes through `update_check` / `update_install` instead.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())

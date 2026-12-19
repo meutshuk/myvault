@@ -3,6 +3,8 @@ import type { Settings } from "../../lib/ipc";
 import { RecoveryKitCard } from "../recovery/RecoveryKitCard";
 import { ChangePassword } from "./ChangePassword";
 import { ErrorText } from "../../components/ErrorText";
+import { isAndroid } from "../../lib/platform";
+import { UpdateSettings } from "../update/UpdateSettings";
 
 type Props = {
   settings: Settings;
@@ -33,8 +35,10 @@ const AUTO_SYNC_CHOICES = [
   { value: 900, label: "Every 15 minutes" },
 ];
 
+type NumericKey = "auto_lock_secs" | "clipboard_clear_secs" | "auto_sync_secs";
+
 type Row = {
-  key: keyof Settings;
+  key: NumericKey;
   label: string;
   help: string;
   choices: { value: number; label: string }[];
@@ -66,9 +70,9 @@ export function SettingsPanel({ settings, onSave }: Props) {
   const [values, setValues] = useState<Settings>(settings);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
-  async function change(key: keyof Settings, value: number) {
+  async function change(patch: Partial<Settings>) {
     const previous = values;
-    const next = { ...values, [key]: value };
+    const next = { ...values, ...patch };
     setValues(next);
     setStatus("saving");
     try {
@@ -98,7 +102,7 @@ export function SettingsPanel({ settings, onSave }: Props) {
               id={`setting-${row.key}`}
               className="input"
               value={values[row.key]}
-              onChange={(event) => void change(row.key, Number(event.target.value))}
+              onChange={(event) => void change({ [row.key]: Number(event.target.value) })}
             >
               {row.choices.map((choice) => (
                 <option key={choice.value} value={choice.value}>
@@ -118,6 +122,17 @@ export function SettingsPanel({ settings, onSave }: Props) {
       </p>
       <RecoveryKitCard />
       <ChangePassword />
+      {!isAndroid() && (
+        <section className="settings-subsection" aria-labelledby="updates-title">
+          <h3 id="updates-title" className="settings-subsection-title">
+            Updates
+          </h3>
+          <UpdateSettings
+            autoCheck={values.auto_update_check}
+            onAutoCheckChange={(value) => void change({ auto_update_check: value })}
+          />
+        </section>
+      )}
     </section>
   );
 }

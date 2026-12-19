@@ -41,6 +41,7 @@ printpdf = { version = "0.13.2", default-features = false }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 arboard = "3.6.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "query"] }
+tauri-plugin-updater = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "rustls-no-provider"] }

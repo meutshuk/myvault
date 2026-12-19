@@ -137,6 +137,14 @@ export type Settings = {
   auto_lock_secs: number;
   clipboard_clear_secs: number;
   auto_sync_secs: number;
+  /** Look for a newer version at launch (desktop). */
+  auto_update_check: boolean;
+};
+
+/** A newer version the signed release feed offers. */
+export type UpdateInfo = {
+  version: string;
+  notes: string | null;
 };
 
 export type PasswordOptions = {
@@ -297,6 +305,12 @@ export const api = {
 
   settingsGet: () => invoke<Settings>("settings_get"),
   settingsSet: (settings: Settings) => invoke<void>("settings_set", { settings }),
+
+  appVersion: () => invoke<{ name: string; version: string }>("app_info").then((info) => info.version),
+  /** Asks the release feed for a newer version; null when this one is current. */
+  updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  /** Downloads, verifies and installs the newer version, then restarts locked. */
+  updateInstall: () => invoke<void>("update_install"),
 
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   accountConnect: (
