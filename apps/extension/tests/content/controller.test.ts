@@ -104,6 +104,182 @@ describe("the icon", () => {
   });
 });
 
+describe("the generate icon", () => {
+  const SIGNUP = '<form><input name="email" type="email"><input type="password" autocomplete="new-password" name="pw"><input type="password" autocomplete="new-password" name="pw2"></form>';
+  const PASSWORD = "Gen#rated-Pass-12345";
+  const value = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value;
+
+  /** A background that knows the generate flow: ask, then redeem the token. */
+  function background(over: { generate?: unknown; fill?: unknown } = {}) {
+    return vi.fn(async (message: unknown) => {
+      const { type } = message as { type: string };
+      if (type === "generate_for_field") return over.generate ?? { ok: true, data: { token: "tok-1", itemId: "item-1", saved: "created", name: "Acme" } };
+      if (type === "fill_request") return over.fill ?? { ok: true, data: { kind: "generated", password: PASSWORD } };
+      return { ok: true, data: null };
+    });
+  }
+  const run = (html = SIGNUP, over: { generate?: unknown; fill?: unknown; copy?: Env["copy"] } = {}) => {
+    const send = background(over);
+    const copy = vi.fn(over.copy ?? (async () => true));
+    const made = setup(html, { send: send as never, copy });
+    // What the generate flow said, leaving out the controller's own start-up messages.
+    const flow = () => send.mock.calls.map((c) => c[0] as { type: string }).filter((m) => m.type === "generate_for_field" || m.type === "fill_request");
+    return { ...made, send, copy, flow };
+  };
+
+  it("shows in a new-password box, where a sign-in form shows the key", () => {
+    const { controller } = run();
+    focus('input[name="pw"]');
+    expect(controller.iconKind).toBe("generate");
+    focus('input[name="pw2"]');
+    expect(controller.iconKind).toBe("generate");
+    focus('input[name="email"]');
+    expect(controller.iconKind).toBeNull();
+    controller.stop();
+    const login = setup(LOGIN);
+    focus('input[name="pw"]');
+    expect(login.controller.iconKind).toBe("login");
+    login.controller.stop();
+  });
+
+  it("shows on a sign-up whose first box never says it is new, and key on a change-password form's current box", () => {
+    const confirm = run('<form><input name="email"><input type="password" name="password"><input type="password" name="password_confirm"></form>');
+    focus('input[name="password"]');
+    expect(confirm.controller.iconKind).toBe("generate");
+    confirm.controller.stop();
+    const change = run('<form><input type="password" name="current"><input type="password" autocomplete="new-password" name="next"></form>');
+    focus('input[name="current"]');
+    expect(change.controller.iconKind).toBe("login");
+    focus('input[name="next"]');
+    expect(change.controller.iconKind).toBe("generate");
+    change.controller.stop();
+  });
+
+  it("asks the background for a password, fills every new-password box, copies it and says so", async () => {
+    const { controller, flow, copy } = run();
+    document.querySelector<HTMLInputElement>('input[name="email"]')!.value = "alex@acme.dev";
+    focus('input[name="pw"]');
+    await controller.generateHere();
+
+    expect(flow().map((m) => m.type)).toEqual(["generate_for_field", "fill_request"]);
+    expect(flow()[0]).toMatchObject({ type: "generate_for_field", username: "alex@acme.dev" });
+    expect(flow()[1]).toEqual({ type: "fill_request", itemId: "item-1", token: "tok-1" });
+    expect(value("pw")).toBe(PASSWORD);
+    expect(value("pw2")).toBe(PASSWORD);
+    expect(value("email")).toBe("alex@acme.dev");
+    expect(copy).toHaveBeenCalledWith(PASSWORD);
+    expect(controller.toastText).toMatch(/filled/i);
+    expect(controller.toastText).toMatch(/copied/i);
+    expect(controller.toastText).toMatch(/saved/i);
+    controller.stop();
+  });
+
+  it("never sends the password anywhere but into the page's boxes and the clipboard", async () => {
+    const { controller, send } = run();
+    focus('input[name="pw"]');
+    await controller.generateHere();
+    expect(JSON.stringify(send.mock.calls)).not.toContain(PASSWORD);
+    controller.stop();
+  });
+
+  it("tells the person when a second click replaced the saved password", async () => {
+    const { controller } = run(SIGNUP, { generate: { ok: true, data: { token: "t2", itemId: "item-1", saved: "updated", name: "Acme" } } });
+    focus('input[name="pw"]');
+    await controller.generateHere();
+    expect(controller.toastText).toMatch(/replaced|updated/i);
+    controller.stop();
+  });
+
+  it("when the vault could not keep it, still fills and copies, and warns", async () => {
+    const { controller, copy } = run(SIGNUP, { generate: { ok: true, data: { token: "t3", itemId: "", saved: "failed", name: "Acme" } } });
+    focus('input[name="pw"]');
+    await controller.generateHere();
+    expect(value("pw")).toBe(PASSWORD);
+    expect(copy).toHaveBeenCalled();
+    expect(controller.toastText).toMatch(/not saved|couldn't save|could not save/i);
+    controller.stop();
+  });
+
+  it("when the clipboard refuses, still fills and says it was not copied", async () => {
+    const { controller } = run(SIGNUP, { copy: async () => false });
+    focus('input[name="pw"]');
+    await controller.generateHere();
+    expect(value("pw")).toBe(PASSWORD);
+    expect(controller.toastText).toMatch(/not copied|couldn't copy|could not copy/i);
+    controller.stop();
+  });
+
+  it("while the vault is locked, fills nothing, copies nothing and says to unlock", async () => {
+    const { controller, copy } = run(SIGNUP, { generate: { ok: false, error: "locked" } });
+    focus('input[name="pw"]');
+    await controller.generateHere();
+    expect(value("pw")).toBe("");
+    expect(copy).not.toHaveBeenCalled();
+    expect(controller.toastText).toMatch(/unlock/i);
+    controller.stop();
+  });
+
+  it("fills nothing if the token is refused", async () => {
+    const { controller, copy } = run(SIGNUP, { fill: { ok: false, error: "forbidden" } });
+    focus('input[name="pw"]');
+    await controller.generateHere();
+    expect(value("pw")).toBe("");
+    expect(copy).not.toHaveBeenCalled();
+    controller.stop();
+  });
+
+  it("leaves a change-password form's current password alone", async () => {
+    const { controller } = run('<form><input type="password" name="current"><input type="password" autocomplete="new-password" name="next"><input type="password" name="confirm_new"></form>');
+    focus('input[name="next"]');
+    await controller.generateHere();
+    expect(value("current")).toBe("");
+    expect(value("next")).toBe(PASSWORD);
+    expect(value("confirm_new")).toBe(PASSWORD);
+    controller.stop();
+  });
+
+  it("does nothing when no generate icon is showing", async () => {
+    const { controller, flow } = run(LOGIN);
+    focus('input[name="pw"]');
+    expect(controller.iconKind).toBe("login");
+    await controller.generateHere();
+    expect(flow()).toEqual([]);
+    controller.stop();
+  });
+
+  it("makes no password when a script, not a person, clicks the icon", async () => {
+    const roots: ShadowRoot[] = [];
+    const attach = Element.prototype.attachShadow;
+    const spy = vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (this: Element, init: ShadowRootInit) {
+      const root = attach.call(this, init);
+      roots.push(root);
+      return root;
+    });
+    try {
+      const { controller, flow } = run();
+      focus('input[name="pw"]');
+      const button = roots.map((root) => root.querySelector("button")).find((b) => b?.getAttribute("aria-label") === "Generate a strong password");
+      expect(button).toBeTruthy();
+      button!.click(); // dispatched by script: isTrusted is false
+      await nextTick();
+      expect(flow()).toEqual([]);
+      expect(value("pw")).toBe("");
+      controller.stop();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("takes its note away when the controller stops", async () => {
+    const { controller } = run();
+    focus('input[name="pw"]');
+    await controller.generateHere();
+    expect(controller.toastText).not.toBeNull();
+    controller.stop();
+    expect(controller.toastText).toBeNull();
+  });
+});
+
 describe("the menu", () => {
   it("opens under the field after the icon is clicked, announcing itself to the background first", async () => {
     const { controller, send } = setup(LOGIN);

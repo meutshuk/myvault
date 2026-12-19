@@ -33,6 +33,15 @@ export function fillLogin(group: FormGroup, values: LoginValues): { username: bo
   return { username, password };
 }
 
+/**
+ * Puts a generated password in every new-password box of a sign-up or change-password form, so a
+ * confirm box matches. A current password is never touched. Returns how many boxes it filled.
+ */
+export function fillGenerated(group: FormGroup, password: string): number {
+  for (const element of group.newPassword) setValue(element, password);
+  return group.newPassword.length;
+}
+
 export type CardValues = {
   cardholder_name: string;
   number: string;
