@@ -1,0 +1,199 @@
+name: Release
+
+# Pushing a tag `vX.Y.Z` (or `vX.Y.Z-rc.1`) builds every artifact and publishes a GitHub
+# Release for it. The release stays a draft until every job has uploaded its files, so
+# nobody (including the in-app updater) sees a half-finished release.
+#
+# How to cut one: docs/RELEASING.md.
+#
+# Repository settings this workflow needs:
+#   variable MYVAULT_SYNC_URL   the https:// sync server baked into the builds
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  MYVAULT_SYNC_URL: ${{ vars.MYVAULT_SYNC_URL }}
+  WXT_MYVAULT_SYNC_URL: ${{ vars.MYVAULT_SYNC_URL }}
+
+jobs:
+  prepare:
+    name: Check the tag, draft the release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Sync server URL is set and is https
+        run: |
+          case "$MYVAULT_SYNC_URL" in
+            https://*) ;;
+            *) echo "::error::Set the repository variable MYVAULT_SYNC_URL to the https:// URL of the sync server (Settings > Secrets and variables > Actions > Variables)."; exit 1 ;;
+          esac
+
+      - name: Tag matches VERSION and has release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node scripts/version.mjs check
+          node scripts/release-notes.mjs "$TAG" > release-notes.md
+
+      - name: A final release comes from main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in
+            *-*) echo "Pre-release $TAG may come from any branch." ;;
+            *)
+              git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+                || { echo "::error::$TAG is a final release but its commit is not on main. Merge the release branch into main first."; exit 1; } ;;
+          esac
+
+      - name: Draft the release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=""
+          case "$TAG" in *-*) flags="--prerelease" ;; esac
+          gh release create "$TAG" --draft --verify-tag $flags \
+            --title "MyVault ${TAG#v}" --notes-file release-notes.md
+          # A draft has no tag endpoint yet, so find it in the list.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -n1)
+          test -n "$id"
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple silicon)
+            os: macos-latest
+            args: --target aarch64-apple-darwin
+          - name: macOS (Intel)
+            os: macos-latest
+            args: --target x86_64-apple-darwin
+          - name: Linux
+            os: ubuntu-22.04
+            args: ""
+          - name: Windows
+            os: windows-latest
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ startsWith(matrix.os, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+
+      - name: Install Linux build dependencies
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf
+
+      - run: pnpm install --frozen-lockfile
+
+      # MYVAULT_SYNC_URL (workflow env) is read by apps/desktop/src-tauri/build.rs.
+      # The updater signing key is added here by the updater change.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+  extension:
+    name: Browser extension (Chrome and Firefox zips)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+      - run: cargo install wasm-pack --locked
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sync URL is fixed at build time (WXT_MYVAULT_SYNC_URL, workflow env).
+      - run: pnpm --filter @myvault/extension zip
+      - run: pnpm --filter @myvault/extension zip:firefox
+
+      - name: Upload the zips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l apps/extension/.output/*.zip
+          gh release upload "$TAG" apps/extension/.output/*.zip --clobber
+
+  publish:
+    name: Checksums and publish
+    needs: [prepare, desktop, extension]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: SHA256SUMS of everything uploaded
+        run: |
+          mkdir assets && cd assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*'
+          rm -f SHA256SUMS.txt
+          sha256sum -- * > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+          gh release upload "$TAG" ../SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Publish
+        run: |
+          latest="--latest"
+          case "$TAG" in *-*) latest="" ;; esac
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false $latest

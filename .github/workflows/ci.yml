@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/version.mjs check
-      - run: node --test scripts/version.test.mjs
+      - run: node --test scripts/*.test.mjs
 
   desktop-frontend:
     name: Desktop - frontend
