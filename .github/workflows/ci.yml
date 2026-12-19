@@ -55,8 +55,10 @@ jobs:
         with:
           workspaces: .
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # The Android plugin only compiles for Android (it is a path dependency of the desktop
+      # crate there, so Cargo counts it as a workspace member), so skip it on this runner.
+      - run: cargo clippy --workspace --exclude tauri-plugin-myvault-android --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude tauri-plugin-myvault-android
       - name: WebAssembly tests (cross-compat with the native code)
         run: |
           cargo install wasm-pack --locked
