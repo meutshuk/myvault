@@ -7,7 +7,8 @@ name: Release
 # How to cut one: docs/RELEASING.md.
 #
 # Repository settings this workflow needs:
-#   variable MYVAULT_SYNC_URL            the https:// sync server baked into the builds
+#   variable MYVAULT_SYNC_URL            the sync server baked into the builds (https://, or http://
+#                                        for a private-network host; scripts/sync-url.mjs)
 #   secret   TAURI_SIGNING_PRIVATE_KEY   the updater key (apps/desktop updates are signed with it)
 #   secret   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 on:
@@ -40,12 +41,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: Sync server URL is set and is https
+      - name: Sync server URL is set and is safe to bake in
         run: |
-          case "$MYVAULT_SYNC_URL" in
-            https://*) ;;
-            *) echo "::error::Set the repository variable MYVAULT_SYNC_URL to the https:// URL of the sync server (Settings > Secrets and variables > Actions > Variables)."; exit 1 ;;
-          esac
+          if [ -z "$MYVAULT_SYNC_URL" ]; then
+            echo "::error::Set the repository variable MYVAULT_SYNC_URL (Settings > Secrets and variables > Actions > Variables)."
+            exit 1
+          fi
+          node scripts/sync-url.mjs "$MYVAULT_SYNC_URL"
 
       - name: Updater signing key is set
         env:
