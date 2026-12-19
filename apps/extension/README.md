@@ -60,6 +60,8 @@ Firefox treats host permissions as optional for Manifest V3; the popup asks once
 
 ## Store listing notes
 
+How to submit and update: `docs/EXTENSION_PUBLISHING.md`. Privacy policy draft: `docs/PRIVACY.md`.
+
 - **Single purpose:** fill and save logins, cards and one-time codes from the user's own
   MyVault vault.
 - **Data handling (privacy note):** the extension sends the account email, a key derived
