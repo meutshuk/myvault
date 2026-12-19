@@ -6,6 +6,17 @@ on:
   pull_request:
 
 jobs:
+  versions:
+    name: Versions in sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/version.mjs check
+      - run: node --test scripts/version.test.mjs
+
   desktop-frontend:
     name: Desktop - frontend
     runs-on: ubuntu-latest
