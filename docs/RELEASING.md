@@ -31,7 +31,8 @@ Pushing `vX.Y.Z` runs `.github/workflows/release.yml`:
    It then creates a **draft** GitHub Release with those notes.
 2. **desktop** builds macOS (Apple silicon and Intel), Linux and Windows installers and
    uploads them to the draft.
-3. **extension** builds the Chrome and Firefox zips and uploads them.
+3. **extension** builds the Chrome and Firefox zips and the full-source archive Mozilla's
+   reviewers need, and uploads them. Getting them into the stores: `docs/EXTENSION_PUBLISHING.md`.
 4. **publish** adds `SHA256SUMS.txt` and un-drafts the release. A tag with a suffix
    (`-rc.1`) becomes a pre-release and is never marked "latest".
 

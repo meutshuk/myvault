@@ -182,13 +182,15 @@ jobs:
       - run: pnpm --filter @myvault/extension zip
       - run: pnpm --filter @myvault/extension zip:firefox
 
-      - name: Upload the zips
+      - name: Upload the zips and the full source for Mozilla's reviewers
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          ls -l apps/extension/.output/*.zip
-          gh release upload "$TAG" apps/extension/.output/*.zip --clobber
+          scripts/extension-sources.sh "$RUNNER_TEMP/src"
+          ls -l apps/extension/.output/*.zip "$RUNNER_TEMP"/src/*.zip
+          gh release upload "$TAG" apps/extension/.output/*-chrome.zip \
+            apps/extension/.output/*-firefox.zip "$RUNNER_TEMP"/src/*-sources.zip --clobber
 
   publish:
     name: Checksums and publish
