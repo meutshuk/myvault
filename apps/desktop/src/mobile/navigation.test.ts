@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canGoBack, initialNav, navReducer, rootOf, type NavState } from "./navigation";
+import { canGoBack, initialNav, navReducer, rootOf, settingsRoute, settingsSectionOf, type NavState } from "./navigation";
 
 const detail = { id: "item:1", title: "AWS Root Console" };
 
@@ -59,5 +59,12 @@ describe("navReducer", () => {
     state = navReducer(state, { type: "show", routes: [detail] });
     expect(state.stack).toEqual([rootOf("vault"), detail]);
     expect(navReducer(state, { type: "back" }).stack).toEqual([rootOf("vault")]);
+  });
+
+  it("round-trips a settings section through its route", () => {
+    expect(settingsSectionOf(settingsRoute("account"))).toBe("account");
+    expect(settingsRoute("transfer").title).toBe("Import and export");
+    expect(settingsSectionOf({ id: "settings:bogus", title: "" })).toBeNull();
+    expect(settingsSectionOf(rootOf("settings"))).toBeNull();
   });
 });

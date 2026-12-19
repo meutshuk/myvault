@@ -6,6 +6,7 @@ import { ErrorText } from "../../components/ErrorText";
 import { Field, TextField } from "../../components/Field";
 import { Segmented } from "../../components/Segmented";
 import { api, toMessage, type ImportSummary } from "../../lib/ipc";
+import { isAndroid } from "../../lib/platform";
 
 type Props = {
   onImported: () => Promise<void> | void;
@@ -113,15 +114,19 @@ export function ImpexPanel({ onImported }: Props) {
     setExportSuccess(false);
 
     try {
-      const json = await api.vaultExportEncrypted(exportPassphrase);
-      downloadFile(
-        `myvault-backup-${new Date().toISOString().slice(0, 10)}.myvault`,
-        json,
-        "application/json",
-      );
-      setExportPassphrase("");
-      setExportConfirm("");
-      setExportSuccess(true);
+      const fileName = `myvault-backup-${new Date().toISOString().slice(0, 10)}.myvault`;
+      let saved = true;
+      if (isAndroid()) {
+        // The webview cannot download to Android's save dialog, so Rust writes the file.
+        saved = await api.vaultExportEncryptedSave(exportPassphrase, fileName);
+      } else {
+        downloadFile(fileName, await api.vaultExportEncrypted(exportPassphrase), "application/json");
+      }
+      if (saved) {
+        setExportPassphrase("");
+        setExportConfirm("");
+        setExportSuccess(true);
+      }
     } catch (err) {
       setExportError(toMessage(err));
     } finally {
@@ -136,13 +141,14 @@ export function ImpexPanel({ onImported }: Props) {
     setCsvSuccess(false);
 
     try {
-      const csv = await api.vaultExportCsv();
-      downloadFile(
-        `myvault-export-${new Date().toISOString().slice(0, 10)}.csv`,
-        csv,
-        "text/csv",
-      );
-      setCsvSuccess(true);
+      const fileName = `myvault-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      let saved = true;
+      if (isAndroid()) {
+        saved = await api.vaultExportCsvSave(fileName);
+      } else {
+        downloadFile(fileName, await api.vaultExportCsv(), "text/csv");
+      }
+      if (saved) setCsvSuccess(true);
     } catch (err) {
       setCsvError(toMessage(err));
     } finally {
@@ -280,7 +286,7 @@ export function ImpexPanel({ onImported }: Props) {
             {exportError && <ErrorText>{exportError}</ErrorText>}
             {exportSuccess && (
               <p className="success-text" role="status">
-                Encrypted backup downloaded.
+                Encrypted backup saved.
               </p>
             )}
             <div className="form-actions">
@@ -289,7 +295,7 @@ export function ImpexPanel({ onImported }: Props) {
                 type="submit"
                 disabled={exportBusy || exportPassphrase.length < 8 || exportPassphrase !== exportConfirm}
               >
-                {exportBusy ? "Exporting…" : "Download encrypted backup"}
+                {exportBusy ? "Exporting…" : `${isAndroid() ? "Save" : "Download"} encrypted backup`}
               </Button>
             </div>
           </form>
@@ -310,7 +316,7 @@ export function ImpexPanel({ onImported }: Props) {
             {csvError && <ErrorText>{csvError}</ErrorText>}
             {csvSuccess && (
               <p className="success-text" role="status">
-                CSV export downloaded.
+                CSV export {isAndroid() ? "saved" : "downloaded"}.
               </p>
             )}
             <div className="form-actions">

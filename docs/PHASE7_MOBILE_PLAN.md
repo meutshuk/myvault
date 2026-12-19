@@ -10,7 +10,7 @@
 | 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | built and run on the emulator; awaiting review |
 | 7.4 vault list and item detail | `feature/mobile-vault-list` | built and run on the emulator; awaiting review |
 | 7.5 add and edit screens | `feature/mobile-item-editor` | built and run on the emulator; awaiting review |
-| 7.6 generator and settings tabs | `feature/mobile-settings` | todo |
+| 7.6 generator and settings tabs | `feature/mobile-settings` | built and run on the emulator; awaiting review |
 | 7.7 biometric unlock | `feature/android-biometric-unlock` | todo |
 | 7.8 autofill matching core | `feature/autofill-matching` | todo |
 | 7.9 Android AutofillService | `feature/android-autofill` | todo |
@@ -176,6 +176,23 @@ taken from the address (`name_from_content_uri`, unit tested). Import and export
 devices, auto-lock, biometric toggle, "Set MyVault as autofill service"
 (`Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE`), change password, recovery kit, sign
 out.
+
+Built as: the settings tab reuses the desktop panels (`SettingsPanel` with the recovery kit and
+change password, `AccountPanel`, `ImpexPanel`) as three sub-screens on the nav stack, under an
+autofill card and a Lock button. The generator tab shares `GeneratorOptions` with the login
+editor; its copy goes through a new `generator_copy` command (unlocked vault only, 256
+characters at most, the usual clipboard timer). The autofill row is backed by the first
+version of the in-tree plugin `src-tauri/plugins/myvault-android/` (Kotlin `MyVaultPlugin`):
+`autofillStatus` reads whether the chosen service is MyVault, `openAutofillSettings` opens
+`ACTION_REQUEST_SET_AUTOFILL_SERVICE`. The webview cannot call the plugin; the app wraps it
+in `autofill_status` and `autofill_open_settings`. 7.7 adds the biometric calls to it. The
+card re-reads the status when the window regains focus, because the webview does not report a
+visibility change when Android's chooser closes. Exports on Android go through
+`vault_export_encrypted_save` and `vault_export_csv_save` (system save dialog and
+`write_target`), since a blob download cannot reach a `content://` address; import keeps the
+web file input, which Android's picker serves. The placeholder `MyVaultAutofillService` now
+offers nothing, so choosing MyVault in Settings cannot fill a made-up login before 7.9.
+The biometric toggle is not here yet: it needs the Keystore work in 7.7.
 
 **7.7 Biometric unlock.** Local Tauri plugin `src-tauri/plugins/myvault-android/`
 (Kotlin and Rust): `biometric_enroll`, `biometric_unlock`, `biometric_disable`. Rust in

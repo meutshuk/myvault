@@ -11,6 +11,7 @@ use crate::totp::TotpCode;
 use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 
 pub mod attachments;
+pub mod autofill;
 pub mod impex;
 pub mod password;
 pub mod recovery;
@@ -165,6 +166,25 @@ pub fn item_totp(state: State<AppState>, id: String) -> Result<TotpCode> {
 #[tauri::command]
 pub fn generator_generate(options: PasswordOptions) -> Result<String> {
     Ok(generator::generate_password(&options)?)
+}
+
+/// Copies a password the generator made. It is the one place the page hands Rust a secret
+/// to copy, so it needs an unlocked vault, takes only a short value, and clears the clipboard
+/// on the same timer as a copied field.
+#[tauri::command]
+pub fn generator_copy(app: tauri::AppHandle, state: State<AppState>, text: String) -> Result<()> {
+    const MAX_LEN: usize = 256;
+    let text = Zeroizing::new(text);
+    if !state.vault().is_unlocked() {
+        return Err(crate::error::AppError::Locked);
+    }
+    if text.is_empty() || text.len() > MAX_LEN {
+        return Err(crate::error::AppError::InvalidInput);
+    }
+    let clear_after = Duration::from_secs(state.settings().clipboard_clear_secs);
+    clipboard::copy_secret(&app, &text, clear_after)?;
+    state.touch();
+    Ok(())
 }
 
 #[tauri::command]

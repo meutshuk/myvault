@@ -38,6 +38,28 @@ export function itemIdOf(route: Route): string | null {
   return route.id.startsWith(ITEM_PREFIX) ? route.id.slice(ITEM_PREFIX.length) : null;
 }
 
+export type SettingsSection = "security" | "account" | "transfer";
+
+const SETTINGS_PREFIX = "settings:";
+
+const SETTINGS_TITLES: Record<SettingsSection, string> = {
+  security: "Security",
+  account: "Account and devices",
+  transfer: "Import and export",
+};
+
+/** One of the settings sections, opened from the settings list. */
+export function settingsRoute(section: SettingsSection): Route {
+  return { id: `${SETTINGS_PREFIX}${section}`, title: SETTINGS_TITLES[section] };
+}
+
+/** The settings section a route shows, or null for any other screen. */
+export function settingsSectionOf(route: Route): SettingsSection | null {
+  if (!route.id.startsWith(SETTINGS_PREFIX)) return null;
+  const key = route.id.slice(SETTINGS_PREFIX.length);
+  return key === "security" || key === "account" || key === "transfer" ? key : null;
+}
+
 export const PICKER_ROUTE_ID = "new-item";
 export const EDITOR_ROUTE_ID = "editor";
 

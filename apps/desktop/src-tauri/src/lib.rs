@@ -135,6 +135,11 @@ pub fn run() {
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         app_info,
         commands::vault_status,
+        commands::autofill::autofill_status,
+        commands::autofill::autofill_open_settings,
+        commands::generator_copy,
+        commands::impex::vault_export_encrypted_save,
+        commands::impex::vault_export_csv_save,
         commands::vault_create,
         commands::vault_unlock,
         commands::vault_lock,
@@ -192,7 +197,8 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())
         // Only for `write_target`: the app has no capability that lets the webview call it.
-        .plugin(tauri_plugin_fs::init());
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_myvault_android::init());
 
     builder
         .setup(|app| {

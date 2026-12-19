@@ -113,6 +113,7 @@ export default function App() {
     return (
       <MobileShell
         settings={settings}
+        onSettingsChanged={setSettings}
         onLocked={() => {
           setLockReason("manual");
           setStatus({ exists: true, unlocked: false });
