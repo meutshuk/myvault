@@ -112,6 +112,7 @@ export default function App() {
   if (isAndroid()) {
     return (
       <MobileShell
+        settings={settings}
         onLocked={() => {
           setLockReason("manual");
           setStatus({ exists: true, unlocked: false });

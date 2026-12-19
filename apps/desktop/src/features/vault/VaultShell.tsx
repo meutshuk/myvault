@@ -28,6 +28,7 @@ import { SessionHeader, SessionStatusBar, TerminalChrome } from "../terminal/Ses
 import { TerminalView } from "../terminal/TerminalView";
 import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
+import { countByFolder, countItems, filterItems } from "./itemFilter";
 import { Sidebar, type Filter } from "./Sidebar";
 import { PickerOption } from "./PickerOption";
 import { StarterCards } from "./StarterCards";
@@ -147,53 +148,16 @@ export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
     return null;
   }, [items, requestedId]);
 
-  const counts = useMemo(() => {
-    const byType = (type: string) => items.filter((item) => item.item_type === type).length;
-    return {
-      all: items.length,
-      favorites: items.filter((item) => item.favorite).length,
-      login: byType("login"),
-      card: byType("card"),
-      note: byType("note"),
-      ssh_host: byType("ssh_host"),
-      ssh_key: byType("ssh_key"),
-    };
-  }, [items]);
-
-  const folderCounts = useMemo(() => {
-    const byFolder: Record<string, number> = {};
-    for (const item of items) {
-      if (item.folder_id) byFolder[item.folder_id] = (byFolder[item.folder_id] ?? 0) + 1;
-    }
-    return byFolder;
-  }, [items]);
+  const counts = useMemo(() => countItems(items), [items]);
+  const folderCounts = useMemo(() => countByFolder(items), [items]);
 
   // A folder that was deleted, here or on another device, falls back to All items.
   const activeFolder = folders.find((folder) => folder.id === folderId) ?? null;
 
-  const visibleItems = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return items
-      .filter((item) => {
-        if (activeFolder) return item.folder_id === activeFolder.id;
-        if (filter === "all") return true;
-        return filter === "favorites" ? item.favorite === true : item.item_type === filter;
-      })
-      .filter((item) => {
-        if (!needle) return true;
-        return (
-          item.name.toLowerCase().includes(needle) ||
-          (item.username?.toLowerCase().includes(needle) ?? false) ||
-          (item.subtitle?.toLowerCase().includes(needle) ?? false)
-        );
-      })
-      // Most recently updated first, then by name.
-      .sort(
-        (a, b) =>
-          b.updated_at.localeCompare(a.updated_at) ||
-          a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-      );
-  }, [items, filter, activeFolder, query]);
+  const visibleItems = useMemo(
+    () => filterItems(items, { filter, folderId: activeFolder?.id ?? null, query }),
+    [items, filter, activeFolder, query],
+  );
 
   // Show the first visible item when nothing is selected yet.
   const shownId = selectedId ?? visibleItems[0]?.id ?? null;

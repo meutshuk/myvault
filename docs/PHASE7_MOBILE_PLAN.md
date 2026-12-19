@@ -8,7 +8,7 @@
 | 7.1 Rust core runs on Android | `chore/android-build` | done, merged |
 | 7.2 mobile shell and navigation | `feature/mobile-shell` | done, merged |
 | 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | built and run on the emulator; awaiting review |
-| 7.4 vault list and item detail | `feature/mobile-vault-list` | todo |
+| 7.4 vault list and item detail | `feature/mobile-vault-list` | built and run on the emulator; awaiting review |
 | 7.5 add and edit screens | `feature/mobile-item-editor` | todo |
 | 7.6 generator and settings tabs | `feature/mobile-settings` | todo |
 | 7.7 biometric unlock | `feature/android-biometric-unlock` | todo |
@@ -150,6 +150,14 @@ a required step.
 **7.4 Vault list and item detail.** `vault_items_list_mobile`: search, count and sort,
 category drawer (All, Favorites, Logins, Cards, SSH Keys, SSH Hosts, Notes, Folders),
 detail screen with copy buttons (Rust clipboard) and live TOTP.
+
+Built as: the section, folder, search and sort rules moved out of `VaultShell` into
+`features/vault/itemFilter.ts`, which the desktop and the phone both use. The detail
+screen is the desktop `ItemDetail`, so copy, reveal, live codes, favourite, delete and
+attachments behave the same; `onEdit` and `onConnect` are now optional and the phone
+leaves them out until 7.5 (editors) and Phase 8 (terminal). The list stays mounted under
+an open item, so the search text and scroll position survive going back. "New item"
+is not shown until 7.5.
 
 **7.5 Add and edit screens.** Type picker and editors for the five item types. Reuse
 the form logic in `features/items` and `components/ItemParts`.

@@ -67,6 +67,7 @@ describe("App", () => {
       "Mozilla/5.0 (Linux; Android 16; Pixel 6 Pro) AppleWebKit/537.36 Mobile Safari/537.36",
     );
     fakeApi.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
+    fakeApi.itemList.mockResolvedValue([]);
     fakeApi.settingsGet.mockResolvedValue({
       auto_lock_secs: 300,
       clipboard_clear_secs: 45,
@@ -76,6 +77,7 @@ describe("App", () => {
     render(<App />);
 
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(await screen.findByText("Your vault is empty")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /new item/i })).not.toBeInTheDocument();
     vi.restoreAllMocks();
   });

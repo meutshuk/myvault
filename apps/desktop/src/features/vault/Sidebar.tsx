@@ -9,7 +9,9 @@ import { useNow } from "../../lib/useNow";
 import type { SyncState } from "../sync/useSyncStatus";
 import type { TerminalSession } from "../terminal/useSessions";
 
-export type Filter = "all" | "favorites" | "login" | "card" | "note" | "ssh_host" | "ssh_key";
+import type { Filter } from "./itemFilter";
+
+export type { Filter };
 
 type Section = { key: Exclude<Filter, "all">; label: string; icon: IconName };
 

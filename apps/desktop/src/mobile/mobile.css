@@ -20,9 +20,10 @@
   border-bottom: 1px solid var(--outline-variant);
 }
 
-.m-appbar-back {
+.m-icon-btn {
   display: grid;
   place-items: center;
+  flex: none;
   width: 48px;
   height: 48px;
   margin-left: calc(var(--space-2) * -1);
@@ -42,6 +43,15 @@
 }
 
 .m-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* A screen that scrolls on its own, so a list under an open item keeps its place */
+.m-pane {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -49,11 +59,278 @@
     calc(var(--page-margin-mobile) + var(--safe-left));
 }
 
+.m-pane[hidden] {
+  display: none;
+}
+
 .m-placeholder {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-4);
+}
+
+/* Vault list */
+
+.m-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-full);
+  background: var(--surface-container-low);
+  color: var(--on-surface-variant);
+}
+
+.m-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.m-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  font: 400 var(--text-md) / 24px var(--font-ui);
+  outline: none;
+}
+
+.m-search-clear {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: inherit;
+}
+
+.m-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.m-list-heading {
+  font: 600 var(--text-md) / 22px var(--font-ui);
+}
+
+.m-list-sort {
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+}
+
+.m-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.m-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-3);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  text-align: left;
+}
+
+.m-row:active {
+  background: var(--surface-container-low);
+}
+
+.m-row > svg {
+  flex: none;
+  color: var(--outline);
+}
+
+.m-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.m-row-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.m-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 var(--text-md) / 22px var(--font-ui);
+}
+
+.m-row-star {
+  display: inline-flex;
+  color: var(--warning);
+}
+
+.m-row-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+.m-row-time {
+  font-family: var(--font-ui);
+}
+
+.m-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-5) 0;
+}
+
+.m-empty-title {
+  margin: 0;
+  font: 600 var(--text-md) / 22px var(--font-ui);
+}
+
+.m-note {
+  margin: var(--space-2) 0;
+  color: var(--error);
+  font-size: var(--text-sm);
+}
+
+/* An open item: the shared detail view, without the desktop pane's padding and width cap */
+
+.m-detail .pane {
+  max-width: none;
+  padding: 0;
+}
+
+.m-detail .detail {
+  padding: 0 0 var(--space-6);
+}
+
+.m-detail .detail-actions {
+  flex-wrap: wrap;
+}
+
+/* Section and folder drawer */
+
+.m-drawer-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+
+.m-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: var(--scrim);
+}
+
+.m-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(320px, 85vw);
+  padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left);
+  overflow-y: auto;
+  background: var(--surface);
+  animation: m-drawer-in var(--duration-enter) var(--ease-enter);
+}
+
+@keyframes m-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+.m-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--appbar-height);
+  padding: 0 var(--space-2) 0 var(--page-margin-mobile);
+}
+
+.m-drawer-head .m-icon-btn {
+  margin-left: 0;
+}
+
+.m-drawer-title {
+  font: 600 var(--text-headline-mobile) / 30px var(--font-display);
+  letter-spacing: -0.2px;
+}
+
+.m-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+}
+
+.m-drawer-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--on-surface);
+  font: 500 var(--text-base) / 20px var(--font-ui);
+  text-align: left;
+}
+
+.m-drawer-item.is-active {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.m-drawer-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-drawer-count {
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.m-drawer-section {
+  margin: var(--space-3) 0 0;
+  padding: 0 calc(var(--space-3) + var(--space-3));
+  color: var(--on-surface-variant);
+  font: 500 var(--text-label-sm) / 20px var(--font-ui);
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
 }
 
 .m-tabbar {

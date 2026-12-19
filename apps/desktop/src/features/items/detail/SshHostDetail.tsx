@@ -57,7 +57,7 @@ type Props = {
   item: SshHostItem;
   items: ItemIndexEntry[];
   copy: CopyControls;
-  onConnect: (id: string) => void;
+  onConnect?: (id: string) => void;
   onSelect?: (id: string) => void;
 };
 
@@ -74,10 +74,12 @@ export function SshHostDetail({ id, item, items, copy, onConnect, onSelect }: Pr
         </div>
         <div className="connect-actions">
           {copy.button("connect_command", "connect command")}
-          <Button variant="primary" size="small" onClick={() => onConnect(id)}>
-            <Icon name="terminal" size={16} />
-            Connect
-          </Button>
+          {onConnect && (
+            <Button variant="primary" size="small" onClick={() => onConnect(id)}>
+              <Icon name="terminal" size={16} />
+              Connect
+            </Button>
+          )}
         </div>
       </section>
 
