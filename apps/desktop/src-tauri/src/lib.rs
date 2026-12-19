@@ -189,7 +189,10 @@ pub fn run() {
 
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_clipboard_manager::init());
+    let builder = builder
+        .plugin(tauri_plugin_clipboard_manager::init())
+        // Only for `write_target`: the app has no capability that lets the webview call it.
+        .plugin(tauri_plugin_fs::init());
 
     builder
         .setup(|app| {
