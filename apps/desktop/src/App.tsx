@@ -13,6 +13,8 @@ import {
   type VaultStatus,
 } from "./lib/ipc";
 import { ErrorText } from "./components/ErrorText";
+import { isAndroid } from "./lib/platform";
+import { MobileShell } from "./mobile/MobileShell";
 
 export default function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -102,6 +104,17 @@ export default function App() {
         onUnlocked={() => {
           setLockReason(null);
           setStatus({ exists: true, unlocked: true });
+        }}
+      />
+    );
+  }
+
+  if (isAndroid()) {
+    return (
+      <MobileShell
+        onLocked={() => {
+          setLockReason("manual");
+          setStatus({ exists: true, unlocked: false });
         }}
       />
     );

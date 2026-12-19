@@ -10,3 +10,8 @@ export function shortcutLabel(key: string): string {
 export function hasCommandKey(event: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return isMac ? event.metaKey : event.ctrlKey;
 }
+
+/** True inside the Android app. The Tauri webview there reports an Android user agent. */
+export function isAndroid(): boolean {
+  return typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+}

@@ -1,0 +1,97 @@
+/* Phone shell: app bar, one screen, bottom tabs. 16px margins, 4/8px spacing. */
+
+.m-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--surface);
+  color: var(--on-surface);
+}
+
+.m-appbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  min-height: calc(var(--appbar-height) + var(--safe-top));
+  padding: var(--safe-top) calc(var(--page-margin-mobile) + var(--safe-right)) 0
+    calc(var(--page-margin-mobile) + var(--safe-left));
+  background: var(--surface);
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.m-appbar-back {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-left: calc(var(--space-2) * -1);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: inherit;
+}
+
+.m-appbar-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-headline-mobile);
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: -0.2px;
+}
+
+.m-screen {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) calc(var(--page-margin-mobile) + var(--safe-right)) var(--space-4)
+    calc(var(--page-margin-mobile) + var(--safe-left));
+}
+
+.m-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.m-tabbar {
+  display: flex;
+  flex: none;
+  padding-bottom: var(--safe-bottom);
+  background: var(--surface-container-low);
+  border-top: 1px solid var(--outline-variant);
+}
+
+.m-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: var(--tabbar-height);
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font: 500 var(--text-xs) / 16px var(--font-ui);
+}
+
+.m-tab-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  transition: background var(--duration-state) var(--ease-state);
+}
+
+.m-tab.is-active {
+  color: var(--on-surface);
+}
+
+.m-tab.is-active .m-tab-icon {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
