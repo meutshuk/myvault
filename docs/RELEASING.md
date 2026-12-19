@@ -43,6 +43,30 @@ One-time repository setup (Settings > Secrets and variables > Actions > Variable
 | Name | Kind | Value |
 | --- | --- | --- |
 | `MYVAULT_SYNC_URL` | variable | the `https://` URL of the sync server. Builds bake it in, and the workflow stops if it is unset or not https. |
+| `TAURI_SIGNING_PRIVATE_KEY` | secret | the updater private key (the file's contents, or its path in a local build). |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | its password. |
+
+### The updater key
+
+Installed apps accept an update only if it is signed with the key whose public half is in
+`apps/desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). The key pair was made with:
+
+```bash
+pnpm --filter @myvault/desktop tauri signer generate -w ~/.myvault-signing/updater.key
+```
+
+Keep `updater.key` and its password somewhere safe and backed up, and never commit them. If the
+key is lost or leaked, installed apps cannot be updated any more: ship a new build with a new
+public key and have people reinstall by hand.
+
+### How a desktop update reaches people
+
+`tauri.release.conf.json` turns on signed updater bundles for release builds only (a plain local
+`tauri build` does not need the key). The desktop job uploads them with a signed `latest.json`.
+The app reads `releases/latest/download/latest.json`, so only the newest **non-pre-release**
+counts; an `-rc` tag never reaches anyone. The publish job checks that `latest.json` names this
+version, has a signed entry for macOS (both chips), Linux and Windows, and that each file is in
+the release, before it un-drafts the release.
 
 The installers are not code-signed by Apple or Microsoft: macOS asks for right-click > Open
 on the first launch and Windows shows a SmartScreen notice.

@@ -10,7 +10,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
 import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
 import { SettingsPanel } from "./SettingsPanel";
 
-const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
+const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: true };
 
 beforeEach(() => resetFakeApi());
 
@@ -47,5 +47,14 @@ describe("SettingsPanel", () => {
 
     expect(await screen.findByText(/couldn’t save that change/i)).toBeInTheDocument();
     expect(select).toHaveValue("45");
+  });
+
+  it("saves the update-check switch with the other settings", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SettingsPanel settings={settings} onSave={onSave} />);
+
+    fireEvent.click(screen.getByLabelText(/check for updates at launch/i));
+
+    expect(onSave).toHaveBeenCalledWith({ ...settings, auto_update_check: false });
   });
 });

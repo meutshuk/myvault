@@ -196,7 +196,7 @@ describe("MobileShell item", () => {
   it("copies a field through the Rust core and returns to the list after a delete", async () => {
     fakeApi.itemCopyField.mockResolvedValue(undefined);
     fakeApi.itemDelete.mockResolvedValue(undefined);
-    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60 }} onLocked={() => {}} />);
+    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true }} onLocked={() => {}} />);
     await screen.findByText("All items (3)");
     fireEvent.click(rows()[0] as HTMLElement);
     await screen.findByText("ops@acme.dev", { selector: ".value-main *, .value-main" }).catch(() => null);
@@ -291,7 +291,7 @@ describe("MobileShell add and edit", () => {
 describe("MobileShell generator", () => {
   it("makes a password on open, copies it through Rust, and makes another on request", async () => {
     fakeApi.generatorCopy.mockResolvedValue(undefined);
-    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60 }} onLocked={() => {}} />);
+    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true }} onLocked={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Generator" }));
 
     expect(await screen.findByText("Xk9#generated-Pw")).toBeInTheDocument();
@@ -327,7 +327,7 @@ describe("MobileShell generator", () => {
 });
 
 describe("MobileShell settings", () => {
-  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
+  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: true };
 
   it("lists the sections and opens one with a back arrow", async () => {
     render(<MobileShell settings={settings} onLocked={() => {}} />);

@@ -39,6 +39,9 @@ export const fakeApi = {
   terminalDisconnect: vi.fn(),
   settingsGet: vi.fn(),
   settingsSet: vi.fn(),
+  appVersion: vi.fn(),
+  updateCheck: vi.fn(),
+  updateInstall: vi.fn(),
   syncStatus: vi.fn(),
   accountConnect: vi.fn(),
   accountRequestVerification: vi.fn(),
@@ -85,4 +88,13 @@ export function resetFakeApi() {
   fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: false });
   fakeApi.deviceUnlockStatus.mockResolvedValue({ supported: false, enabled: false, usable: false, denied: null });
   fakeApi.settingsSet.mockResolvedValue(undefined);
+  fakeApi.settingsGet.mockResolvedValue({
+    auto_lock_secs: 300,
+    clipboard_clear_secs: 45,
+    auto_sync_secs: 60,
+    auto_update_check: true,
+  });
+  fakeApi.appVersion.mockResolvedValue("0.1.0");
+  fakeApi.updateCheck.mockResolvedValue(null);
+  fakeApi.updateInstall.mockResolvedValue(undefined);
 }

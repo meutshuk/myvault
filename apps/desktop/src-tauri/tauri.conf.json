@@ -34,5 +34,16 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdENDg4MzdFQTM4NzJGMgpSV1R5Y2pqcU40alVCd0lnU0x6ZTRYZTVWcGNLTVhZMSt5WTUveVJObVIvaktoQzBVUmRzN3IrUAo=",
+      "endpoints": [
+        "https://github.com/meutshuk/myvault/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

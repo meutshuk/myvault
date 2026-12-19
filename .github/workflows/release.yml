@@ -7,7 +7,9 @@ name: Release
 # How to cut one: docs/RELEASING.md.
 #
 # Repository settings this workflow needs:
-#   variable MYVAULT_SYNC_URL   the https:// sync server baked into the builds
+#   variable MYVAULT_SYNC_URL            the https:// sync server baked into the builds
+#   secret   TAURI_SIGNING_PRIVATE_KEY   the updater key (apps/desktop updates are signed with it)
+#   secret   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 on:
   push:
     tags: ["v*"]
@@ -44,6 +46,16 @@ jobs:
             https://*) ;;
             *) echo "::error::Set the repository variable MYVAULT_SYNC_URL to the https:// URL of the sync server (Settings > Secrets and variables > Actions > Variables)."; exit 1 ;;
           esac
+
+      - name: Updater signing key is set
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Set the secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Installed apps only accept updates signed with that key."
+            exit 1
+          fi
 
       - name: Tag matches VERSION and has release notes
         env:
@@ -130,15 +142,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # MYVAULT_SYNC_URL (workflow env) is read by apps/desktop/src-tauri/build.rs.
-      # The updater signing key is added here by the updater change.
+      # tauri.release.conf.json turns on the signed updater bundles (and so needs the key);
+      # tauri-action then uploads them with latest.json, the feed the app checks.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
           releaseId: ${{ needs.prepare.outputs.release_id }}
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
 
   extension:
     name: Browser extension (Chrome and Firefox zips)
@@ -191,6 +206,22 @@ jobs:
           sha256sum -- * > ../SHA256SUMS.txt
           cat ../SHA256SUMS.txt
           gh release upload "$TAG" ../SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: The update feed lists every platform and its files exist
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
+          version="${TAG#v}"
+          test "$(jq -r .version feed/latest.json)" = "$version"
+          for platform in darwin-aarch64 darwin-x86_64 linux-x86_64 windows-x86_64; do
+            jq -e --arg p "$platform" '.platforms[$p] | (.url and .signature)' feed/latest.json >/dev/null \
+              || { echo "::error::latest.json has no signed entry for $platform"; exit 1; }
+          done
+          # Each URL must point at a file of this release (the URLs are only live after publishing).
+          jq -r '.platforms[].url' feed/latest.json | while read -r url; do
+            name="${url##*/}"
+            grep -q -F -- "$name" <(cd assets && ls) || { echo "::error::$name is in latest.json but not in the release"; exit 1; }
+            case "$url" in "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/"*) ;; *) echo "::error::Unexpected feed URL $url"; exit 1 ;; esac
+          done
 
       - name: Publish
         run: |

@@ -24,10 +24,18 @@ pub struct Settings {
     pub clipboard_clear_secs: u64,
     #[serde(default = "default_auto_sync_secs")]
     pub auto_sync_secs: u64,
+    /// Look for a newer version when the app starts (desktop). Each check tells GitHub the
+    /// device's IP address; turning this off stops it.
+    #[serde(default = "default_auto_update_check")]
+    pub auto_update_check: bool,
 }
 
 fn default_auto_sync_secs() -> u64 {
     60
+}
+
+fn default_auto_update_check() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -36,6 +44,7 @@ impl Default for Settings {
             auto_lock_secs: 300,
             clipboard_clear_secs: 45,
             auto_sync_secs: default_auto_sync_secs(),
+            auto_update_check: default_auto_update_check(),
         }
     }
 }
@@ -154,6 +163,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn settings_saved_before_update_checks_existed_default_to_on() {
+        let old = r#"{"auto_lock_secs":300,"clipboard_clear_secs":45,"auto_sync_secs":60}"#;
+        let settings: Settings = serde_json::from_str(old).unwrap();
+        assert!(settings.auto_update_check);
+        let off = Settings {
+            auto_update_check: false,
+            ..Settings::default()
+        };
+        let round: Settings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(!round.auto_update_check);
+    }
+
+    #[test]
     fn settings_defaults_are_valid() {
         assert!(Settings::default().validate().is_ok());
     }
@@ -203,6 +225,7 @@ mod tests {
             auto_lock_secs: 120,
             clipboard_clear_secs: 30,
             auto_sync_secs: 90,
+            auto_update_check: false,
         };
         save_settings(&conn, &custom).unwrap();
         assert_eq!(load_settings(&conn).unwrap(), custom);
