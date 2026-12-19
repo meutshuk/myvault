@@ -61,6 +61,41 @@ describe("the icon", () => {
     controller.stop();
   });
 
+  describe("for a field that already has focus", () => {
+    /** The page focused the field (as Google and GitHub do) before this script started, so no focus event will come. */
+    function startedAfterFocus(html: string, over: Partial<Env> = {}) {
+      document.body.innerHTML = html;
+      document.querySelector<HTMLInputElement>('input[name="email"]')!.focus();
+      const send = vi.fn(async (message: unknown) => ({ ok: true as const, data: message as unknown }));
+      const controller = new AutofillController({ doc: document, send, menuUrl: "x", barUrl: "y", confirm: () => true, isVisible: visible, readIcon: async () => null, ...over });
+      controller.start();
+      return controller;
+    }
+
+    it("appears as soon as the script starts", () => {
+      const controller = startedAfterFocus(LOGIN);
+      expect(icon()).toBeDefined();
+      controller.stop();
+    });
+
+    it("does not appear when the focused field has nothing to offer", () => {
+      document.body.innerHTML = '<input name="search" type="search">';
+      document.querySelector<HTMLInputElement>('input[name="search"]')!.focus();
+      const controller = new AutofillController({ doc: document, send: vi.fn(async () => undefined), menuUrl: "x", barUrl: "y", confirm: () => true, isVisible: visible, readIcon: async () => null });
+      controller.start();
+      expect(icon()).toBeUndefined();
+      controller.stop();
+    });
+
+    it("appears when a field is clicked even though no focus event came, as when it was already focused", () => {
+      const { controller } = setup(LOGIN);
+      expect(icon()).toBeUndefined();
+      document.querySelector('input[name="email"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+      expect(icon()).toBeDefined();
+      controller.stop();
+    });
+  });
+
   it("is built with elements, so a page's text cannot become markup in it", () => {
     const { controller } = setup('<form><input name="username" placeholder="<img src=x onerror=alert(1)>"><input type="password"></form>');
     focus('input[name="username"]');
@@ -254,6 +289,137 @@ describe("save prompt capture", () => {
     document.head.querySelector('meta[property="og:site_name"]')!.remove();
     document.title = "";
     controller.stop();
+  });
+
+  describe("sign-ins that are not a form's submit button", () => {
+    // Google, Microsoft and many apps draw their own "Next" and have no <form> or a type="button" button.
+    const STEP = (button: string) => `<div><input name="email" type="email"><input type="password" name="pw">${button}</div>`;
+    const click = (selector: string) => {
+      document.querySelector(selector)!.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    };
+    const clickAndCount = async (button: string) => {
+      const { controller, send } = setup(STEP(button));
+      typed();
+      click("[data-go]");
+      await nextTick();
+      const count = captured(send).length;
+      controller.stop();
+      return count;
+    };
+
+    it("counts a button of type button whose label says it signs in", async () => {
+      for (const label of ["Next", "Sign in", "Log in", "Login", "Continue", "Sign In", "Submit", "Verify", "Unlock"]) {
+        expect(await clickAndCount(`<button type="button" data-go>${label}</button>`), label).toBe(1);
+      }
+    });
+
+    it("counts an element that only plays a button, and one named by its aria-label or value", async () => {
+      expect(await clickAndCount('<div role="button" data-go>Next</div>')).toBe(1);
+      expect(await clickAndCount('<button type="button" aria-label="Sign in" data-go><svg></svg></button>')).toBe(1);
+      expect(await clickAndCount('<input type="button" value="Log In" data-go>')).toBe(1);
+    });
+
+    it("counts a click on something inside the button, such as its label", async () => {
+      expect(await clickAndCount('<button type="button"><span data-go>Next</span></button>')).toBe(1);
+    });
+
+    it("does not count buttons that are not signing in", async () => {
+      for (const label of ["Show password", "Hide", "Forgot password?", "Create account", "Sign up", "Cancel", "Back", "Continue with Google", "Use a passkey"]) {
+        expect(await clickAndCount(`<button type="button" data-go>${label}</button>`), label).toBe(0);
+      }
+      expect(await clickAndCount('<button type="button" data-go aria-label="Toggle password visibility"></button>')).toBe(0);
+      expect(await clickAndCount('<button type="button" data-go></button>')).toBe(0);
+    });
+
+    it("still counts a plain submit or untyped button, whatever it says", async () => {
+      expect(await clickAndCount('<button type="submit" data-go>Go on then</button>')).toBe(1);
+      expect(await clickAndCount("<button data-go>Whatever</button>")).toBe(1);
+    });
+
+    it("counts a Next drawn outside the form that holds the fields", async () => {
+      const { controller, send } = setup('<form><input name="email" type="email"><input type="password" name="pw"></form><button type="button" data-go>Next</button>');
+      typed();
+      click("[data-go]");
+      await nextTick();
+      expect(captured(send)).toHaveLength(1);
+      controller.stop();
+    });
+
+    it("sends nothing until a password has been typed", async () => {
+      const { controller, send } = setup(STEP('<button type="button" data-go>Next</button>'));
+      click("[data-go]");
+      await nextTick();
+      expect(captured(send)).toHaveLength(0);
+      controller.stop();
+    });
+  });
+
+  describe("a sign-in in two steps on one page", () => {
+    const STEP1 = '<div><input name="email" type="email"><button type="button" data-go>Next</button></div>';
+    const STEP2 = '<div><input type="password" name="pw"><button type="button" data-go>Next</button></div>';
+    const click = () => document.querySelector("[data-go]")!.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+
+    it("uses the username from the first step when the second step has only a password", async () => {
+      const { controller, send } = setup(STEP1);
+      const email = document.querySelector<HTMLInputElement>('input[name="email"]')!;
+      email.value = "alex@acme.dev";
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+      click();
+      await nextTick();
+      expect(captured(send)).toHaveLength(0); // no password yet
+
+      document.body.innerHTML = STEP2;
+      document.querySelector<HTMLInputElement>('input[name="pw"]')!.value = "n3w-pass";
+      click();
+      await nextTick();
+      expect(captured(send)).toEqual([expect.objectContaining({ username: "alex@acme.dev", password: "n3w-pass" })]);
+      controller.stop();
+    });
+
+    it("prefers a username shown on the password step itself", async () => {
+      const { controller, send } = setup(STEP1);
+      const email = document.querySelector<HTMLInputElement>('input[name="email"]')!;
+      email.value = "old@acme.dev";
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+      document.body.innerHTML = '<div><input name="login" type="email"><input type="password" name="pw"><button type="button" data-go>Next</button></div>';
+      document.querySelector<HTMLInputElement>('input[name="login"]')!.value = "shown@acme.dev";
+      document.querySelector<HTMLInputElement>('input[name="pw"]')!.value = "n3w-pass";
+      click();
+      await nextTick();
+      expect(captured(send)[0]).toMatchObject({ username: "shown@acme.dev" });
+      controller.stop();
+    });
+
+    it("forgets the first step's username after a while", async () => {
+      const { controller, send } = setup(STEP1);
+      const email = document.querySelector<HTMLInputElement>('input[name="email"]')!;
+      email.value = "alex@acme.dev";
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+      const later = Date.now() + 6 * 60_000;
+      const spy = vi.spyOn(Date, "now").mockReturnValue(later);
+      document.body.innerHTML = STEP2;
+      document.querySelector<HTMLInputElement>('input[name="pw"]')!.value = "n3w-pass";
+      click();
+      await nextTick();
+      spy.mockRestore();
+      expect(captured(send)[0]).toMatchObject({ username: "" });
+      controller.stop();
+    });
+
+    it("does not remember what was typed in a search box or a sign-up form", async () => {
+      const { controller, send } = setup('<input name="q" type="search"><form><input name="email" type="email"><input type="password" autocomplete="new-password"></form>');
+      for (const name of ["q", "email"]) {
+        const field = document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+        field.value = "typed@acme.dev";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      document.body.innerHTML = STEP2;
+      document.querySelector<HTMLInputElement>('input[name="pw"]')!.value = "n3w-pass";
+      click();
+      await nextTick();
+      expect(captured(send)[0]).toMatchObject({ username: "" });
+      controller.stop();
+    });
   });
 
   describe("the page's own icon", () => {

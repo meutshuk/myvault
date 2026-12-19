@@ -3,7 +3,7 @@
 // the person picked something. It holds no keys, never learns the list of items, and asks the
 // background for a secret only after being told about a click in the menu.
 import type { FillData, MenuKind, PushedMessage, Reply } from "../background/messages";
-import { detectForms, isVisible, type FieldKind, type FormGroup } from "./detect";
+import { classifyField, detectForms, isVisible, type FieldKind, type FormGroup } from "./detect";
 import { fillCard, fillLogin, fillOtp } from "./fill";
 import { readSiteHints } from "./siteHints";
 import { readSiteIcon } from "./siteIcon";
@@ -26,6 +26,36 @@ const KEY_PATH =
 const MENU_WIDTH = 300;
 const ICON_SIZE = 22;
 
+/** How long a username typed in a sign-in's first step is kept for the password step. */
+const USERNAME_MEMORY_MS = 5 * 60_000;
+
+const SIGN_IN_WORDS = /^(next|continue|submit|verify|unlock|sign ?in|log ?in|login|log on|sign on)\b/;
+const NOT_SIGN_IN = /\b(with|passkey|forgot|create|sign ?up|register|cancel|back|show|hide|toggle|visib)/;
+
+/**
+ * Whether a click was on something that signs in. A submit button always counts. Many pages (Google,
+ * Microsoft, most single-page apps) draw their own "Next" with no form to submit, as a button of
+ * type "button" or an element that only plays one, so those count when what they say is a sign-in.
+ */
+export function isSignInButton(target: Element): boolean {
+  if (target.closest('button[type="submit"], input[type="submit"], button:not([type])')) return true;
+  const control = target.closest('button, input[type="button"], [role="button"]');
+  if (!control) return false;
+  const label = (control.getAttribute("aria-label") || (control instanceof HTMLInputElement ? control.value : "") || control.textContent || control.getAttribute("title") || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40)
+    .toLowerCase();
+  return SIGN_IN_WORDS.test(label) && !NOT_SIGN_IN.test(label);
+}
+
+/** The element that has focus, looking inside open shadow roots. */
+function focusedElement(doc: Document): Element | null {
+  let element = doc.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element;
+}
+
 /** What menu a field gets, if any. A new-password field gets none: there is nothing saved for it. */
 export function menuKindFor(kind: FieldKind): MenuKind | null {
   if (kind === "username" || kind === "password") return "login";
@@ -42,6 +72,8 @@ export class AutofillController {
   /** The page's own icon, once read. It is read ahead of a sign-in so it is ready at submit. */
   private siteIcon: string | null = null;
   private siteIconStarted = false;
+  /** What was typed in the username box of a sign-in's first step, for a second step that has only a password. */
+  private lastUsername: { value: string; at: number } | null = null;
   private readonly cleanups: (() => void)[] = [];
 
   constructor(private readonly env: Env) {}
@@ -54,8 +86,9 @@ export class AutofillController {
     };
     on("focusin", (event) => {
       if (event.target instanceof HTMLInputElement && event.target.type === "password") this.warmSiteIcon();
-      this.onFocus(event);
+      this.offerIcon(event.composedPath()[0]);
     });
+    on("input", (event) => this.rememberUsername(event.composedPath()[0]));
     on("keydown", (event) => {
       if (event.key === "Escape" && (this.menu || this.icon)) this.closeMenu();
       if (event.key === "ArrowDown" && this.icon && event.target === this.icon.target) void this.openMenu();
@@ -71,8 +104,14 @@ export class AutofillController {
     });
     on("click", (event) => {
       const target = event.composedPath()[0];
-      if (target instanceof Element && target.closest('button[type="submit"], input[type="submit"], button:not([type])')) this.onSubmit(target);
+      // A page that focused its field before this script started sends no focus event for it, and
+      // clicking a field that already has focus sends none either: a click is the second chance.
+      this.offerIcon(target);
+      if (target instanceof Element && isSignInButton(target)) this.onSubmit(target);
     });
+    // Many sign-in pages focus their first field themselves, before this script runs: no focus
+    // event will ever come for it, so look at what has focus now.
+    this.offerIcon(focusedElement(doc));
     // After a sign-in the next page loads fresh: show the bar there if something was captured.
     if (this.isTop()) void this.checkBar();
     // A page with a password box may be signed in to: have its icon ready, since the page may be
@@ -118,22 +157,42 @@ export class AutofillController {
       .catch(() => undefined);
   }
 
+  /** The first step of a two-step sign-in: keep the username for the step that asks for the password. */
+  private rememberUsername(target: EventTarget | null | undefined): void {
+    if (!(target instanceof HTMLInputElement) || !target.value || classifyField(target) !== "username") return;
+    if (this.groupOf(target)?.kind !== "login") return;
+    this.lastUsername = { value: target.value, at: Date.now() };
+  }
+
   /** A form was submitted (button, Enter or submit event). Tell the background what was typed. */
   private onSubmit(origin: Element | null): void {
     if (!origin) return;
     const form = origin.closest("form");
     const groups = detectForms(this.env.doc, { isVisible: this.env.isVisible ?? isVisible });
-    const group = groups.find((candidate) => (form ? candidate.form === form : candidate.form === null || candidate.fields.some((f) => f.element === origin)));
-    if (!group || (group.kind !== "login" && group.kind !== "signup" && group.kind !== "change_password")) return;
-    const password = group.newPassword[0]?.value || group.password?.value || "";
-    if (!password) return;
+    const forSignIn = (candidate: FormGroup) => candidate.kind === "login" || candidate.kind === "signup" || candidate.kind === "change_password";
+    const passwordOf = (candidate: FormGroup) => candidate.newPassword[0]?.value || candidate.password?.value || "";
+    let group = groups.find((candidate) => (form ? candidate.form === form : candidate.form === null || candidate.fields.some((f) => f.element === origin)));
+    if (!group && !form) {
+      // A "Next" drawn outside the form it belongs to: the one sign-in form with a password typed in is it.
+      const filled = groups.filter((candidate) => forSignIn(candidate) && passwordOf(candidate));
+      if (filled.length === 1) group = filled[0];
+    }
+    if (!group || !forSignIn(group)) return;
+    const typed = group.username?.value ?? "";
+    const password = passwordOf(group);
+    if (!password) {
+      // The username step: nothing to save yet, but the next step will need the name.
+      if (group.kind === "login" && typed) this.lastUsername = { value: typed, at: Date.now() };
+      return;
+    }
+    const username = typed || (this.lastUsername && Date.now() - this.lastUsername.at < USERNAME_MEMORY_MS ? this.lastUsername.value : "");
     // A click, Enter and the form's own submit event are one submission.
-    const key = `${group.username?.value ?? ""}\u0000${password}`;
+    const key = `${username}\u0000${password}`;
     const now = Date.now();
     if (this.lastCapture && this.lastCapture.key === key && now - this.lastCapture.at < 1000) return;
     this.lastCapture = { key, at: now };
     void this.env
-      .send({ type: "capture_submit", username: group.username?.value ?? "", password, changing: group.kind === "change_password", hints: readSiteHints(this.env.doc), ...(this.siteIcon ? { icon: this.siteIcon } : {}) })
+      .send({ type: "capture_submit", username, password, changing: group.kind === "change_password", hints: readSiteHints(this.env.doc), ...(this.siteIcon ? { icon: this.siteIcon } : {}) })
       .then(() => {
         // A page that does not reload (a single-page app) is still here shortly after.
         const win = this.env.doc.defaultView;
@@ -172,10 +231,11 @@ export class AutofillController {
 
   // --- icon -----------------------------------------------------------------------
 
-  private onFocus(event: FocusEvent): void {
-    const target = event.composedPath()[0];
+  /** Shows the icon in a field that can be filled, and takes it away from one that cannot. */
+  private offerIcon(target: EventTarget | null | undefined): void {
     if (!(target instanceof HTMLInputElement)) return;
     if (this.menu && target === this.menu.target) return;
+    if (this.icon && this.icon.target === target && this.icon.host.isConnected) return;
     const group = this.groupOf(target);
     const field = group?.fields.find((candidate) => candidate.element === target);
     const kind = field ? menuKindFor(field.kind) : null;
