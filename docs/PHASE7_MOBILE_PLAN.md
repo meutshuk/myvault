@@ -5,8 +5,8 @@
 | Task | Branch | State |
 |------|--------|-------|
 | 7.0 docs and security gate | `docs/mobile-plan` | done, merged |
-| 7.1 Rust core runs on Android | `chore/android-build` | built and run on the emulator; awaiting review |
-| 7.2 mobile shell and navigation | `feature/mobile-shell` | todo |
+| 7.1 Rust core runs on Android | `chore/android-build` | done, merged |
+| 7.2 mobile shell and navigation | `feature/mobile-shell` | built and run on the emulator; awaiting review |
 | 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | todo |
 | 7.4 vault list and item detail | `feature/mobile-vault-list` | todo |
 | 7.5 add and edit screens | `feature/mobile-item-editor` | todo |
@@ -117,6 +117,19 @@ One task, one commit, tests in the same commit. One branch per task, from `devel
 on Android (`@tauri-apps/plugin-os`). Bottom tabs: Vault, Generator, Settings. Stack
 navigation with the Android back button, safe-area insets, 390px layout, 16px margins,
 mobile type sizes in `tokens.css`.
+
+Built as: navigation is a reducer (`src/mobile/navigation.ts`), not browser history.
+The back button comes from `onBackButtonPress` and leaves the app with `exit` when
+nothing is left to close (capability `capabilities/mobile.json`, Android only). Android's
+WebView does not report the gesture bar through `env(safe-area-inset-*)` and ignores
+view padding, so `MainActivity.kt` turns the system bar, cutout and keyboard insets into
+margins on the WebView; the window background fills the bar areas. The Vault, Generator
+and Settings screens are placeholders until 7.4 to 7.6.
+
+Found on the emulator, to fix in 7.3: on Android the save dialog returns a `content://`
+address, not a path, so `choose_save_path` (`into_path()`) gives nothing and the recovery
+kit step treats it as "dialog closed". New accounts therefore cannot finish onboarding.
+The kit (and attachment) save has to write through the dialog's URI.
 
 **7.3 Onboarding and unlock screens.** Sign in and Create account, the three steps,
 OTP, complexity meter, "Your vault is ready". Reuse the `features/onboarding` and

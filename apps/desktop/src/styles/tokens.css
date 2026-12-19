@@ -124,6 +124,17 @@
   --duration-state: 100ms;
   --duration-enter: 200ms;
 
+  /* Phone layout (390px wide): 16px margins, smaller display type */
+  --text-display-mobile: 28px;
+  --text-headline-mobile: 24px;
+  --page-margin-mobile: 16px;
+  --appbar-height: 56px;
+  --tabbar-height: 64px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
   --topbar-height: 61px;
   --rail-width: 248px;
   --list-width: 340px;

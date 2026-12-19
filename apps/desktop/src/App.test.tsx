@@ -1,6 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@tauri-apps/api/app", () => ({
+  onBackButtonPress: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
+  exit: vi.fn(),
+}));
+
 vi.mock("./lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/ipc")>();
   const { fakeApi } = await import("./test/fakeIpc");
@@ -55,6 +60,24 @@ describe("App", () => {
     expect(await screen.findByRole("button", { name: /new item/i })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: /your vault is ready/i })).toBeInTheDocument();
     expect(fakeApi.itemList).toHaveBeenCalled();
+  });
+
+  it("shows the phone shell on Android instead of the desktop workbench", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Linux; Android 16; Pixel 6 Pro) AppleWebKit/537.36 Mobile Safari/537.36",
+    );
+    fakeApi.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
+    fakeApi.settingsGet.mockResolvedValue({
+      auto_lock_secs: 300,
+      clipboard_clear_secs: 45,
+      auto_sync_secs: 60,
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /new item/i })).not.toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("surfaces a status failure", async () => {
