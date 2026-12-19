@@ -1,6 +1,6 @@
 //! MyVault's Android-only native hooks. Rust calls them; the webview never does.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Runtime};
 
@@ -19,12 +19,103 @@ pub struct AutofillStatus {
     pub enabled: bool,
 }
 
+/// What the phone can do for biometric unlock.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BiometricStatus {
+    /// A strong (Class 3) fingerprint or face is enrolled. A device PIN does not count.
+    pub strong_available: bool,
+    /// How many times the phone has started. Changes when it restarts.
+    #[serde(default)]
+    pub boot_count: Option<i64>,
+}
+
+/// How a biometric prompt ended.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The person authenticated.
+    Ok,
+    /// They closed the prompt or chose the master password.
+    Cancelled,
+    /// The phone locked biometrics out after too many attempts.
+    Lockout,
+    /// The Keystore key is gone or was invalidated, for example by a new fingerprint.
+    Invalidated,
+    /// Anything else: no strong biometric, a hardware error.
+    Error,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnrollResult {
+    pub outcome: Outcome,
+    /// The device key, encrypted by the Keystore (base64). Only with `Ok`.
+    #[serde(default)]
+    pub iv: Option<String>,
+    #[serde(default)]
+    pub ciphertext: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecryptResult {
+    pub outcome: Outcome,
+    /// The device key (base64). Only with `Ok`. It goes to Rust and nowhere else.
+    #[serde(default)]
+    pub device_key: Option<String>,
+    /// Attempts the person got wrong while the prompt was open.
+    #[serde(default)]
+    pub failures: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnrollArgs<'a> {
+    device_key: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DecryptArgs<'a> {
+    iv: &'a str,
+    ciphertext: &'a str,
+}
+
 pub struct MyVaultAndroid<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> MyVaultAndroid<R> {
     pub fn autofill_status(&self) -> Result<AutofillStatus, Error> {
         self.0
             .run_mobile_plugin("autofillStatus", ())
+            .map_err(|_| Error::Native)
+    }
+
+    pub fn biometric_status(&self) -> Result<BiometricStatus, Error> {
+        self.0
+            .run_mobile_plugin("biometricStatus", ())
+            .map_err(|_| Error::Native)
+    }
+
+    /// Makes a new Keystore key (replacing any old one), asks for a strong biometric, and
+    /// returns `device_key` encrypted by that key. Blocks until the person answers.
+    pub fn biometric_enroll(&self, device_key: &str) -> Result<EnrollResult, Error> {
+        self.0
+            .run_mobile_plugin("biometricEnroll", EnrollArgs { device_key })
+            .map_err(|_| Error::Native)
+    }
+
+    /// Asks for a strong biometric and decrypts what `biometric_enroll` returned.
+    pub fn biometric_decrypt(&self, iv: &str, ciphertext: &str) -> Result<DecryptResult, Error> {
+        self.0
+            .run_mobile_plugin("biometricDecrypt", DecryptArgs { iv, ciphertext })
+            .map_err(|_| Error::Native)
+    }
+
+    /// Deletes the Keystore key. Safe to call when there is none.
+    pub fn biometric_delete_key(&self) -> Result<(), Error> {
+        self.0
+            .run_mobile_plugin("biometricDeleteKey", ())
             .map_err(|_| Error::Native)
     }
 

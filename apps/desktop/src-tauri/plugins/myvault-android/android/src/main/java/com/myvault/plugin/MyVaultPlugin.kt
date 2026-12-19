@@ -5,12 +5,43 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.security.keystore.StrongBoxUnavailableException
+import android.util.Base64
 import android.view.autofill.AutofillManager
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+@InvokeArg
+class EnrollArgs {
+  lateinit var deviceKey: String
+}
+
+@InvokeArg
+class DecryptArgs {
+  lateinit var iv: String
+  lateinit var ciphertext: String
+}
+
+/** How a prompt ended; the names match `Outcome` in the Rust side of the plugin. */
+private enum class Outcome(val wire: String) {
+  OK("ok"), CANCELLED("cancelled"), LOCKOUT("lockout"), INVALIDATED("invalidated"), ERROR("error")
+}
 
 /**
  * MyVault's native hooks. The webview cannot call these: the Rust core wraps each one in
@@ -41,5 +72,205 @@ class MyVaultPlugin(private val activity: Activity) : Plugin(activity) {
     )
     activity.startActivity(intent)
     invoke.resolve()
+  }
+
+  // --- Biometric unlock -------------------------------------------------------------------
+  //
+  // The Rust core keeps a random device key that wraps the Vault Key. This class only holds
+  // the Keystore key that protects that device key. The Keystore key needs a strong
+  // biometric for every use and dies when the phone's fingerprints or faces change, so the
+  // stored copy of the device key is useless without the person (or after a change).
+
+  private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+
+  private fun strongAvailable(): Boolean =
+    BiometricManager.from(activity)
+      .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+      BiometricManager.BIOMETRIC_SUCCESS
+
+  @Command
+  fun biometricStatus(invoke: Invoke) {
+    val result = JSObject()
+    result.put("strongAvailable", strongAvailable())
+    // The restart counter: Rust treats a different number as "the phone restarted".
+    val boots = Settings.Global.getInt(activity.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    if (boots >= 0) result.put("bootCount", boots)
+    invoke.resolve(result)
+  }
+
+  private fun newKey(): SecretKey {
+    fun build(strongBox: Boolean): SecretKey {
+      val spec = KeyGenParameterSpec.Builder(
+        KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+      )
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256)
+        .setUserAuthenticationRequired(true)
+        .setInvalidatedByBiometricEnrollment(true)
+      if (android.os.Build.VERSION.SDK_INT >= 30) {
+        // Every use needs a fresh strong biometric; the device PIN is not accepted.
+        spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+      }
+      if (strongBox && android.os.Build.VERSION.SDK_INT >= 28) spec.setIsStrongBoxBacked(true)
+      val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+      generator.init(spec.build())
+      return generator.generateKey()
+    }
+    return try {
+      build(strongBox = true)
+    } catch (_: StrongBoxUnavailableException) {
+      build(strongBox = false)
+    }
+  }
+
+  private fun deleteKey() {
+    if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+  }
+
+  /** Shows the prompt bound to `cipher` and reports how it ended. Runs on the main thread. */
+  private fun authenticate(
+    title: String,
+    cipher: Cipher,
+    done: (Outcome, Cipher?, Int) -> Unit
+  ) {
+    val host = activity as? FragmentActivity
+    if (host == null) {
+      done(Outcome.ERROR, null, 0)
+      return
+    }
+    host.runOnUiThread {
+      var failures = 0
+      val callback = object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+          done(Outcome.OK, result.cryptoObject?.cipher, failures)
+        }
+
+        override fun onAuthenticationFailed() {
+          failures += 1
+        }
+
+        override fun onAuthenticationError(code: Int, message: CharSequence) {
+          val outcome = when (code) {
+            BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> Outcome.LOCKOUT
+            BiometricPrompt.ERROR_USER_CANCELED,
+            BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+            BiometricPrompt.ERROR_CANCELED -> Outcome.CANCELLED
+            else -> Outcome.ERROR
+          }
+          done(outcome, null, failures)
+        }
+      }
+      val info = BiometricPrompt.PromptInfo.Builder()
+        .setTitle(title)
+        .setNegativeButtonText("Use master password")
+        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        .setConfirmationRequired(false)
+        .build()
+      BiometricPrompt(host, ContextCompat.getMainExecutor(activity), callback)
+        .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+    }
+  }
+
+  @Command
+  fun biometricEnroll(invoke: Invoke) {
+    val args = invoke.parseArgs(EnrollArgs::class.java)
+    val deviceKey = Base64.decode(args.deviceKey, Base64.NO_WRAP)
+    fun finish(outcome: Outcome, iv: ByteArray? = null, ciphertext: ByteArray? = null) {
+      deviceKey.fill(0)
+      val result = JSObject()
+      result.put("outcome", outcome.wire)
+      if (iv != null && ciphertext != null) {
+        result.put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
+        result.put("ciphertext", Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+      }
+      invoke.resolve(result)
+    }
+    if (!strongAvailable()) {
+      finish(Outcome.ERROR)
+      return
+    }
+    val cipher = try {
+      deleteKey()
+      Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, newKey()) }
+    } catch (_: Exception) {
+      deleteKey()
+      finish(Outcome.ERROR)
+      return
+    }
+    authenticate("Turn on biometric unlock", cipher) { outcome, authed, _ ->
+      if (outcome != Outcome.OK || authed == null) {
+        deleteKey()
+        finish(outcome)
+        return@authenticate
+      }
+      try {
+        finish(Outcome.OK, authed.iv, authed.doFinal(deviceKey))
+      } catch (_: Exception) {
+        deleteKey()
+        finish(Outcome.ERROR)
+      }
+    }
+  }
+
+  @Command
+  fun biometricDecrypt(invoke: Invoke) {
+    val args = invoke.parseArgs(DecryptArgs::class.java)
+    fun finish(outcome: Outcome, deviceKey: ByteArray? = null, failures: Int = 0) {
+      val result = JSObject()
+      result.put("outcome", outcome.wire)
+      result.put("failures", failures)
+      if (deviceKey != null) {
+        result.put("deviceKey", Base64.encodeToString(deviceKey, Base64.NO_WRAP))
+        deviceKey.fill(0)
+      }
+      invoke.resolve(result)
+    }
+    val cipher = try {
+      val key = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+      if (key == null) {
+        finish(Outcome.INVALIDATED)
+        return
+      }
+      val iv = Base64.decode(args.iv, Base64.NO_WRAP)
+      Cipher.getInstance(TRANSFORMATION)
+        .apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv)) }
+    } catch (_: KeyPermanentlyInvalidatedException) {
+      // A fingerprint or face was added or removed: the key is dead, as designed.
+      deleteKey()
+      finish(Outcome.INVALIDATED)
+      return
+    } catch (_: Exception) {
+      finish(Outcome.ERROR)
+      return
+    }
+    val sealed = Base64.decode(args.ciphertext, Base64.NO_WRAP)
+    authenticate("Unlock MyVault", cipher) { outcome, authed, failures ->
+      if (outcome != Outcome.OK || authed == null) {
+        finish(outcome, failures = failures)
+        return@authenticate
+      }
+      try {
+        finish(Outcome.OK, authed.doFinal(sealed), failures)
+      } catch (_: Exception) {
+        finish(Outcome.ERROR, failures = failures)
+      }
+    }
+  }
+
+  @Command
+  fun biometricDeleteKey(invoke: Invoke) {
+    try {
+      deleteKey()
+    } catch (_: Exception) {
+      // Nothing to delete, or the Keystore is unavailable; either way no key is usable.
+    }
+    invoke.resolve()
+  }
+
+  private companion object {
+    const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    const val KEY_ALIAS = "myvault_device_unlock"
+    const val TRANSFORMATION = "AES/GCM/NoPadding"
   }
 }

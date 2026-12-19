@@ -518,3 +518,19 @@
 .m-embed .section-head .section-title {
   display: none;
 }
+
+.m-biometric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.m-biometric .settings-help {
+  margin: 0;
+}
+
+.m-biometric-switch {
+  min-height: 48px;
+}

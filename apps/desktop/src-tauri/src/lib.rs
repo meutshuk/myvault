@@ -3,6 +3,7 @@ mod clipboard;
 mod commands;
 pub use myvault_core::{card, generator, totp};
 mod crypto;
+mod device_unlock;
 mod error;
 mod impex;
 mod logging;
@@ -137,6 +138,10 @@ pub fn run() {
         commands::vault_status,
         commands::autofill::autofill_status,
         commands::autofill::autofill_open_settings,
+        commands::device_unlock::device_unlock_status,
+        commands::device_unlock::device_unlock_enable,
+        commands::device_unlock::device_unlock_disable,
+        commands::device_unlock::device_unlock_unlock,
         commands::generator_copy,
         commands::impex::vault_export_encrypted_save,
         commands::impex::vault_export_csv_save,

@@ -32,14 +32,14 @@ pub fn copy_secret(_app: &tauri::AppHandle, text: &str, clear_after: Duration) -
 }
 
 /// Android has no `arboard`, so this goes through the Tauri clipboard plugin from Rust.
-/// The plugin does not mark the clip as sensitive (Android 13+); that comes with the
-/// Kotlin plugin in task 7.7.
+/// `write_secret` marks the clip as sensitive (Android 13+), so the system keeps its text
+/// out of the clipboard preview and other places a clip is shown.
 #[cfg(target_os = "android")]
 pub fn copy_secret(app: &tauri::AppHandle, text: &str, clear_after: Duration) -> Result<()> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
     app.clipboard()
-        .write_text(text.to_string())
+        .write_secret(text.to_string())
         .map_err(|_| AppError::Clipboard)?;
 
     let copied = Zeroizing::new(text.to_string());
