@@ -6,8 +6,8 @@
 |------|--------|-------|
 | 7.0 docs and security gate | `docs/mobile-plan` | done, merged |
 | 7.1 Rust core runs on Android | `chore/android-build` | done, merged |
-| 7.2 mobile shell and navigation | `feature/mobile-shell` | built and run on the emulator; awaiting review |
-| 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | todo |
+| 7.2 mobile shell and navigation | `feature/mobile-shell` | done, merged |
+| 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | built and run on the emulator; awaiting review |
 | 7.4 vault list and item detail | `feature/mobile-vault-list` | todo |
 | 7.5 add and edit screens | `feature/mobile-item-editor` | todo |
 | 7.6 generator and settings tabs | `feature/mobile-settings` | todo |
@@ -134,6 +134,18 @@ The kit (and attachment) save has to write through the dialog's URI.
 **7.3 Onboarding and unlock screens.** Sign in and Create account, the three steps,
 OTP, complexity meter, "Your vault is ready". Reuse the `features/onboarding` and
 `features/lock` hooks; only the layout is new, in `src/mobile/onboarding/`.
+
+Built as: no second set of components. The existing screens already work on a phone, so
+`features/lock/auth.css` gets a `max-width: 640px` block (flat form, 16px margins, 28px
+titles, 48px touch targets, compact footer), which also suits a narrow desktop window.
+The real work was the recovery kit: Android's save dialog returns a `content://` address,
+so `choose_save_target` keeps the dialog's `FilePath` and `write_target` writes through
+`tauri-plugin-fs` on Android (registered there only, with no capability for the webview).
+The attachment save uses the same path. Picking a file to attach (`choose_file`) and
+import/export still expect a path; they are fixed with the editor in 7.5 and the settings
+in 7.6. Run on the emulator: email, code, password, kit saved as a real PDF, vault open,
+lock, unlock screen. The first-run step count is 4 (the design shows 3) because the kit is
+a required step.
 
 **7.4 Vault list and item detail.** `vault_items_list_mobile`: search, count and sort,
 category drawer (All, Favorites, Logins, Cards, SSH Keys, SSH Hosts, Notes, Folders),

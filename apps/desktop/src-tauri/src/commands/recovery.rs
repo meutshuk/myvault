@@ -4,6 +4,7 @@
 //! is activated, after the person has had the chance to save the kit, so leaving halfway
 //! never replaces a working key with one nobody has. See `docs/SECURITY_MODEL.md`.
 
+#[cfg(not(target_os = "android"))]
 use std::path::Path;
 use std::time::Instant;
 
@@ -16,7 +17,7 @@ use crate::state::AppState;
 use crate::sync::{self, RecoveryStatus, SetRecoveryBody};
 use crate::vault;
 
-use super::attachments::choose_save_path;
+use super::attachments::{choose_save_target, write_target};
 use super::sync::{authenticated, b64encode};
 
 const KIT_FILE_NAME: &str = "MyVault Recovery Kit.pdf";
@@ -87,10 +88,11 @@ pub async fn recovery_kit_save(app: AppHandle, state: State<'_, AppState>) -> Re
     // Anything that would stop the save is reported before the dialog opens.
     let pdf = build_kit(state.inner(), Instant::now())?;
 
-    let Some(path) = choose_save_path(&app, "Save recovery kit", KIT_FILE_NAME).await else {
+    let Some(target) = choose_save_target(&app, "Save recovery kit", KIT_FILE_NAME).await else {
         return Ok(false);
     };
-    tauri::async_runtime::spawn_blocking(move || write_private(&path, &pdf))
+    let writer = app.clone();
+    tauri::async_runtime::spawn_blocking(move || write_target(&writer, target, &pdf, true))
         .await
         .map_err(|_| AppError::Internal)??;
     state.touch();
@@ -98,7 +100,8 @@ pub async fn recovery_kit_save(app: AppHandle, state: State<'_, AppState>) -> Re
 }
 
 /// Writes the kit so that, on a system with file permissions, only its owner can read it.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+#[cfg(not(target_os = "android"))]
+pub(super) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
 
     let mut options = std::fs::OpenOptions::new();
