@@ -79,3 +79,31 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy .
       - run: uv run pytest -q
+
+  extension:
+    name: Extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @myvault/extension wasm
+      - run: pnpm --filter @myvault/extension typecheck
+      - run: pnpm --filter @myvault/extension lint
+      - run: pnpm --filter @myvault/extension test
+      - run: pnpm --filter @myvault/extension build
+      - run: pnpm --filter @myvault/extension build:firefox
+      - run: pnpm --filter @myvault/extension lint:firefox
