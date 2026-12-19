@@ -96,6 +96,19 @@ export type SshHostItem = ItemMeta & {
   notes: string;
 };
 
+/** Why biometric unlock is on but cannot be used right now; the master password fixes each. */
+export type DeviceUnlockDenied = "expired" | "restarted" | "too_many_failures";
+
+export type DeviceUnlockStatus = {
+  /** A strong fingerprint or face is enrolled on this phone. */
+  supported: boolean;
+  enabled: boolean;
+  usable: boolean;
+  denied: DeviceUnlockDenied | null;
+};
+
+export type DeviceUnlockOutcome = "unlocked" | "cancelled" | "failed" | "password_required" | "invalidated";
+
 /** Whether the phone offers autofill, and whether MyVault is the service the person chose. */
 export type AutofillStatus = { supported: boolean; enabled: boolean };
 
@@ -277,6 +290,12 @@ export const api = {
     invoke<string>("generator_generate", { options }),
   /** Copies a generated password through Rust; the clipboard clears on the usual timer. */
   generatorCopy: (text: string) => invoke<void>("generator_copy", { text }),
+  deviceUnlockStatus: () => invoke<DeviceUnlockStatus>("device_unlock_status"),
+  /** Turns on biometric unlock after the person authenticates. The vault must be unlocked. */
+  deviceUnlockEnable: () => invoke<"enabled" | "cancelled">("device_unlock_enable"),
+  deviceUnlockDisable: () => invoke<void>("device_unlock_disable"),
+  /** Shows the biometric prompt and, if it passes, opens the vault. */
+  deviceUnlockUnlock: () => invoke<DeviceUnlockOutcome>("device_unlock_unlock"),
   autofillStatus: () => invoke<AutofillStatus>("autofill_status"),
   autofillOpenSettings: () => invoke<void>("autofill_open_settings"),
 

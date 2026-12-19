@@ -55,6 +55,10 @@ export const fakeApi = {
   vaultExportCsvSave: vi.fn(),
   generatorCopy: vi.fn(),
   autofillStatus: vi.fn(),
+  deviceUnlockStatus: vi.fn(),
+  deviceUnlockEnable: vi.fn(),
+  deviceUnlockDisable: vi.fn(),
+  deviceUnlockUnlock: vi.fn(),
   autofillOpenSettings: vi.fn(),
   vaultImport: vi.fn(),
 };
@@ -79,5 +83,6 @@ export function resetFakeApi() {
   fakeApi.recoveryStatus.mockResolvedValue({ configured: false, created_at: null });
   fakeApi.attachmentList.mockResolvedValue([]);
   fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: false });
+  fakeApi.deviceUnlockStatus.mockResolvedValue({ supported: false, enabled: false, usable: false, denied: null });
   fakeApi.settingsSet.mockResolvedValue(undefined);
 }

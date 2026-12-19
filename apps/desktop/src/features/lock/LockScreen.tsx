@@ -7,6 +7,7 @@ import { ErrorText } from "../../components/ErrorText";
 import { formatDuration } from "../../lib/format";
 import { api, toMessage, type SyncStatus } from "../../lib/ipc";
 import { RecoveryFlow } from "../recovery/RecoveryFlow";
+import { BiometricUnlock } from "./BiometricUnlock";
 import { SignOutConfirm } from "../sync/SignOutConfirm";
 import { AuthLayout, RecoveryKeyLink } from "./AuthLayout";
 
@@ -117,6 +118,8 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
               : "Locked after a period of inactivity. Any open SSH sessions were ended."}
           </p>
         )}
+
+        <BiometricUnlock onUnlocked={onUnlocked} />
 
         <form className="auth-form" onSubmit={submit}>
           <PasswordField

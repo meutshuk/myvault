@@ -62,6 +62,12 @@ impl VaultSession {
         self.unlocked.is_some()
     }
 
+    /// Opens the vault with a Vault Key that was recovered another way (biometric unlock).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn unlock_with_key(&mut self, key: Key) {
+        self.unlocked = Some(UnlockedVault { key });
+    }
+
     pub fn lock(&mut self) {
         self.unlocked = None;
         self.pending_recovery = None;
@@ -137,6 +143,9 @@ pub fn write_vault_material(
         META_WRAPPED_VAULT_KEY,
         &serde_json::to_string(wrapped)?,
     )?;
+    // A new or different master-password wrap (a change, a recovery, another device's change
+    // arriving) ends biometric unlock: the master password has to be typed once more.
+    crate::device_unlock::clear(conn)?;
     Ok(())
 }
 

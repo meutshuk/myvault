@@ -5,6 +5,7 @@ import { SettingsPanel } from "../features/settings/SettingsPanel";
 import { AccountPanel } from "../features/sync/AccountPanel";
 import type { Settings } from "../lib/ipc";
 import { AutofillCard } from "./AutofillCard";
+import { BiometricCard } from "./BiometricCard";
 import type { SettingsSection } from "./navigation";
 import "../features/settings/settings.css";
 
@@ -38,6 +39,7 @@ export function SettingsScreen({
   if (section === "security") {
     return (
       <div className="m-pane m-embed">
+        <BiometricCard />
         {settings ? <SettingsPanel settings={settings} onSave={onSaveSettings} /> : <p className="muted">Loading…</p>}
       </div>
     );

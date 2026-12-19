@@ -397,3 +397,70 @@ describe("MobileShell settings", () => {
     expect(screen.queryByRole("heading", { name: "Autofill" })).not.toBeInTheDocument();
   });
 });
+
+describe("MobileShell biometric switch", () => {
+  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
+  const off = { supported: true, enabled: false, usable: false, denied: null };
+
+  async function openSecurity() {
+    render(<MobileShell settings={settings} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /Security/ }));
+    return screen.findByRole("switch");
+  }
+
+  it("turns biometric unlock on, which asks for the biometric", async () => {
+    fakeApi.deviceUnlockStatus.mockResolvedValue(off);
+    fakeApi.deviceUnlockEnable.mockResolvedValue("enabled");
+    const toggle = await openSecurity();
+    expect(toggle).not.toBeChecked();
+
+    fakeApi.deviceUnlockStatus.mockResolvedValue({ ...off, enabled: true, usable: true });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fakeApi.deviceUnlockEnable).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("switch")).toBeChecked());
+  });
+
+  it("stays off when the prompt is cancelled", async () => {
+    fakeApi.deviceUnlockStatus.mockResolvedValue(off);
+    fakeApi.deviceUnlockEnable.mockResolvedValue("cancelled");
+    fireEvent.click(await openSecurity());
+    await waitFor(() => expect(fakeApi.deviceUnlockEnable).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeChecked());
+  });
+
+  it("turns it off", async () => {
+    fakeApi.deviceUnlockStatus.mockResolvedValue({ ...off, enabled: true, usable: true });
+    fakeApi.deviceUnlockDisable.mockResolvedValue(undefined);
+    const toggle = await openSecurity();
+    expect(toggle).toBeChecked();
+
+    fakeApi.deviceUnlockStatus.mockResolvedValue(off);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fakeApi.deviceUnlockDisable).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeChecked());
+  });
+
+  it("explains when no strong fingerprint or face is set up, and cannot be turned on", async () => {
+    fakeApi.deviceUnlockStatus.mockResolvedValue({ ...off, supported: false });
+    const toggle = await openSecurity();
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText(/add a fingerprint or face/i)).toBeInTheDocument();
+  });
+
+  it("shows an error if turning it on fails", async () => {
+    fakeApi.deviceUnlockStatus.mockResolvedValue(off);
+    fakeApi.deviceUnlockEnable.mockRejectedValue("internal error");
+    fireEvent.click(await openSecurity());
+    expect(await screen.findByText(/internal error/i)).toBeInTheDocument();
+  });
+
+  it("is left out on a phone without the native side (the desktop)", async () => {
+    fakeApi.deviceUnlockStatus.mockRejectedValue("unavailable");
+    render(<MobileShell settings={settings} onLocked={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /Security/ }));
+    await screen.findByLabelText("Lock when idle");
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+});

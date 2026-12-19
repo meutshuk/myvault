@@ -11,7 +11,7 @@
 | 7.4 vault list and item detail | `feature/mobile-vault-list` | built and run on the emulator; awaiting review |
 | 7.5 add and edit screens | `feature/mobile-item-editor` | built and run on the emulator; awaiting review |
 | 7.6 generator and settings tabs | `feature/mobile-settings` | built and run on the emulator; awaiting review |
-| 7.7 biometric unlock | `feature/android-biometric-unlock` | todo |
+| 7.7 biometric unlock | `feature/android-biometric-unlock` | built and run on the emulator; awaiting review |
 | 7.8 autofill matching core | `feature/autofill-matching` | todo |
 | 7.9 Android AutofillService | `feature/android-autofill` | todo |
 | 7.10 release build | `chore/android-release` | todo |
@@ -198,6 +198,28 @@ The biometric toggle is not here yet: it needs the Keystore work in 7.7.
 (Kotlin and Rust): `biometric_enroll`, `biometric_unlock`, `biometric_disable`. Rust in
 `src-tauri/src/device_unlock.rs`. Tests: wrap and unwrap, wrong AAD, expiry after 7
 days, cleared on lock and sign-out, five failures force the master password.
+
+Built as: the rules live in `src-tauri/src/device_unlock.rs` and have no Android in them
+(wrap and unwrap, AAD on account and device, the 7-day and 5-failure limits, restart check,
+clearing), so they are tested on the host. The Kotlin side (`MyVaultPlugin`) holds only the
+Keystore key: AES-256-GCM, `setUserAuthenticationRequired`, strong biometric for every use
+(API 30+ `AUTH_BIOMETRIC_STRONG`, no PIN), `setInvalidatedByBiometricEnrollment(true)`,
+StrongBox when available. `biometricEnroll` shows the prompt too, so turning the feature on
+proves it works. The device key goes between Kotlin and Rust only; the webview calls
+`device_unlock_status`, `_enable`, `_disable` and `_unlock` and learns only how it ended.
+"Restart" is the phone's `BOOT_COUNT` stored with the record; if either side cannot read it
+the record is refused. Wrong attempts are counted from the prompt's `onAuthenticationFailed`
+and kept across prompts; the fifth removes the record, as does a phone lockout or a dead key.
+A master-password unlock restarts the 7 days and the count; any new master-password wrap
+(`write_vault_material`: a change, a recovery, another device's change arriving) and sign-out
+(`storage::reset`) remove the record, and a Keystore key with no record is deleted the next
+time the status is read. The unlock screen opens the prompt once by itself and keeps a
+button. Copies on Android now use `write_secret`, which marks the clip sensitive (13+).
+Not done here: locking when the app goes to the background; it stays with auto-lock.
+Run on the emulator with a test PIN and fingerprints (removed afterwards): turn on, unlock
+by fingerprint with all items intact, wrong fingers turn it off, a second fingerprint kills
+the key and the screen says so. A phone restart and the 7-day expiry are covered by unit
+tests only.
 
 **7.8 Autofill matching core.** `autofill.rs` (or `myvault-core`): the matcher,
 `autofill_candidates` (names and usernames only) and `autofill_fill` (result goes to

@@ -12,6 +12,7 @@ use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 
 pub mod attachments;
 pub mod autofill;
+pub mod device_unlock;
 pub mod impex;
 pub mod password;
 pub mod recovery;
@@ -41,11 +42,17 @@ pub fn vault_create(state: State<AppState>, password: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn vault_unlock(state: State<AppState>, password: String) -> Result<()> {
+pub fn vault_unlock(app: tauri::AppHandle, state: State<AppState>, password: String) -> Result<()> {
     let password = Zeroizing::new(password);
     let conn = state.db();
     let mut session = state.vault();
     vault::unlock(&conn, &mut session, password.as_bytes())?;
+    // Typing the master password starts biometric unlock's seven days again.
+    crate::device_unlock::note_password_unlock(
+        &conn,
+        crate::device_unlock::now_secs(),
+        device_unlock::boot_count(&app),
+    )?;
     state.touch();
     Ok(())
 }
