@@ -72,6 +72,16 @@ Firefox treats host permissions as optional for Manifest V3; the popup asks once
 - **Remote code:** none. The WASM is bundled, and `script-src 'self' 'wasm-unsafe-eval'`.
 - Firefox needs Firefox 142 or newer (it declares `data_collection_permissions`).
 
+## Generating a password
+
+On a sign-up or change-password form, a spark icon sits in each new-password box (a sign-in
+form keeps the key). One click makes a 20 character password, fills every new-password box so
+a confirm box matches, copies it to the clipboard and saves it as a login for the site in the
+vault, then shows a short note in the corner. Another click on the same site replaces that
+login's password. The copy is never cleared (the extension has no clipboard permission). If the
+site's own save prompt comes later, it sees the login is already there and adds the username
+to it instead of offering a second one. While the vault is locked the note asks to unlock it.
+
 ## Known limits
 
 No autofill without a click, per-item match modes, passkeys, or Safari. SSH items are
