@@ -1,16 +1,16 @@
-use std::path::PathBuf;
-
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
+use zeroize::Zeroizing;
 
 use crate::attachments::{self, AttachmentInfo, AttachmentRef};
 use crate::error::{AppError, Result};
 use crate::state::AppState;
 
 /// Asks the person to pick a file. `None` means they closed the dialog. The dialog is
-/// opened from here, so the webview never sees a path or any file bytes.
-async fn choose_file(app: &AppHandle) -> Option<PathBuf> {
+/// opened from here, so the webview never sees a path or any file bytes. On Android the
+/// answer is a `content://` address, so it stays a `FilePath` until `read_picked`.
+async fn choose_file(app: &AppHandle) -> Option<FilePath> {
     let (sender, receiver) = oneshot::channel();
     app.dialog()
         .file()
@@ -18,7 +18,71 @@ async fn choose_file(app: &AppHandle) -> Option<PathBuf> {
         .pick_file(move |picked| {
             let _ = sender.send(picked);
         });
-    receiver.await.ok().flatten()?.into_path().ok()
+    receiver.await.ok().flatten()
+}
+
+/// The file name inside a `content://` address, such as `…/document/primary%3ADownload%2Fa.txt`.
+/// The last piece after a `/` or `:` once the `%XX` escapes are undone.
+#[cfg(any(target_os = "android", test))]
+fn name_from_content_uri(uri: &str) -> String {
+    let without_query = uri.split(['?', '#']).next().unwrap_or(uri);
+    let last = without_query.rsplit('/').next().unwrap_or(without_query);
+    let mut bytes = Vec::with_capacity(last.len());
+    let raw = last.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' {
+            if let Some(value) = last
+                .get(i + 1..i + 3)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            {
+                bytes.push(value);
+                i += 3;
+                continue;
+            }
+        }
+        bytes.push(raw[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8_lossy(&bytes).into_owned();
+    decoded
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or(&decoded)
+        .to_string()
+}
+
+/// Reads what `choose_file` returned and its name, refusing anything over the size limit.
+fn read_picked(app: &AppHandle, picked: FilePath) -> Result<(String, Zeroizing<Vec<u8>>)> {
+    #[cfg(target_os = "android")]
+    {
+        use std::io::Read;
+        use tauri_plugin_fs::{FsExt, OpenOptions};
+
+        let name = name_from_content_uri(&picked.to_string());
+        let mut options = OpenOptions::new();
+        options.read(true);
+        let file = app.fs().open(picked, options).map_err(|_| AppError::File)?;
+        let mut bytes = Zeroizing::new(Vec::new());
+        // One byte more than the limit tells a file that is too big from one that just fits.
+        file.take(attachments::MAX_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| AppError::File)?;
+        if bytes.len() > attachments::MAX_FILE_BYTES {
+            return Err(AppError::AttachmentTooLarge);
+        }
+        Ok((name, bytes))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        let path = picked.into_path().map_err(|_| AppError::File)?;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok((name, attachments::read_file(&path)?))
+    }
 }
 
 /// Asks where to save a file. `None` means they closed the dialog. On Android the answer
@@ -88,16 +152,14 @@ pub async fn attachment_add(
         attachments::check_can_add(&conn, &session, &item_id)?;
     }
 
-    let Some(path) = choose_file(&app).await else {
+    let Some(picked) = choose_file(&app).await else {
         return Ok(None);
     };
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let bytes = tauri::async_runtime::spawn_blocking(move || attachments::read_file(&path))
-        .await
-        .map_err(|_| AppError::Internal)??;
+    let reader = app.clone();
+    let (file_name, bytes) =
+        tauri::async_runtime::spawn_blocking(move || read_picked(&reader, picked))
+            .await
+            .map_err(|_| AppError::Internal)??;
 
     state.touch();
     let conn = state.db();
@@ -159,4 +221,32 @@ pub fn attachment_list(state: State<AppState>, item_id: String) -> Result<Vec<At
     let conn = state.db();
     let session = state.vault();
     attachments::list(&conn, &session, &item_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::name_from_content_uri;
+
+    #[test]
+    fn names_a_file_from_a_document_address() {
+        assert_eq!(
+            name_from_content_uri(
+                "content://com.android.providers.downloads.documents/document/msf%3A1234"
+            ),
+            "1234"
+        );
+        assert_eq!(
+            name_from_content_uri("content://com.android.externalstorage.documents/document/primary%3ADownload%2Freport%20final.pdf"),
+            "report final.pdf"
+        );
+    }
+
+    #[test]
+    fn ignores_a_query_and_keeps_a_plain_name() {
+        assert_eq!(
+            name_from_content_uri("content://x/files/key.pem?size=3"),
+            "key.pem"
+        );
+        assert_eq!(name_from_content_uri("content://x/files/100%"), "100%");
+    }
 }

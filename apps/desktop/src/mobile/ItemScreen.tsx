@@ -1,5 +1,5 @@
 import { ItemDetail } from "../features/items/ItemDetail";
-import type { FolderEntry, ItemIndexEntry } from "../lib/ipc";
+import type { FolderEntry, ItemIndexEntry, ItemPayload } from "../lib/ipc";
 import "../features/items/items.css";
 
 type Props = {
@@ -8,17 +8,18 @@ type Props = {
   folders: FolderEntry[];
   copyClearSecs: number;
   revision: number;
+  onEdit: (payload: ItemPayload) => void;
   onChanged: () => void;
   onDeleted: () => void;
 };
 
 /**
- * One item, read-only. Editing arrives in task 7.5 and connecting to a host in Phase 8, so
- * neither button is offered yet.
+ * One item with its Edit button. Connecting to a host arrives with the terminal in Phase 8,
+ * so that button is not offered yet.
  */
-export function ItemScreen({ id, items, folders, copyClearSecs, revision, onChanged, onDeleted }: Props) {
+export function ItemScreen({ id, items, folders, copyClearSecs, revision, onEdit, onChanged, onDeleted }: Props) {
   return (
-    <div className="m-pane m-detail">
+    <div className="m-pane m-embed">
       <ItemDetail
         key={id}
         id={id}
@@ -26,6 +27,7 @@ export function ItemScreen({ id, items, folders, copyClearSecs, revision, onChan
         folders={folders}
         copyClearSecs={copyClearSecs}
         refreshKey={revision}
+        onEdit={onEdit}
         onChanged={onChanged}
         onDeleted={onDeleted}
       />
