@@ -28,6 +28,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 @InvokeArg
+class DeliverArgs {
+  lateinit var username: String
+  lateinit var password: String
+}
+
+@InvokeArg
 class EnrollArgs {
   lateinit var deviceKey: String
 }
@@ -256,6 +262,14 @@ class MyVaultPlugin(private val activity: Activity) : Plugin(activity) {
         finish(Outcome.ERROR, failures = failures)
       }
     }
+  }
+
+  /** Rust hands over the login the person picked. Kept for one use by [FillHandoff]. */
+  @Command
+  fun autofillDeliver(invoke: Invoke) {
+    val args = invoke.parseArgs(DeliverArgs::class.java)
+    FillHandoff.put(args.username, args.password)
+    invoke.resolve()
   }
 
   @Command

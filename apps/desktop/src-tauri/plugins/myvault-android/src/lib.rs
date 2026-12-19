@@ -46,6 +46,12 @@ pub enum Outcome {
     Error,
 }
 
+#[derive(Serialize)]
+struct DeliverArgs<'a> {
+    username: &'a str,
+    password: &'a str,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnrollResult {
@@ -116,6 +122,14 @@ impl<R: Runtime> MyVaultAndroid<R> {
     pub fn biometric_delete_key(&self) -> Result<(), Error> {
         self.0
             .run_mobile_plugin("biometricDeleteKey", ())
+            .map_err(|_| Error::Native)
+    }
+
+    /// Gives the plugin a login to put in the fill that is waiting. It is kept in the plugin
+    /// for one use, for a minute at most, and never goes to the webview.
+    pub fn autofill_deliver(&self, username: &str, password: &str) -> Result<(), Error> {
+        self.0
+            .run_mobile_plugin("autofillDeliver", DeliverArgs { username, password })
             .map_err(|_| Error::Native)
     }
 
