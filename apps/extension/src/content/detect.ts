@@ -86,6 +86,12 @@ function hints(element: HTMLInputElement): string {
 
 const has = (text: string, pattern: RegExp) => pattern.test(text);
 
+// Words that tell a sign-up from a sign-in or a password change when a box does not say "new".
+const CONFIRMS = /\b(confirm|repeat|retype|re enter|again|verify)\b/;
+const SAYS_NEW = /\b(new|create|choose)\b/;
+const SAYS_CURRENT = /\b(current|old|existing|previous)\b/;
+const PERSON_NAME = /\b(first ?name|last ?name|full ?name|given ?name|family ?name|surname|forename)\b/;
+
 /** What a single input is for, or null if it is not one of ours. */
 export function classifyField(element: HTMLInputElement): FieldKind | null {
   const type = (element.type || "text").toLowerCase();
@@ -99,7 +105,7 @@ export function classifyField(element: HTMLInputElement): FieldKind | null {
   const text = hints(element);
 
   if (type === "password") {
-    if (has(text, /\b(new|create|choose|confirm|repeat|retype|re enter)\b/)) return "new_password";
+    if (has(text, /\b(new|create|choose|confirm|repeat|retype|re enter|again)\b/)) return "new_password";
     return "password";
   }
 
@@ -159,11 +165,24 @@ export function detectForms(root: Document | ShadowRoot | Element, options: Dete
   const groups: FormGroup[] = [];
   for (const [form, fields] of byForm) {
     const of = (kind: FieldKind) => fields.filter((field) => field.kind === kind).map((field) => field.element);
-    const passwords = of("password");
-    const newPasswords = of("new_password");
+    let passwords = of("password");
+    let newPasswords = of("new_password");
     const usernames = of("username");
     const otp = of("otp")[0];
     const cardFields = fields.filter((field) => field.kind.startsWith("cc_"));
+
+    // Plenty of sign-up forms never call their first password box "new": they give it a confirm box,
+    // or ask for a first and last name. Take those for sign-ups, so the password can be generated.
+    // A box that says "new" or "current" keeps its own meaning, and so does autocomplete.
+    const plain = passwords[0];
+    if (plain && passwords.length === 1 && !has(hints(plain), SAYS_CURRENT)) {
+      const confirmOnly = newPasswords.length > 0 && newPasswords.every((el) => has(hints(el), CONFIRMS) && !has(hints(el), SAYS_NEW) && !/new-password/.test(el.getAttribute("autocomplete") ?? ""));
+      const askedForName = newPasswords.length === 0 && form !== null && collectInputs(form).some((el) => has(hints(el), PERSON_NAME));
+      if (confirmOnly || askedForName) {
+        newPasswords = [plain, ...newPasswords].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+        passwords = [];
+      }
+    }
 
     let kind: FormKind | null = null;
     if (cardFields.some((field) => field.kind === "cc_number")) kind = "card";

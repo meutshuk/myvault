@@ -1,5 +1,5 @@
 import { detectForms } from "../../src/content/detect";
-import { fillCard, fillLogin, fillOtp, setValue } from "../../src/content/fill";
+import { fillCard, fillGenerated, fillLogin, fillOtp, setValue } from "../../src/content/fill";
 
 const visible = { isVisible: () => true };
 function form(html: string) {
@@ -97,5 +97,35 @@ describe("fillOtp", () => {
 
   it("does nothing without a code field", () => {
     expect(fillOtp(form('<form><input name="username"></form>'), "123456")).toBe(false);
+  });
+});
+
+describe("fillGenerated", () => {
+  it("puts the new password in every new-password box, so a confirm box matches", () => {
+    const group = form('<form><input name="email" type="email"><input type="password" autocomplete="new-password" name="a"><input type="password" name="confirm_password"></form>');
+    expect(fillGenerated(group, "Gen#rated-Pass-1")).toBe(2);
+    expect(document.querySelector<HTMLInputElement>('input[name="a"]')!.value).toBe("Gen#rated-Pass-1");
+    expect(document.querySelector<HTMLInputElement>('input[name="confirm_password"]')!.value).toBe("Gen#rated-Pass-1");
+    expect(document.querySelector<HTMLInputElement>('input[name="email"]')!.value).toBe("");
+  });
+
+  it("leaves the current password of a change-password form alone", () => {
+    const group = form('<form><input type="password" name="current"><input type="password" autocomplete="new-password" name="next"><input type="password" name="confirm_new"></form>');
+    expect(fillGenerated(group, "Gen#rated-Pass-1")).toBe(2);
+    expect(document.querySelector<HTMLInputElement>('input[name="current"]')!.value).toBe("");
+  });
+
+  it("fires the events a keyboard would, so the page's own checks run", () => {
+    const group = form('<form><input type="password" autocomplete="new-password" name="a"></form>');
+    const seen: string[] = [];
+    for (const type of ["input", "change"]) document.querySelector("input")!.addEventListener(type, () => seen.push(type));
+    fillGenerated(group, "x");
+    expect(seen).toEqual(["input", "change"]);
+  });
+
+  it("fills nothing in a plain sign-in form", () => {
+    const group = form('<form><input name="email" type="email"><input type="password" name="pw"></form>');
+    expect(fillGenerated(group, "nope")).toBe(0);
+    expect(document.querySelector<HTMLInputElement>('input[name="pw"]')!.value).toBe("");
   });
 });

@@ -269,8 +269,8 @@ this section limits what it may hold and do. Plan: `docs/PHASE6_EXTENSION_PLAN.m
 
 A content script may send only: report whether the vault is locked and how many items
 match this frame, ask for a fill after the user's gesture on our iframe, report a
-captured form submit, and ask to open the popup. It can never list, search, read or
-export items. The popup and our iframes use a separate set of messages that the
+captured form submit, ask for a generated password after a click on the generate icon,
+and ask to open the popup. It can never list, search, read or export items. The popup and our iframes use a separate set of messages that the
 background accepts only from the extension origin.
 
 ### Autofill policy
@@ -283,6 +283,7 @@ background accepts only from the extension origin.
 | Cards | Filled only from the inline menu or popup, never automatically |
 | One-time codes | Filled only on the next page after a fill from the same item on the same site, within 5 minutes. Otherwise the user copies it |
 | Save and update prompts | Shown by an extension iframe. Pending credentials sit in `storage.session` per tab for at most 2 minutes. The password is never sent back to the page. "Never for this site" is stored |
+| Generated passwords | The spark icon in a sign-up or change-password box makes a 20 character password in the WASM core, in the background, only after a click the browser reports as the person's own (`isTrusted`). The background saves it at once as a login for the page's origin (named and iconed like a captured one) and replies to the page with a token, not the password. The page redeems the token like any other fill: one use, bound to the tab and frame, 15 seconds. A second click in the same tab and site within 30 minutes replaces that login's password instead of adding another. If the vault cannot store it the page still gets the password and is told so. The password is copied from the page's content script after the click and, like every copy in the extension, is never cleared. A locked vault makes and shows nothing |
 | Page DOM | Extension UI is built with `textContent` or React, never `innerHTML` with vault or page data |
 | Site names and icons | A login saved from a page is named after the site (what the page calls itself, else its registrable domain). The page's own short text is only ever a label: the background cleans and caps it. The icon is read by the content script from the page the person is already on, only from that page's own origin and without cookies, so no third party learns which sites are in the vault. It is drawn to a 32x32 PNG and stored inside the encrypted item. The background and the core both accept only a small PNG `data:` URL, so a bad icon is dropped and cannot stop a save. It is cosmetic: nothing is ever matched, filled or trusted by it |
 
@@ -291,7 +292,7 @@ background accepts only from the extension origin.
 | Policy | Default |
 |---|---|
 | Auto-lock | 15 min by default (1, 5, 15, 60 min, or when the browser exits). Also locks when the system locks or goes idle. Lock zeroizes WASM keys and clears `storage.session` |
-| Clipboard | The extension does not clear the clipboard. A copied secret stays there until the user copies something else. This is weaker than the desktop's Rust clipboard (which clears after 45 s) and is a known limitation |
+| Clipboard | The extension does not clear the clipboard (it has no clipboard permission). A copied secret, including a password made by the generate icon, stays there until the user copies something else. This is weaker than the desktop's Rust clipboard (which clears after 45 s) and is a known limitation |
 | Revoked device | A password change on any device revokes the others. A 401 on refresh signs the extension out, wipes local data and asks for a full sign-in |
 | Logging | Never log secrets, keys, decrypted payloads or form values |
 | Telemetry | None |

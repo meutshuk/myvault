@@ -19,13 +19,15 @@ import {
   type ContentMessage,
   type ExtensionMessage,
   type FillData,
+  type GeneratedPassword,
   type MenuKind,
+  type PasswordOptions,
   type PushedMessage,
   type Reply,
 } from "./messages";
 import { SessionError, type VaultSession } from "./session";
 import { cleanIcon } from "./siteIcon";
-import { cleanHints } from "./siteName";
+import { cleanHints, siteNameFor } from "./siteName";
 import { getSettings, updateSettings } from "./settings";
 import type { SyncEngine } from "./sync";
 
@@ -33,7 +35,13 @@ type Sender = Pick<Browser.runtime.MessageSender, "id" | "url" | "tab" | "frameI
 
 export const FILL_TOKEN_LIFETIME_MS = 15_000;
 
-type FillToken = { itemId: string; tabId: number; frameId: number; intent: MenuKind; expires: number };
+/** A one-use pass to a secret. `generate` tokens carry the password the background just made; the rest point at a saved item. */
+type FillToken = { itemId: string; tabId: number; frameId: number; intent: MenuKind | "generate"; expires: number; secret?: string };
+
+/** What a generated password is made of. Long, and every kind of character. */
+const GENERATED_PASSWORD: PasswordOptions = { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true };
+/** A second click in the same sign-up form within this long replaces the saved password, not adds a login. */
+const GENERATED_LOGIN_LIFETIME_MS = 30 * 60_000;
 
 /** Which frame of which tab opened the inline menu, and for what. The menu iframe cannot change it. */
 type MenuContext = { frameId: number; url: string; kind: MenuKind; at: number };
@@ -64,6 +72,8 @@ export class Router {
   private menus = new Map<number, MenuContext>();
   /** The login last filled in each tab, so its one-time code is offered first on the next page. */
   private recentLogin = new Map<number, { itemId: string; at: number }>();
+  /** The login saved for the password last generated in each tab, so another click edits it. */
+  private generated = new Map<number, { itemId: string; origin: string; at: number }>();
 
   constructor(private readonly deps: Deps) {
     this.prompts = new SavePrompts({ session: deps.session, items: deps.items, index: deps.index, deliver: deps.deliver, now: deps.now });
@@ -301,6 +311,14 @@ export class Router {
           });
           return done({ kept });
         }
+        case "generate_for_field": {
+          if (typeof message.username !== "string") return fail("bad_message");
+          return await this.generateFor(tabId, sender.frameId ?? 0, pageUrl, {
+            username: message.username.slice(0, 512),
+            hints: cleanHints(message.hints),
+            icon: cleanIcon(message.icon),
+          });
+        }
         case "open_bar":
           // Only the top frame shows the bar, and only if this tab has a fresh capture for its site.
           if ((sender.frameId ?? 0) !== 0 || !(await this.prompts.pendingFor(tabId, pageUrl))) return fail("forbidden");
@@ -320,6 +338,11 @@ export class Router {
     this.tokens.delete(message.token); // one use, success or not
     if (!grant || grant.expires < this.now()) return fail("forbidden");
     if (grant.tabId !== tabId || grant.frameId !== frameId || grant.itemId !== message.itemId) return fail("forbidden");
+
+    if (grant.intent === "generate") {
+      this.deps.session.unlocked();
+      return grant.secret ? done<FillData>({ kind: "generated", password: grant.secret }) : fail("forbidden");
+    }
 
     this.deps.session.unlocked();
     const item = await this.deps.items.view(grant.itemId);
@@ -347,6 +370,62 @@ export class Router {
     }
     this.recentLogin.set(tabId, { itemId: grant.itemId, at: this.now() });
     return done<FillData>({ kind: "login", username: text(item.username), password: text(item.password) });
+  }
+
+  /**
+   * The person clicked the generate icon in a sign-up form. Make a strong password, keep it as a
+   * login for the site straight away (so it is not lost if the site's own save prompt never
+   * comes), and give the page a token to fetch it with. A second click in the same form
+   * replaces that login's password rather than adding another.
+   */
+  private async generateFor(
+    tabId: number,
+    frameId: number,
+    pageUrl: string,
+    input: { username: string; hints: ReturnType<typeof cleanHints>; icon: ReturnType<typeof cleanIcon> },
+  ): Promise<Reply<GeneratedPassword>> {
+    this.deps.session.unlocked();
+    const origin = new URL(pageUrl).origin;
+    const core = await this.deps.core();
+    const password = core.generate_password(JSON.stringify(GENERATED_PASSWORD));
+    const kept = await this.keepGenerated(tabId, origin, password, input);
+    const token = crypto.randomUUID();
+    this.tokens.set(token, { itemId: kept.itemId, tabId, frameId, intent: "generate", expires: this.now() + FILL_TOKEN_LIFETIME_MS, secret: password });
+    return done({ token, itemId: kept.itemId, saved: kept.saved, name: kept.name });
+  }
+
+  private async keepGenerated(
+    tabId: number,
+    origin: string,
+    password: string,
+    input: { username: string; hints: ReturnType<typeof cleanHints>; icon: ReturnType<typeof cleanIcon> },
+  ): Promise<{ itemId: string; saved: GeneratedPassword["saved"]; name: string }> {
+    const { items, index } = this.deps;
+    const name = siteNameFor(origin, input.hints);
+    try {
+      const known = this.generated.get(tabId);
+      const entry = known && known.origin === origin && this.now() - known.at < GENERATED_LOGIN_LIFETIME_MS ? index.get(known.itemId) : undefined;
+      if (known && entry) {
+        await items.update(known.itemId, { password, ...(input.username && !entry.username ? { username: input.username } : {}) });
+        this.generated.set(tabId, { ...known, at: this.now() });
+        return { itemId: known.itemId, saved: "updated", name: entry.name };
+      }
+      const itemId = await items.create({
+        type: "login",
+        name,
+        username: input.username,
+        password,
+        urls: [origin],
+        notes: "",
+        totp: "",
+        folder_id: null,
+        ...(input.icon ? { icon: input.icon } : {}),
+      });
+      this.generated.set(tabId, { itemId, origin, at: this.now() });
+      return { itemId, saved: "created", name };
+    } catch {
+      return { itemId: "", saved: "failed", name };
+    }
   }
 
   /**

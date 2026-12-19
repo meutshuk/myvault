@@ -2,9 +2,10 @@
 // menu (a frame of our own page) under the field, and fills a field when the background says
 // the person picked something. It holds no keys, never learns the list of items, and asks the
 // background for a secret only after being told about a click in the menu.
-import type { FillData, MenuKind, PushedMessage, Reply } from "../background/messages";
+import type { FillData, GeneratedPassword, MenuKind, PushedMessage, Reply } from "../background/messages";
+import { copyToClipboard } from "./clipboard";
 import { classifyField, detectForms, isVisible, type FieldKind, type FormGroup } from "./detect";
-import { fillCard, fillLogin, fillOtp } from "./fill";
+import { fillCard, fillGenerated, fillLogin, fillOtp } from "./fill";
 import { readSiteHints } from "./siteHints";
 import { readSiteIcon } from "./siteIcon";
 
@@ -18,11 +19,20 @@ export type Env = {
   isVisible?: (element: HTMLElement) => boolean;
   /** Reads the page's own small icon (a PNG data URL), or null. Defaults to reading the page. */
   readIcon?: (doc: Document) => Promise<string | null>;
+  /** Copies text to the clipboard. Defaults to the browser's own. */
+  copy?: (text: string) => Promise<boolean>;
 };
+
+/** The icon in a field is a key (open the menu) or a spark (generate a password). */
+type IconKind = MenuKind | "generate";
 
 const KEY_PATH =
   "M280-240q-100 0-170-70T40-480q0-100 70-170t170-70q78 0 131.5 37.5T491-583h429v206H814v137H628v-137H491q-26 62-79.5 99.5T280-240Zm0-60q71 0 116.5-47t53.5-90h242v137h62v-137h106v-86H450q-8-43-53.5-90T280-660q-75 0-127.5 52.5T100-480q0 75 52.5 127.5T280-300Zm0-112q29 0 48.5-19.5T348-480q0-29-19.5-48.5T280-548q-29 0-48.5 19.5T212-480q0 29 19.5 48.5T280-412Zm0-68Z";
 
+// A four-pointed spark, in the same 960 unit box as the key.
+const SPARK_PATH = "M480-880C500-640 640-500 880-480C640-460 500-320 480-80C460-320 320-460 80-480C320-500 460-640 480-880Z";
+
+const NOTE_MS = 6000;
 const MENU_WIDTH = 300;
 const ICON_SIZE = 22;
 
@@ -65,7 +75,10 @@ export function menuKindFor(kind: FieldKind): MenuKind | null {
 }
 
 export class AutofillController {
-  private icon: { host: HTMLElement; button: HTMLButtonElement; target: HTMLInputElement; kind: MenuKind } | null = null;
+  private icon: { host: HTMLElement; button: HTMLButtonElement; target: HTMLInputElement; kind: IconKind } | null = null;
+  /** The little note shown after a password was generated (or could not be). */
+  private note: { host: HTMLElement; text: string; timer: number | undefined } | null = null;
+  private generating = false;
   private menu: { host: HTMLElement; frame: HTMLIFrameElement; target: HTMLInputElement; kind: MenuKind } | null = null;
   private bar: HTMLElement | null = null;
   private lastCapture: { key: string; at: number } | null = null;
@@ -127,7 +140,18 @@ export class AutofillController {
     this.cleanups.length = 0;
     this.closeMenu();
     this.removeIcon();
+    this.clearNote();
     this.hideBar();
+  }
+
+  /** Which icon is showing, for tests: the key, a spark, or none. */
+  get iconKind(): IconKind | null {
+    return this.icon?.kind ?? null;
+  }
+
+  /** What the note says, for tests: it sits in a closed shadow root. */
+  get toastText(): string | null {
+    return this.note?.text ?? null;
   }
 
   /** The background pushed something for this frame. */
@@ -238,8 +262,17 @@ export class AutofillController {
     if (this.icon && this.icon.target === target && this.icon.host.isConnected) return;
     const group = this.groupOf(target);
     const field = group?.fields.find((candidate) => candidate.element === target);
-    const kind = field ? menuKindFor(field.kind) : null;
-    if (!group || !field || !kind || group.kind === "signup") {
+    if (!group || !field) {
+      this.removeIcon();
+      return;
+    }
+    // A new password is made, not looked up: a sign-up or change-password form's new boxes get the spark.
+    if ((group.kind === "signup" || group.kind === "change_password") && group.newPassword.includes(target)) {
+      this.showIcon(target, "generate");
+      return;
+    }
+    const kind = menuKindFor(field.kind);
+    if (!kind || group.kind === "signup") {
       this.removeIcon();
       return;
     }
@@ -252,7 +285,7 @@ export class AutofillController {
     );
   }
 
-  private showIcon(target: HTMLInputElement, kind: MenuKind): void {
+  private showIcon(target: HTMLInputElement, kind: IconKind): void {
     this.removeIcon();
     const { doc } = this.env;
     const host = doc.createElement("div");
@@ -260,14 +293,15 @@ export class AutofillController {
     const shadow = host.attachShadow({ mode: "closed" });
     const button = doc.createElement("button");
     button.type = "button";
-    button.setAttribute("aria-label", "Open MyVault");
+    button.setAttribute("aria-label", kind === "generate" ? "Generate a strong password" : "Open MyVault");
+    if (kind === "generate") button.title = "Generate a strong password";
     button.style.cssText = `all:initial;display:grid;place-items:center;width:${ICON_SIZE}px;height:${ICON_SIZE}px;border-radius:6px;background:#112534;cursor:pointer;`;
     const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 -960 960 960");
     svg.setAttribute("width", "14");
     svg.setAttribute("height", "14");
     const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", KEY_PATH);
+    path.setAttribute("d", kind === "generate" ? SPARK_PATH : KEY_PATH);
     path.setAttribute("fill", "#ecf1ff");
     svg.append(path);
     button.append(svg);
@@ -276,6 +310,11 @@ export class AutofillController {
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
+      // Only a real click makes a password: a script in the page cannot click for the person.
+      if (kind === "generate") {
+        if (event.isTrusted) void this.generateHere();
+        return;
+      }
       void this.openMenu();
     });
     shadow.append(button);
@@ -309,10 +348,81 @@ export class AutofillController {
     }
   }
 
+  // --- generate -------------------------------------------------------------------
+
+  /**
+   * The person clicked the spark. The background makes the password and keeps it as a login; this
+   * only fills the page's boxes, copies it, and says what happened. The password reaches the page
+   * the same way a saved one does: through a one-use token, never in the reply to the first ask.
+   */
+  async generateHere(): Promise<void> {
+    const icon = this.icon;
+    if (!icon || icon.kind !== "generate" || this.generating) return;
+    const target = icon.target;
+    const group = this.groupOf(target);
+    if (!group) return;
+    this.generating = true;
+    try {
+      const reply = await this.env.send({
+        type: "generate_for_field",
+        username: group.username?.value ?? "",
+        hints: readSiteHints(this.env.doc),
+        ...(this.siteIcon ? { icon: this.siteIcon } : {}),
+      });
+      if (!reply?.ok) {
+        this.say(reply && reply.error === "locked" ? "Unlock MyVault to generate a password." : "MyVault could not generate a password here.");
+        return;
+      }
+      const made = reply.data as GeneratedPassword;
+      const secret = await this.env.send({ type: "fill_request", itemId: made.itemId, token: made.token });
+      const data = secret?.ok ? (secret.data as FillData) : null;
+      const current = this.groupOf(target);
+      if (data?.kind !== "generated" || !current || fillGenerated(current, data.password) === 0) {
+        this.say("MyVault could not generate a password here.");
+        return;
+      }
+      const copied = await (this.env.copy ?? ((text: string) => copyToClipboard(this.env.doc, text)))(data.password);
+      const done = copied ? "filled and copied" : "filled (not copied)";
+      this.say(
+        made.saved === "failed"
+          ? `Strong password ${done}. MyVault could not save it, so keep it safe.`
+          : made.saved === "updated"
+            ? `New strong password ${done}. The one saved to MyVault was replaced.`
+            : `Strong password ${done}, and saved to MyVault.`,
+      );
+    } finally {
+      this.generating = false;
+    }
+  }
+
+  /**
+   * A note in the top right corner, where a browser puts its own notices and where it covers no
+   * field of the form. It sits in a closed shadow root and is built from text only.
+   */
+  private say(text: string): void {
+    this.clearNote();
+    const { doc } = this.env;
+    const host = doc.createElement("div");
+    host.style.cssText = "all:initial;position:fixed;top:12px;right:12px;z-index:2147483645;";
+    const box = doc.createElement("div");
+    box.setAttribute("role", "status");
+    box.style.cssText = "font:13px/1.4 system-ui,-apple-system,sans-serif;max-width:300px;padding:10px 12px;border-radius:8px;background:#112534;color:#ecf1ff;box-shadow:0 6px 20px rgba(0,0,0,.3);";
+    box.textContent = text;
+    host.attachShadow({ mode: "closed" }).append(box);
+    doc.documentElement.append(host);
+    this.note = { host, text, timer: doc.defaultView?.setTimeout(() => this.clearNote(), NOTE_MS) };
+  }
+
+  private clearNote(): void {
+    if (this.note?.timer !== undefined) this.env.doc.defaultView?.clearTimeout(this.note.timer);
+    this.note?.host.remove();
+    this.note = null;
+  }
+
   // --- menu -----------------------------------------------------------------------
 
   async openMenu(): Promise<void> {
-    if (!this.icon) return;
+    if (!this.icon || this.icon.kind === "generate") return;
     const { target, kind } = this.icon;
     this.closeMenu();
     const rect = target.getBoundingClientRect();

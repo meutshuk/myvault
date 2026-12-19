@@ -57,6 +57,9 @@ export type ContentMessage =
   | { type: "open_menu"; kind: MenuKind; rect: { x: number; y: number; width: number; height: number } }
   | { type: "fill_request"; itemId: string; token: string }
   | { type: "capture_submit"; username: string; password: string; changing: boolean; hints?: SiteHints; icon?: string }
+  // The person clicked the generate icon in a sign-up form. The background makes the password,
+  // saves it as a login and answers with a one-use token for `fill_request`; the reply holds no secret.
+  | { type: "generate_for_field"; username: string; hints?: SiteHints; icon?: string }
   | { type: "open_bar" }
   | { type: "open_popup" };
 
@@ -75,8 +78,12 @@ export type BarState =
   | { mode: "update"; host: string; username: string; name: string; icon?: string }
   | { mode: "locked"; host: string; username: string; icon?: string };
 
+/** What the page is told after a password was generated for it. Never the password itself. */
+export type GeneratedPassword = { token: string; itemId: string; saved: "created" | "updated" | "failed"; name: string };
+
 export type FillData =
   | { kind: "login"; username: string; password: string }
+  | { kind: "generated"; password: string }
   | { kind: "otp"; code: string }
   | { kind: "card"; cardholder_name: string; number: string; exp_month: string; exp_year: string; code: string };
 
@@ -89,5 +96,5 @@ export const EXTENSION_TYPES: ReadonlySet<string> = new Set<ExtensionMessage["ty
 ]);
 
 export const CONTENT_TYPES: ReadonlySet<string> = new Set<ContentMessage["type"]>([
-  "frame_context", "open_menu", "fill_request", "capture_submit", "open_bar", "open_popup",
+  "frame_context", "open_menu", "fill_request", "capture_submit", "generate_for_field", "open_bar", "open_popup",
 ]);

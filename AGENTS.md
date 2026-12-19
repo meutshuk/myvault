@@ -121,7 +121,10 @@ Extension invariants (in addition to the ones above):
   attachments and fields from a newer app survive. Never bump `crypto::SCHEMA_VERSION`.
 - SSH private keys never cross into JS: views are redacted in WASM.
 - The sync URL is fixed at build time (`WXT_MYVAULT_SYNC_URL`), never typed into the UI.
-- No clipboard auto-clear in the extension (owner decision).
+- No clipboard auto-clear in the extension (owner decision). The generate icon copies the
+  password it makes under the same rule: no `clipboardRead`, no timer.
+- A generated password is made in the background after a trusted click, saved to the vault
+  there, and reaches the page only through a one-use fill token (intent `generate`).
 
 ## Current status
 
