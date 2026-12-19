@@ -52,4 +52,12 @@ describe("navReducer", () => {
     state = navReducer(state, { type: "select-tab", tab: "generator" });
     expect(state.stack).toEqual([rootOf("generator")]);
   });
+
+  it("replaces everything above the root when showing screens", () => {
+    let state = navReducer(initialNav(), { type: "push", route: { id: "new-item", title: "New item" } });
+    state = navReducer(state, { type: "push", route: { id: "editor", title: "New login" } });
+    state = navReducer(state, { type: "show", routes: [detail] });
+    expect(state.stack).toEqual([rootOf("vault"), detail]);
+    expect(navReducer(state, { type: "back" }).stack).toEqual([rootOf("vault")]);
+  });
 });

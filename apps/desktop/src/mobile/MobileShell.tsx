@@ -3,10 +3,21 @@ import { useCallback, useState } from "react";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import type { ItemView } from "../features/vault/itemFilter";
-import { api, type Settings } from "../lib/ipc";
+import { api, type ItemPayload, type ItemType, type Settings } from "../lib/ipc";
 import { CategoryDrawer } from "./CategoryDrawer";
+import { EditorScreen, type EditTarget } from "./EditorScreen";
 import { ItemScreen } from "./ItemScreen";
-import { canGoBack, itemIdOf, itemRoute, useMobileNav } from "./navigation";
+import {
+  EDITOR_ROUTE_ID,
+  PICKER_ROUTE_ID,
+  canGoBack,
+  editorRoute,
+  itemIdOf,
+  itemRoute,
+  pickerRoute,
+  useMobileNav,
+} from "./navigation";
+import { NewItemScreen } from "./NewItemScreen";
 import { TabBar } from "./TabBar";
 import { useBackButton } from "./useBackButton";
 import { useVaultItems } from "./useVaultItems";
@@ -14,6 +25,14 @@ import { VaultListScreen } from "./VaultListScreen";
 import "./mobile.css";
 
 const DEFAULT_CLEAR_SECS = 45;
+
+const NEW_TITLES: Record<ItemType, string> = {
+  login: "New login",
+  card: "New credit card",
+  note: "New secure note",
+  ssh_key: "New SSH key",
+  ssh_host: "New SSH host",
+};
 
 type Props = {
   settings?: Settings | null;
@@ -26,13 +45,18 @@ type Props = {
  * generator and settings screens in 7.6, so those two show what is coming.
  */
 export function MobileShell({ settings = null, onLocked }: Props) {
-  const { state, selectTab, push, back } = useMobileNav();
+  const { state, selectTab, push, back, show } = useMobileNav();
   const data = useVaultItems();
   const [view, setView] = useState<ItemView>({ filter: "all", folderId: null, query: "" });
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [target, setTarget] = useState<EditTarget | null>(null);
 
   const current = state.stack[state.stack.length - 1];
   const itemId = itemIdOf(current);
+  const onPicker = current.id === PICKER_ROUTE_ID;
+  const editing = current.id === EDITOR_ROUTE_ID && target !== null;
+  // An item's name can change after the route was pushed, so the bar reads the live one.
+  const title = (itemId && data.items.find((entry) => entry.id === itemId)?.name) || current.title;
   const showBack = state.stack.length > 1;
   const onVaultRoot = state.tab === "vault" && !showBack;
 
@@ -46,6 +70,25 @@ export function MobileShell({ settings = null, onLocked }: Props) {
     return true;
   }, [drawerOpen, state, back]);
   useBackButton(handleBack);
+
+  const startNew = (kind: ItemType) => {
+    setTarget({ kind, id: null, item: null });
+    push(editorRoute(NEW_TITLES[kind]));
+  };
+
+  const startEdit = (id: string, payload: ItemPayload) => {
+    setTarget({ kind: payload.type, id, item: payload });
+    push(editorRoute(`Edit ${payload.name}`));
+  };
+
+  const saved = async (savedId: string, wasNew: boolean) => {
+    await data.reload();
+    if (data.sync.status?.configured) void data.sync.syncNow();
+    setTarget(null);
+    // A new item leaves the picker behind and opens; an edit just returns to its item.
+    if (wasNew) show([itemRoute(savedId, "")]);
+    else back();
+  };
 
   const lock = async () => {
     await api.vaultLock();
@@ -65,10 +108,20 @@ export function MobileShell({ settings = null, onLocked }: Props) {
             <Icon name="menu" size={24} />
           </button>
         )}
-        <h1 className="m-appbar-title">{current.title}</h1>
+        <h1 className="m-appbar-title">{title}</h1>
+        {onVaultRoot && (
+          <button
+            type="button"
+            className="m-icon-btn m-appbar-action"
+            aria-label="New item"
+            onClick={() => push(pickerRoute())}
+          >
+            <Icon name="plus" size={24} />
+          </button>
+        )}
       </header>
 
-      <main className="m-screen" aria-label={current.title}>
+      <main className="m-screen" aria-label={title}>
         {state.tab === "vault" && (
           <>
             <VaultListScreen
@@ -81,6 +134,17 @@ export function MobileShell({ settings = null, onLocked }: Props) {
               loaded={data.loaded}
               error={data.error}
             />
+            {onPicker && <NewItemScreen onChoose={startNew} />}
+            {editing && target && (
+              <EditorScreen
+                target={target}
+                items={data.items}
+                folders={data.folders}
+                onSave={async (id, payload) => saved(await api.itemSave(id, payload), id === null)}
+                onCreated={(id) => void saved(id, true)}
+                onCancel={back}
+              />
+            )}
             {itemId && (
               <ItemScreen
                 id={itemId}
@@ -88,6 +152,7 @@ export function MobileShell({ settings = null, onLocked }: Props) {
                 folders={data.folders}
                 copyClearSecs={settings?.clipboard_clear_secs ?? DEFAULT_CLEAR_SECS}
                 revision={data.revision}
+                onEdit={(payload) => startEdit(itemId, payload)}
                 onChanged={() => void data.reload()}
                 onDeleted={() => {
                   back();

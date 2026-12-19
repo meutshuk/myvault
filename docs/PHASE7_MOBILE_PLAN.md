@@ -9,7 +9,7 @@
 | 7.2 mobile shell and navigation | `feature/mobile-shell` | done, merged |
 | 7.3 onboarding and unlock screens | `feature/mobile-onboarding` | built and run on the emulator; awaiting review |
 | 7.4 vault list and item detail | `feature/mobile-vault-list` | built and run on the emulator; awaiting review |
-| 7.5 add and edit screens | `feature/mobile-item-editor` | todo |
+| 7.5 add and edit screens | `feature/mobile-item-editor` | built and run on the emulator; awaiting review |
 | 7.6 generator and settings tabs | `feature/mobile-settings` | todo |
 | 7.7 biometric unlock | `feature/android-biometric-unlock` | todo |
 | 7.8 autofill matching core | `feature/autofill-matching` | todo |
@@ -161,6 +161,16 @@ is not shown until 7.5.
 
 **7.5 Add and edit screens.** Type picker and editors for the five item types. Reuse
 the form logic in `features/items` and `components/ItemParts`.
+
+Built as: the desktop forms are used as they are (`ItemEditor`, `CardForm`, `KeyForm`,
+`HostForm`); they already lay out in one column, so `mobile/EditorScreen.tsx` only frames
+them. A "+" in the vault app bar opens the type picker (`NewItemScreen`, which reuses
+`PickerOption`); the item screen's Edit button opens the same editors. Saving a new item
+replaces the picker and form with the item itself, so back returns to the list; saving an
+edit returns to the item. The generator is the one inside the login form. File picking
+(`choose_file`) now keeps the `FilePath`, so Android's `content://` answer is read through
+`tauri-plugin-fs` (size limited to 10 MiB before it is all in memory) and its file name is
+taken from the address (`name_from_content_uri`, unit tested). Import and export remain for 7.6.
 
 **7.6 Generator and settings tabs.** Generator; settings for account and sync status,
 devices, auto-lock, biometric toggle, "Set MyVault as autofill service"

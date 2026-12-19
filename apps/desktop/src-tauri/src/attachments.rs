@@ -10,9 +10,6 @@
 //! idempotent and heals after a crash, a conflict copy, or a delete done on another device.
 
 use std::collections::HashSet;
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -89,7 +86,12 @@ pub fn mime_for(file_name: &str) -> &'static str {
 }
 
 /// Reads a file for attaching, refusing anything over the limit before it is all in memory.
-pub fn read_file(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
+/// Android picks files by `content://` address instead, so it has its own reader.
+#[cfg(not(target_os = "android"))]
+pub fn read_file(path: &std::path::Path) -> Result<Zeroizing<Vec<u8>>> {
+    use std::fs::File;
+    use std::io::Read;
+
     let file = File::open(path).map_err(|_| AppError::File)?;
     let metadata = file.metadata().map_err(|_| AppError::File)?;
     if !metadata.is_file() {
@@ -397,6 +399,7 @@ pub fn finish_delete(conn: &Connection, id: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::vault::ItemMeta;
+    use std::fs::File;
 
     fn unlocked(conn: &Connection) -> VaultSession {
         let mut session = VaultSession::default();
