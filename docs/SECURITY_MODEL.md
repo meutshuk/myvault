@@ -384,6 +384,26 @@ every input to it is untrusted.
   intent extras
 - Device: password absent from `logcat` and screenshots; backgrounding locks
 
+## Desktop updates
+
+The desktop app updates itself from GitHub Releases. The trust chain is the signature, not
+the download host:
+
+- `tauri.conf.json` fixes one feed URL (`.../releases/latest/download/latest.json`) and the
+  public half of the updater key. Rust refuses any update whose file does not verify against
+  that key, so a compromised GitHub account or CDN cannot push code without the private key.
+- The private key lives only with the owner and in the repository's GitHub secrets
+  (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Losing it strands
+  every installed copy (they would need a manual reinstall); leaking it lets an attacker ship
+  code to every desktop. Rotating it also needs a manual reinstall.
+- The webview gets no `updater:*` permission. It can call only `update_check` and
+  `update_install`, which take no arguments: what is installed is what the signed feed says,
+  never a URL or file from JavaScript.
+- Installing locks the vault and ends SSH sessions before the restart (fail closed).
+- A check sends GitHub the device's IP address and the app's version, nothing from the vault.
+  `auto_update_check` (Settings, on by default) controls the check at launch.
+- Android has no updater: the commands answer "nothing to install" there.
+
 ## React boundary
 
 Plaintext secrets may transit React **only** for display in an unlocked session.
