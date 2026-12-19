@@ -110,6 +110,54 @@ describe("detectForms", () => {
     expect(detectForms(root, visible)[0]?.kind).toBe("change_password");
   });
 
+  describe("a sign-up form whose password box does not say it is new", () => {
+    it("a password with a confirm box is a sign-up: both boxes get the new password", () => {
+      const root = page('<form><input name="email"><input type="password" name="password"><input type="password" name="password_confirm"></form>');
+      const [form] = detectForms(root, visible);
+      expect(form?.kind).toBe("signup");
+      expect(form?.newPassword.map((el) => el.name)).toEqual(["password", "password_confirm"]);
+      expect(form?.password).toBeUndefined();
+    });
+
+    it("works whichever word the page uses for the second box", () => {
+      for (const label of ["Confirm password", "Repeat password", "Retype password", "Password again", "Re-enter password"]) {
+        const root = page(`<form><input name="email"><input type="password" name="pw"><input type="password" placeholder="${label}"></form>`);
+        expect(detectForms(root, visible)[0]?.kind, label).toBe("signup");
+      }
+    });
+
+    it("a box that says it is the new password keeps a change-password form a change-password form", () => {
+      const withWords = page('<form><input type="password" name="current_password"><input type="password" placeholder="New password"><input type="password" placeholder="Confirm new password"></form>');
+      const [form] = detectForms(withWords, visible);
+      expect(form?.kind).toBe("change_password");
+      expect(form?.newPassword).toHaveLength(2);
+      const marked = page('<form><input type="password" name="password"><input type="password" autocomplete="new-password" placeholder="Confirm"></form>');
+      expect(detectForms(marked, visible)[0]?.kind).toBe("change_password");
+    });
+
+    it("a box called the current or old password is never taken for a new one", () => {
+      const root = page('<form><input type="password" name="old_password"><input type="password" name="password_confirm"></form>');
+      expect(detectForms(root, visible)[0]?.kind).toBe("change_password");
+    });
+
+    it("a lone password next to a first and last name is a sign-up", () => {
+      const root = page('<form><input name="first_name"><input name="lastname"><input name="email" type="email"><input type="password" name="password"></form>');
+      const [form] = detectForms(root, visible);
+      expect(form?.kind).toBe("signup");
+      expect(form?.newPassword.map((el) => el.name)).toEqual(["password"]);
+    });
+
+    it("a sign-in form stays a sign-in form: a username, a password, and no name or confirm box", () => {
+      const root = page('<form><input name="username"><input type="password" name="password"><label>Remember me <input type="checkbox"></label></form>');
+      expect(detectForms(root, visible)[0]?.kind).toBe("login");
+    });
+
+    it("a name box on another form of the page does not turn a sign-in into a sign-up", () => {
+      const root = page('<form id="a"><input name="first_name"></form><form id="b"><input name="email"><input type="password" name="password"></form>');
+      expect(detectForms(root, visible).find((g) => g.password)?.kind).toBe("login");
+    });
+  });
+
   it("the first step of a two-step sign-in, then the password step", () => {
     expect(detectForms(page('<form><input name="username"></form>'), visible)[0]?.kind).toBe("login");
     expect(detectForms(page('<form><input type="password" name="password"></form>'), visible)[0]?.kind).toBe("login");
