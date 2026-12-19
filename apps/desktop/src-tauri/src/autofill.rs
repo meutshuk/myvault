@@ -34,7 +34,7 @@ const BROWSERS: &[&str] = &[
 ];
 
 /// What the Kotlin side read off the screen that asked to be filled.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Request {
     /// The app showing the fields, from the system. Not from the page.
     pub caller_package: String,
@@ -369,6 +369,128 @@ pub fn remember_app(
         vault::save_item(conn, session, Some(id.to_string()), &payload)?;
     }
     Ok(())
+}
+
+/// A login typed in another app, held in Rust until the person confirms or the vault locks.
+pub struct Capture {
+    pub request: Request,
+    pub username: String,
+    pub password: Zeroizing<String>,
+}
+
+/// What the save screen shows. The password is not in it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SaveOffer {
+    pub asker: AskerInfo,
+    pub username: String,
+    pub suggested_name: String,
+    /// Logins for the same site or app with the same username: the offer is to update one.
+    pub existing: Vec<Candidate>,
+}
+
+pub fn offer(conn: &rusqlite::Connection, session: &VaultSession) -> Result<Option<SaveOffer>> {
+    let Some(capture) = session.pending_save() else {
+        return Ok(None);
+    };
+    let logins = vault::list_logins(conn, session)?;
+    let asker = capture.request.asker();
+    let existing = matching(&logins, &asker)
+        .into_iter()
+        .filter(|c| c.username.eq_ignore_ascii_case(&capture.username))
+        .collect();
+    Ok(Some(SaveOffer {
+        asker: capture.request.info(),
+        username: capture.username.clone(),
+        suggested_name: suggested_name(&asker),
+        existing,
+    }))
+}
+
+/// A name for a new login: the site without `www.`, or the app's last word.
+fn suggested_name(asker: &Asker) -> String {
+    match asker {
+        Asker::Web { host, .. } => host.strip_prefix("www.").unwrap_or(host).to_string(),
+        Asker::App { package } => package.rsplit('.').next().unwrap_or(package).to_string(),
+    }
+}
+
+/// Saves the captured login: a new one named `name`, or the password of `update_id`. Either
+/// way the asker's address is added if the login does not have it. The capture is used up
+/// only if the save worked.
+pub fn confirm_save(
+    conn: &rusqlite::Connection,
+    session: &mut VaultSession,
+    name: &str,
+    update_id: Option<&str>,
+) -> Result<String> {
+    if !session.is_unlocked() {
+        return Err(AppError::Locked);
+    }
+    let capture = session.take_pending_save().ok_or(AppError::InvalidInput)?;
+    let result = save_capture(conn, session, &capture, name, update_id);
+    if result.is_err() {
+        session.set_pending_save(capture);
+    }
+    result
+}
+
+fn save_capture(
+    conn: &rusqlite::Connection,
+    session: &VaultSession,
+    capture: &Capture,
+    name: &str,
+    update_id: Option<&str>,
+) -> Result<String> {
+    let address = match capture.request.asker() {
+        Asker::Web { host, secure } => {
+            format!("{}://{host}", if secure { "https" } else { "http" })
+        }
+        Asker::App { package } => {
+            if !valid_package(&package) {
+                return Err(AppError::InvalidInput);
+            }
+            format!("{APP_SCHEME}{package}")
+        }
+    };
+    let mut payload = match update_id {
+        Some(id) => vault::get_item(conn, session, id)?,
+        None => {
+            let name = name.trim();
+            if name.is_empty() || name.len() > 200 {
+                return Err(AppError::InvalidInput);
+            }
+            ItemPayload::Login {
+                schema_version: crate::crypto::SCHEMA_VERSION,
+                name: name.to_string(),
+                username: String::new(),
+                password: String::new(),
+                urls: Vec::new(),
+                notes: String::new(),
+                totp: String::new(),
+                meta: Default::default(),
+            }
+        }
+    };
+    let ItemPayload::Login {
+        username,
+        password,
+        urls,
+        ..
+    } = &mut payload
+    else {
+        return Err(AppError::InvalidInput);
+    };
+    if update_id.is_none() {
+        *username = capture.username.clone();
+    }
+    *password = capture.password.to_string();
+    let covered = urls
+        .iter()
+        .any(|url| url_match(url, &capture.request.asker()).is_some());
+    if !covered {
+        urls.push(address);
+    }
+    vault::save_item(conn, session, update_id.map(str::to_string), &payload)
 }
 
 /// An Android application id: dot-separated words, at least two.

@@ -13,7 +13,7 @@
 | 7.6 generator and settings tabs | `feature/mobile-settings` | built and run on the emulator; awaiting review |
 | 7.7 biometric unlock | `feature/android-biometric-unlock` | built and run on the emulator; awaiting review |
 | 7.8 autofill matching core | `feature/autofill-matching` | built and run on the emulator; awaiting review |
-| 7.9 Android AutofillService | `feature/android-autofill` | todo |
+| 7.9 Android AutofillService | `feature/android-autofill` | built and run on the emulator in Chrome; awaiting review |
 | 7.10 release build | `chore/android-release` | todo |
 
 Phase 6 is the browser extension, so the phone work is Phase 7. Later phases, only
@@ -248,6 +248,35 @@ reports them.
 **7.9 Android AutofillService.** Rewrite `MyVaultAutofillService.kt`: field parsing,
 locked dataset, `AutofillActivity`, save flow, inline suggestions on Android 11+.
 JUnit tests for the field parser; an instrumented test against a sample login screen.
+
+Built as: `FieldParser.kt` reads a plain copy of the view tree (explicit hints, input type,
+HTML type and `autocomplete`, then ids and hints as a last resort; search, forgot and
+recover fields are skipped) and is covered by 15 JUnit tests. A field's own frame decides
+the site, not the top page, and a different top domain marks a cross-origin frame.
+`MyVaultAutofillService` answers with one locked dataset ("Unlock MyVault", the domain or
+package under it, plus an inline chip on Android 11+) and never a login; it ignores MyVault's
+own screens. The row opens `AutofillActivity`, which has no screen and an empty
+`taskAffinity` so it stays in the asking app's task: it records the request in
+`AutofillSession`, opens MyVault, and when MyVault steps back it takes the login from
+`FillHandoff` (once, at most a minute old) and returns it as the dataset, or cancels.
+MyVault's React app asks `autofill_pending` on start and on every focus; a fill shows
+`FillPicker` (who is asking, the matches, a search box, a "fill anyway" gate for http and
+cross-origin, and a confirmation before using a login saved for something else, with "fill
+and remember" for apps), a save shows `SaveLogin`. A save request goes through
+`SaveCallback.onSuccess(IntentSender)`; the typed password waits in `AutofillSession`
+until Rust takes it, once, after unlock, and then lives in the `VaultSession` (wiped by
+every lock); React gets the site and username. `autofill_save_confirm` saves a new login
+named by the person or updates one with the same username, adding the site or app address.
+`FillPicker` and `SaveLogin` are only shown on Android, after the vault is unlocked.
+Run on the emulator in Chrome 133 against a local page: the locked row, unlock, picker with
+the http warning, fill into both fields and return to Chrome, cancel, and a save prompt
+that ended in a saved login with the right username and address. Logcat held none of the
+test values. Chrome only exposes forms to another service after
+`chrome://flags/#enable-autofill-virtual-view-structure` is enabled and "Autofill using
+another service" is chosen in its settings. Not tested: a native app, a phone below Android
+11 (no inline chip), and Firefox. Also fixed here: the Android clippy gate failed on code
+from the desktop updater, now allowed on Android, and two test settings objects missed
+`auto_update_check`.
 
 **7.10 Release build.** Signed APK/AAB with a local keystore kept out of git,
 `FLAG_SECURE` on every vault screen, `allowBackup="false"`, install notes in the

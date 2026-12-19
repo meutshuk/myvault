@@ -96,6 +96,49 @@ export type SshHostItem = ItemMeta & {
   notes: string;
 };
 
+/** Who asked to be filled. The page and app names come from Android, not from a web page. */
+export type AutofillRequest = {
+  caller_package: string;
+  web_domain?: string | null;
+  web_scheme?: string | null;
+  cross_origin_frame: boolean;
+};
+
+export type AutofillAsker = {
+  kind: "web" | "app";
+  /** The domain or the package name. */
+  label: string;
+  /** The person must confirm before anything is filled. */
+  caution: "insecure" | "cross_origin" | null;
+};
+
+export type AutofillCandidate = {
+  id: string;
+  name: string;
+  username: string;
+  icon: string | null;
+  favorite: boolean;
+  matched: "exact" | "domain" | null;
+};
+
+export type AutofillCandidates = {
+  asker: AutofillAsker;
+  matches: AutofillCandidate[];
+  results: AutofillCandidate[];
+};
+
+export type AutofillSaveOffer = {
+  asker: AutofillAsker;
+  username: string;
+  suggested_name: string;
+  existing: AutofillCandidate[];
+};
+
+export type AutofillPending =
+  | { kind: "none" }
+  | { kind: "fill"; request: AutofillRequest }
+  | { kind: "save"; offer: AutofillSaveOffer };
+
 /** Why biometric unlock is on but cannot be used right now; the master password fixes each. */
 export type DeviceUnlockDenied = "expired" | "restarted" | "too_many_failures";
 
@@ -306,6 +349,18 @@ export const api = {
   deviceUnlockUnlock: () => invoke<DeviceUnlockOutcome>("device_unlock_unlock"),
   autofillStatus: () => invoke<AutofillStatus>("autofill_status"),
   autofillOpenSettings: () => invoke<void>("autofill_open_settings"),
+  /** What autofill is waiting for: a login to pick, a login to save, or nothing. */
+  autofillPending: () => invoke<AutofillPending>("autofill_pending"),
+  autofillCandidates: (request: AutofillRequest, query: string | null) =>
+    invoke<AutofillCandidates>("autofill_candidates", { request, query }),
+  /** Fills the login into the app that asked. The password goes from Rust to Android, not here. */
+  autofillFill: (request: AutofillRequest, id: string, confirmed: boolean) =>
+    invoke<void>("autofill_fill", { request, id, confirmed }),
+  autofillRememberApp: (request: AutofillRequest, id: string) =>
+    invoke<void>("autofill_remember_app", { request, id }),
+  autofillSaveConfirm: (name: string, updateId: string | null) =>
+    invoke<void>("autofill_save_confirm", { name, updateId }),
+  autofillCancel: () => invoke<void>("autofill_cancel"),
 
   sshKeyGenerate: (name: string, keyType: string) =>
     invoke<SshKeySummary>("ssh_key_generate", { name, keyType }),

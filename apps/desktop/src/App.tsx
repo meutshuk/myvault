@@ -15,6 +15,8 @@ import {
 import { ErrorText } from "./components/ErrorText";
 import { isAndroid } from "./lib/platform";
 import { MobileShell } from "./mobile/MobileShell";
+import { useAutofillPending } from "./mobile/useAutofillPending";
+import { FillPicker, SaveLogin } from "./mobile/AutofillFlow";
 import { UpdateNotice } from "./features/update/UpdateNotice";
 
 export default function App() {
@@ -121,7 +123,7 @@ function AppContent() {
 
   if (isAndroid()) {
     return (
-      <MobileShell
+      <MobileApp
         settings={settings}
         onSettingsChanged={setSettings}
         onLocked={() => {
@@ -142,4 +144,21 @@ function AppContent() {
       onSettingsChanged={setSettings}
     />
   );
+}
+
+type MobileAppProps = {
+  settings: Settings | null;
+  onSettingsChanged: (next: Settings) => void;
+  onLocked: () => void;
+};
+
+/**
+ * The phone, once unlocked. When another app asked to be filled, or a login was typed in
+ * one, that comes first; finishing or cancelling it returns to the normal screens.
+ */
+function MobileApp({ settings, onSettingsChanged, onLocked }: MobileAppProps) {
+  const [pending, clear] = useAutofillPending();
+  if (pending.kind === "fill") return <FillPicker request={pending.request} onDone={clear} />;
+  if (pending.kind === "save") return <SaveLogin offer={pending.offer} onDone={clear} />;
+  return <MobileShell settings={settings} onSettingsChanged={onSettingsChanged} onLocked={onLocked} />;
 }
