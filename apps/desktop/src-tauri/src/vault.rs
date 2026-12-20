@@ -55,9 +55,24 @@ pub struct VaultSession {
     /// A recovery key that has been shown and not yet activated. It is held here, not beside
     /// the session, so that every way of locking clears it.
     pending_recovery: Option<PendingRecovery>,
+    /// A login captured from another app, waiting for the person to confirm. Held here so
+    /// that locking wipes it.
+    pending_save: Option<crate::autofill::Capture>,
 }
 
 impl VaultSession {
+    pub fn pending_save(&self) -> Option<&crate::autofill::Capture> {
+        self.pending_save.as_ref()
+    }
+
+    pub fn set_pending_save(&mut self, capture: crate::autofill::Capture) {
+        self.pending_save = Some(capture);
+    }
+
+    pub fn take_pending_save(&mut self) -> Option<crate::autofill::Capture> {
+        self.pending_save.take()
+    }
+
     pub fn is_unlocked(&self) -> bool {
         self.unlocked.is_some()
     }
@@ -71,6 +86,7 @@ impl VaultSession {
     pub fn lock(&mut self) {
         self.unlocked = None;
         self.pending_recovery = None;
+        self.pending_save = None;
     }
 
     pub fn set_pending_recovery(&mut self, pending: PendingRecovery) {

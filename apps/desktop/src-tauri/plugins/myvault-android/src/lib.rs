@@ -46,6 +46,36 @@ pub enum Outcome {
     Error,
 }
 
+/// Who asked for a fill or a save, as the autofill service read it off the screen.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingRequest {
+    pub caller_package: String,
+    #[serde(default)]
+    pub web_domain: Option<String>,
+    #[serde(default)]
+    pub web_scheme: Option<String>,
+    #[serde(default)]
+    pub cross_origin_frame: bool,
+}
+
+/// What autofill is waiting for. `kind` is `fill`, `save` or `none`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PendingAutofill {
+    pub kind: String,
+    #[serde(default)]
+    pub request: Option<PendingRequest>,
+}
+
+/// A login typed in another app, handed over once.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TakenSave {
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
 #[derive(Serialize)]
 struct DeliverArgs<'a> {
     username: &'a str,
@@ -122,6 +152,26 @@ impl<R: Runtime> MyVaultAndroid<R> {
     pub fn biometric_delete_key(&self) -> Result<(), Error> {
         self.0
             .run_mobile_plugin("biometricDeleteKey", ())
+            .map_err(|_| Error::Native)
+    }
+
+    pub fn autofill_pending(&self) -> Result<PendingAutofill, Error> {
+        self.0
+            .run_mobile_plugin("autofillPending", ())
+            .map_err(|_| Error::Native)
+    }
+
+    /// Takes the login typed in another app. The plugin forgets it.
+    pub fn autofill_take_save(&self) -> Result<TakenSave, Error> {
+        self.0
+            .run_mobile_plugin("autofillTakeSave", ())
+            .map_err(|_| Error::Native)
+    }
+
+    /// The person gave up. Clears what is waiting and steps back to the other app.
+    pub fn autofill_cancel(&self) -> Result<(), Error> {
+        self.0
+            .run_mobile_plugin("autofillCancel", ())
             .map_err(|_| Error::Native)
     }
 

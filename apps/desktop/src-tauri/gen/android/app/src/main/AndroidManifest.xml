@@ -24,6 +24,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Opened only by the autofill system, through a PendingIntent this app made. -->
+        <activity
+            android:name=".AutofillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

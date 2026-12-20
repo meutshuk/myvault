@@ -264,12 +264,72 @@ class MyVaultPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** Rust hands over the login the person picked. Kept for one use by [FillHandoff]. */
+  /**
+   * What autofill is waiting for the app: a fill (the person must pick a login), a save (a
+   * login was typed in another app), or nothing. No secret is in the answer.
+   */
+  @Command
+  fun autofillPending(invoke: Invoke) {
+    val result = JSObject()
+    val fill = AutofillSession.currentFill()
+    val save = AutofillSession.currentSave()
+    val (kind, who) = when {
+      fill != null -> "fill" to fill.asRequest()
+      save != null -> "save" to JSObject().apply {
+        put("callerPackage", save.callerPackage)
+        save.webDomain?.let { put("webDomain", it) }
+        save.webScheme?.let { put("webScheme", it) }
+        put("crossOriginFrame", save.crossOriginFrame)
+      }
+      else -> "none" to null
+    }
+    result.put("kind", kind)
+    who?.let { result.put("request", it) }
+    invoke.resolve(result)
+  }
+
+  private fun AutofillSession.Fill.asRequest() = JSObject().apply {
+    put("callerPackage", callerPackage)
+    webDomain?.let { put("webDomain", it) }
+    webScheme?.let { put("webScheme", it) }
+    put("crossOriginFrame", crossOriginFrame)
+  }
+
+  /** Rust takes the typed login, once, to keep in Rust until the person confirms or locks. */
+  @Command
+  fun autofillTakeSave(invoke: Invoke) {
+    val save = AutofillSession.takeSave()
+    val result = JSObject()
+    if (save != null) {
+      result.put("username", save.username)
+      result.put("password", save.password)
+    }
+    invoke.resolve(result)
+  }
+
+  /**
+   * Rust hands over the login the person picked. It waits in [FillHandoff] for the autofill
+   * activity, and MyVault steps back so the app being filled shows again.
+   */
   @Command
   fun autofillDeliver(invoke: Invoke) {
     val args = invoke.parseArgs(DeliverArgs::class.java)
     FillHandoff.put(args.username, args.password)
+    stepBack()
     invoke.resolve()
+  }
+
+  /** The person gave up on the fill or the save. */
+  @Command
+  fun autofillCancel(invoke: Invoke) {
+    val hadFill = AutofillSession.currentFill() != null
+    AutofillSession.clearAll()
+    if (hadFill) stepBack()
+    invoke.resolve()
+  }
+
+  private fun stepBack() {
+    activity.runOnUiThread { activity.moveTaskToBack(true) }
   }
 
   @Command

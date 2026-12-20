@@ -117,6 +117,134 @@ fn deliver(_app: &tauri::AppHandle, _credential: &Credential) -> Result<()> {
     Err(AppError::Internal)
 }
 
+/// What autofill is waiting for, for the screen to show.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Pending {
+    None,
+    /// An app or page asked to be filled: show the picker.
+    Fill {
+        request: Request,
+    },
+    /// A login was typed in another app: show the save screen.
+    Save {
+        offer: autofill::SaveOffer,
+    },
+}
+
+/// Asks the phone what autofill is waiting for. A login typed in another app moves from
+/// the plugin into the vault session on the first call after unlock; the answer carries the
+/// site and username, never the password.
+#[tauri::command]
+pub fn autofill_pending(app: tauri::AppHandle, state: State<AppState>) -> Result<Pending> {
+    let conn = state.db();
+    let mut session = state.vault();
+    if !session.is_unlocked() {
+        return Err(AppError::Locked);
+    }
+    if let Some(offer) = autofill::offer(&conn, &session)? {
+        return Ok(Pending::Save { offer });
+    }
+    let Some(waiting) = waiting(&app) else {
+        return Ok(Pending::None);
+    };
+    match waiting {
+        Waiting::Fill(request) => Ok(Pending::Fill { request }),
+        Waiting::Save(request) => {
+            let Some((username, password)) = take_save(&app) else {
+                return Ok(Pending::None);
+            };
+            session.set_pending_save(autofill::Capture {
+                request,
+                username,
+                password: zeroize::Zeroizing::new(password),
+            });
+            Ok(match autofill::offer(&conn, &session)? {
+                Some(offer) => Pending::Save { offer },
+                None => Pending::None,
+            })
+        }
+    }
+}
+
+/// Saves the login captured from another app, as a new login or as an update.
+#[tauri::command]
+pub fn autofill_save_confirm(
+    state: State<AppState>,
+    name: String,
+    update_id: Option<String>,
+) -> Result<()> {
+    state.touch();
+    let conn = state.db();
+    let mut session = state.vault();
+    autofill::confirm_save(&conn, &mut session, &name, update_id.as_deref())?;
+    Ok(())
+}
+
+/// The person closed the picker or the save screen.
+#[tauri::command]
+pub fn autofill_cancel(app: tauri::AppHandle, state: State<AppState>) -> Result<()> {
+    drop(state.vault().take_pending_save());
+    cancel_native(&app)
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+enum Waiting {
+    Fill(Request),
+    Save(Request),
+}
+
+#[cfg(target_os = "android")]
+fn waiting(app: &tauri::AppHandle) -> Option<Waiting> {
+    use tauri_plugin_myvault_android::MyVaultAndroidExt;
+
+    let pending = app.myvault_android().autofill_pending().ok()?;
+    let native = pending.request?;
+    let request = Request {
+        caller_package: native.caller_package,
+        web_domain: native.web_domain,
+        web_scheme: native.web_scheme,
+        cross_origin_frame: native.cross_origin_frame,
+    };
+    match pending.kind.as_str() {
+        "fill" => Some(Waiting::Fill(request)),
+        "save" => Some(Waiting::Save(request)),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "android")]
+fn take_save(app: &tauri::AppHandle) -> Option<(String, String)> {
+    use tauri_plugin_myvault_android::MyVaultAndroidExt;
+
+    let taken = app.myvault_android().autofill_take_save().ok()?;
+    Some((taken.username.unwrap_or_default(), taken.password?))
+}
+
+#[cfg(target_os = "android")]
+fn cancel_native(app: &tauri::AppHandle) -> Result<()> {
+    use tauri_plugin_myvault_android::MyVaultAndroidExt;
+
+    app.myvault_android()
+        .autofill_cancel()
+        .map_err(|_| AppError::Internal)
+}
+
+#[cfg(not(target_os = "android"))]
+fn waiting(_app: &tauri::AppHandle) -> Option<Waiting> {
+    None
+}
+
+#[cfg(not(target_os = "android"))]
+fn take_save(_app: &tauri::AppHandle) -> Option<(String, String)> {
+    None
+}
+
+#[cfg(not(target_os = "android"))]
+fn cancel_native(_app: &tauri::AppHandle) -> Result<()> {
+    Ok(())
+}
+
 /// Adds `androidapp://<package>` to a login, for the app named in the request.
 #[tauri::command]
 pub fn autofill_remember_app(state: State<AppState>, request: Request, id: String) -> Result<()> {
@@ -351,5 +479,124 @@ mod tests {
             cross_origin_frame: false,
         };
         assert!(autofill::remember_app(&state.db(), &state.vault(), &bad, &id).is_err());
+    }
+
+    #[test]
+    fn a_captured_login_becomes_a_new_login_that_matches_the_asker() {
+        let state = new_device();
+        let request = web("www.shop.example", "https");
+        state.vault().set_pending_save(autofill::Capture {
+            request: request.clone(),
+            username: "me@mail.test".into(),
+            password: zeroize::Zeroizing::new("hunter2".into()),
+        });
+        let offer = autofill::offer(&state.db(), &state.vault())
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.suggested_name, "shop.example");
+        assert!(offer.existing.is_empty());
+        assert!(!serde_json::to_string(&offer).unwrap().contains("hunter2"));
+
+        let id = autofill::confirm_save(&state.db(), &mut state.vault(), "Shop", None).unwrap();
+        let ItemPayload::Login {
+            username,
+            password,
+            urls,
+            name,
+            ..
+        } = vault::get_item(&state.db(), &state.vault(), &id).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            (username.as_str(), password.as_str(), name.as_str()),
+            ("me@mail.test", "hunter2", "Shop")
+        );
+        assert_eq!(urls, ["https://www.shop.example"]);
+        let found = autofill::candidates(&state.db(), &state.vault(), &request, None).unwrap();
+        assert_eq!(found.matches.len(), 1);
+        // Used up.
+        assert!(autofill::offer(&state.db(), &state.vault())
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn a_capture_for_an_existing_username_offers_an_update_that_keeps_the_rest() {
+        let state = new_device();
+        let id = saved_login(&state, "Example", &["example.com"]);
+        state.vault().set_pending_save(autofill::Capture {
+            request: web("example.com", "https"),
+            username: "USER".into(),
+            password: zeroize::Zeroizing::new("newpass".into()),
+        });
+        let offer = autofill::offer(&state.db(), &state.vault())
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.existing.len(), 1);
+        assert_eq!(offer.existing[0].id, id);
+
+        autofill::confirm_save(&state.db(), &mut state.vault(), "", Some(&id)).unwrap();
+        let ItemPayload::Login {
+            username,
+            password,
+            urls,
+            name,
+            ..
+        } = vault::get_item(&state.db(), &state.vault(), &id).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            (username.as_str(), password.as_str(), name.as_str()),
+            ("user", "newpass", "Example")
+        );
+        assert_eq!(urls, ["example.com"]);
+    }
+
+    #[test]
+    fn a_captured_app_login_is_saved_with_the_package() {
+        let state = new_device();
+        let request = Request {
+            caller_package: "com.bank.app".into(),
+            web_domain: None,
+            web_scheme: None,
+            cross_origin_frame: false,
+        };
+        state.vault().set_pending_save(autofill::Capture {
+            request: request.clone(),
+            username: "u".into(),
+            password: zeroize::Zeroizing::new("p".into()),
+        });
+        let offer = autofill::offer(&state.db(), &state.vault())
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.suggested_name, "app");
+        let id = autofill::confirm_save(&state.db(), &mut state.vault(), "Bank", None).unwrap();
+        let ItemPayload::Login { urls, .. } =
+            vault::get_item(&state.db(), &state.vault(), &id).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(urls, ["androidapp://com.bank.app"]);
+    }
+
+    #[test]
+    fn locking_wipes_a_captured_login_and_a_blank_name_keeps_it() {
+        let state = new_device();
+        let capture = || autofill::Capture {
+            request: web("example.com", "https"),
+            username: "u".into(),
+            password: zeroize::Zeroizing::new("p".into()),
+        };
+        state.vault().set_pending_save(capture());
+        let blank = autofill::confirm_save(&state.db(), &mut state.vault(), "  ", None);
+        assert!(matches!(blank, Err(AppError::InvalidInput)));
+        // The failed save did not lose the capture.
+        assert!(state.vault().pending_save().is_some());
+
+        state.vault().lock();
+        assert!(state.vault().pending_save().is_none());
+        assert!(autofill::confirm_save(&state.db(), &mut state.vault(), "x", None).is_err());
     }
 }
