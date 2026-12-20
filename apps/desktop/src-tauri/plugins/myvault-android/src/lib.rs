@@ -76,6 +76,25 @@ pub struct TakenSave {
     pub password: Option<String>,
 }
 
+/// Whether the app is in view, for locking the vault when it is not.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LifecycleState {
+    /// `screen_off` or `background` when the plugin already knows a lock is due.
+    #[serde(default)]
+    pub must_lock: Option<String>,
+    /// Milliseconds the app has been out of sight; 0 while it is in view.
+    #[serde(default)]
+    pub backgrounded_ms: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LifecycleArgs {
+    limit_ms: i64,
+    unlocked: bool,
+}
+
 #[derive(Serialize)]
 struct DeliverArgs<'a> {
     username: &'a str,
@@ -152,6 +171,22 @@ impl<R: Runtime> MyVaultAndroid<R> {
     pub fn biometric_delete_key(&self) -> Result<(), Error> {
         self.0
             .run_mobile_plugin("biometricDeleteKey", ())
+            .map_err(|_| Error::Native)
+    }
+
+    /// Reports whether the app is in view. `limit_ms` is how long it may be away before the
+    /// vault locks (negative = never) and `unlocked` is whether it is open now: the plugin
+    /// keeps the screen covered on return only when a lock is due and the vault is open.
+    pub fn lifecycle_state(&self, limit_ms: i64, unlocked: bool) -> Result<LifecycleState, Error> {
+        self.0
+            .run_mobile_plugin("lifecycleState", LifecycleArgs { limit_ms, unlocked })
+            .map_err(|_| Error::Native)
+    }
+
+    /// The vault is locked; take the cover off the screen.
+    pub fn lifecycle_locked(&self) -> Result<(), Error> {
+        self.0
+            .run_mobile_plugin("lifecycleLocked", ())
             .map_err(|_| Error::Native)
     }
 

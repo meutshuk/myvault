@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS: Settings = {
   clipboard_clear_secs: 45,
   auto_sync_secs: 60,
   auto_update_check: true,
+  background_lock_secs: 60,
 };
 
 const FILTER_HEADINGS: Record<Filter, string> = {

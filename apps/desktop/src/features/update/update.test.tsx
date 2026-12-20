@@ -16,6 +16,7 @@ const settings = {
   clipboard_clear_secs: 45,
   auto_sync_secs: 60,
   auto_update_check: true,
+  background_lock_secs: 60,
 };
 const newer = { version: "0.2.0", notes: "- Faster sync" };
 
@@ -35,7 +36,7 @@ describe("UpdateNotice", () => {
   });
 
   it("does not check when the setting is off", async () => {
-    fakeApi.settingsGet.mockResolvedValue({ ...settings, auto_update_check: false });
+    fakeApi.settingsGet.mockResolvedValue({ ...settings, auto_update_check: false, background_lock_secs: 60 });
     render(<UpdateNotice />);
 
     await waitFor(() => expect(fakeApi.settingsGet).toHaveBeenCalled());

@@ -32,7 +32,7 @@ function AppContent() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [lockReason, setLockReason] = useState<"idle" | "manual" | null>(null);
+  const [lockReason, setLockReason] = useState<"idle" | "manual" | "background" | "screen_off" | null>(null);
   const unlockedRef = useRef(false);
 
   useEffect(() => {
@@ -48,8 +48,8 @@ function AppContent() {
 
   useEffect(() => {
     // The Rust core reports locks it starts itself, which means the idle timer.
-    const unlisten = onVaultLocked(() => {
-      if (unlockedRef.current) setLockReason("idle");
+    const unlisten = onVaultLocked((cause) => {
+      if (unlockedRef.current) setLockReason(cause);
       setStatus((current) => (current ? { ...current, unlocked: false } : current));
     });
     return () => {

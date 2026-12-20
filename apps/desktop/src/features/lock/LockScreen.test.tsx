@@ -184,3 +184,20 @@ describe("LockScreen", () => {
     await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
   });
 });
+
+describe("LockScreen reasons", () => {
+  it("says the vault locked because the app was out of sight", () => {
+    render(<LockScreen onUnlocked={() => {}} lockReason="background" />);
+    expect(screen.getByText(/locked because myvault was out of sight/i)).toBeInTheDocument();
+  });
+
+  it("says the vault locked because the screen turned off", () => {
+    render(<LockScreen onUnlocked={() => {}} lockReason="screen_off" />);
+    expect(screen.getByText(/locked when the screen turned off/i)).toBeInTheDocument();
+  });
+
+  it("says nothing for a manual lock", () => {
+    render(<LockScreen onUnlocked={() => {}} lockReason="manual" />);
+    expect(screen.queryByText(/locked (when|because)/i)).not.toBeInTheDocument();
+  });
+});
