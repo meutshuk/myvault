@@ -25,4 +25,5 @@ First public release.
 - Browser extension for Chrome, Brave, Edge and Firefox: sign in, offline unlock, popup,
   inline menu, fill, save and update prompts, one-time codes, cards and a password
   generator.
-- Android app (in progress): vault, item editor, generator and settings.
+- Android app: vault, item editor, generator, settings, biometric unlock, autofill in
+  browsers, and locking when the app leaves the screen. Releases attach a signed APK and AAB.
