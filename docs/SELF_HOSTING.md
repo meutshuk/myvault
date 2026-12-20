@@ -36,6 +36,46 @@ The API applies database migrations on start (`alembic upgrade head`). The `api`
 container publishes `127.0.0.1:8000` only, for local checks; the tunnel reaches it
 over the compose network.
 
+## Quick start (existing server with Dockhand, NPM and shared PostgreSQL)
+
+If the server already runs a shared PostgreSQL, Nginx Proxy Manager (NPM) and a
+Cloudflare Tunnel that sends your hostnames to NPM, run only the API with
+`docker-compose.shared.yml`. It joins the existing Docker network (default `backend`),
+publishes no port, and is reached as `myvault-api:8000`.
+
+1. **Database.** On the shared PostgreSQL create a limited role and database (not the
+   superuser):
+
+   ```sql
+   CREATE ROLE myvault LOGIN PASSWORD '<random>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   CREATE DATABASE myvault OWNER myvault;
+   REVOKE CONNECT ON DATABASE myvault FROM PUBLIC;
+   ```
+
+2. **Dockhand.** Create a stack from Git (this repository), compose file
+   `docker-compose.shared.yml`, and set these variables (secret: the first three):
+
+   | Variable | Value |
+   | --- | --- |
+   | `JWT_SECRET` | `openssl rand -base64 32` |
+   | `MYVAULT_DB_PASSWORD` | the role's password |
+   | `SMTP_PASSWORD` | your mail provider's key |
+   | `PUBLIC_BASE_URL` | `https://sync.example.com` |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`, `SMTP_STARTTLS` | your provider |
+
+   Optional: `SHARED_NETWORK` (default `backend`), `DB_HOST` (default `postgres`).
+   No `.env` file is needed; every setting is listed in the compose file.
+
+3. **NPM.** Add a proxy host `sync.example.com` -> scheme `http`, host `myvault-api`,
+   port `8000`. In Advanced add `client_max_body_size 12m;` so 10 MiB attachments pass.
+   If your tunnel sends `*.example.com` to NPM already, no tunnel change is needed.
+4. **Cloudflare.** Keep Cloudflare Access off this hostname: the apps cannot sign in
+   through it, and make sure no wildcard Access rule covers it.
+5. **Check.** `curl https://sync.example.com/health` from outside your network.
+
+The API applies its migrations on start. Back up the shared database with
+`deploy/backup.sh` using `BACKUP_PG_CONTAINER=postgres` (see the script header).
+
 ## Why the sync URL is baked into the apps
 
 The desktop app, the Android app and the browser extension are built with one fixed

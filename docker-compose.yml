@@ -14,7 +14,8 @@ services:
     # Everything in .env (SMTP, TRUST_PROXY, rate limits, ...) reaches the app, not just
     # the variables listed below. `environment` wins over `env_file` on a clash.
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://myvault:${POSTGRES_PASSWORD:-}@db:5432/myvault}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
