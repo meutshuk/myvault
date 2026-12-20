@@ -24,3 +24,16 @@ __pycache__/
 # OS / editor
 .DS_Store
 .idea/
+
+# wasm-pack output
+pkg/
+pkg-node/
+
+# Browser extension build output
+apps/extension/.output/
+apps/extension/.wxt/
+apps/extension/src/wasm/pkg/
+apps/extension/public/wasm/
+
+# Claude Code local state (settings, worktrees)
+.claude/

@@ -1,0 +1,230 @@
+/* Card building blocks and the editor frame, shared by item detail and every editor */
+
+/* Card building blocks shared by item detail and editors */
+.field-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.field-card > * + * {
+  border-top: 1px solid var(--outline-variant);
+}
+
+.cell-label {
+  display: block;
+  font-size: var(--text-label-sm);
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.cell-value {
+  font-size: var(--text-base);
+  line-height: 20px;
+  color: var(--on-surface);
+  overflow-wrap: anywhere;
+}
+
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.cell-stack > .cell-head {
+  align-self: stretch;
+}
+
+.cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.cell-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.cell-head-title svg {
+  color: var(--on-surface-variant);
+}
+
+/* Read-only rows */
+.value-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3) var(--space-5);
+}
+
+.value-row.is-top {
+  align-items: flex-start;
+}
+
+.value-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.value-text {
+  font-size: var(--text-base);
+  line-height: 20px;
+  color: var(--on-surface);
+  overflow-wrap: anywhere;
+}
+
+.value-text.mono {
+  font-size: var(--text-sm);
+}
+
+.value-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.value-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.value-grid > * + * {
+  border-left: 1px solid var(--outline-variant);
+}
+
+/* Editable cells */
+.field-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-3) var(--space-5);
+}
+
+.field-cell:focus-within .cell-label {
+  color: var(--secondary);
+}
+
+.field-cell-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.field-cell-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-cell-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.field-cell-grid > * + * {
+  border-left: 1px solid var(--outline-variant);
+}
+
+.cell-input {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  font: inherit;
+  font-size: var(--text-base);
+  line-height: 22px;
+  outline: none;
+}
+
+.cell-input.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.cell-input::placeholder {
+  color: var(--outline);
+}
+
+.cell-input-title {
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.cell-textarea {
+  resize: vertical;
+  min-height: 44px;
+}
+
+.cell-input.is-readonly {
+  color: var(--on-surface-variant);
+  word-break: break-all;
+}
+
+.cell-select {
+  appearance: none;
+  height: 36px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960' fill='%2373777c'%3E%3Cpath d='M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z'/%3E%3C/svg%3E")
+    no-repeat right 8px center / 18px;
+  cursor: pointer;
+}
+
+.cell-select:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.field-cell .segmented {
+  align-self: flex-start;
+}
+
+/* Item, SSH host and SSH key editors */
+.editor {
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6) var(--space-7);
+}
+
+.editor-bar {
+  position: sticky;
+  top: calc(var(--space-5) * -1);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: calc(var(--space-5) * -1) calc(var(--space-6) * -1) 0;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
+}
+
+.editor-bar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

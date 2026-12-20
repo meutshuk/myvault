@@ -1,0 +1,96 @@
+.kit-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.kit-key-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest);
+}
+
+.kit-key-label {
+  font-size: var(--text-label-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.kit-key {
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  /* Breaks fall after the dashes, between groups, and only mid-group if the pane is very narrow. */
+  overflow-wrap: anywhere;
+  user-select: all;
+  color: var(--on-surface);
+}
+
+.recovery-key-input {
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  resize: none;
+  overflow-wrap: anywhere;
+}
+
+.recovery-consequences {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.kit-step .form-actions {
+  justify-content: flex-end;
+}
+
+.kit-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.kit-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Settings: the recovery kit card */
+
+.kit-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+  background: var(--surface-container-lowest);
+}
+
+.kit-status.is-missing {
+  border-color: transparent;
+  background: var(--warning-container);
+  color: var(--on-warning-container);
+}
+
+.kit-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kit-status-title {
+  font-weight: 600;
+}

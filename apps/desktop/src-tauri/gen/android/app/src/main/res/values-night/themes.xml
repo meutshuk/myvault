@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.myvault" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <!-- Behind the transparent system bars; matches the surface colour in tokens.css -->
+        <item name="android:windowBackground">@color/surface</item>
     </style>
 </resources>

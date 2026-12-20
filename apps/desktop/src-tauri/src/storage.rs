@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const V1_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (
@@ -25,6 +25,32 @@ CREATE TABLE IF NOT EXISTS items (
 
 CREATE INDEX IF NOT EXISTS idx_items_type ON items (item_type, deleted);
 ";
+
+/// Encrypted attachment blobs, kept exactly as they are uploaded: `nonce || ciphertext`.
+/// `state` says where a blob stands with the server. A blob nothing refers to any more
+/// is `pending_delete` and its bytes are dropped at once; the row stays until the server
+/// has been told.
+const ATTACHMENTS_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS attachments (
+  id         TEXT PRIMARY KEY,
+  data       BLOB NOT NULL,
+  size       INTEGER NOT NULL,
+  state      TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+";
+
+pub const ATTACHMENT_PENDING_UPLOAD: &str = "pending_upload";
+pub const ATTACHMENT_SYNCED: &str = "synced";
+pub const ATTACHMENT_PENDING_DELETE: &str = "pending_delete";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentRow {
+    pub id: String,
+    pub data: Vec<u8>,
+    pub size: i64,
+    pub state: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemRecord {
@@ -59,6 +85,7 @@ pub fn open_in_memory() -> Result<Connection> {
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     conn.execute_batch(V1_SCHEMA)?;
+    conn.execute_batch(ATTACHMENTS_SCHEMA)?;
     ensure_column(conn, "items", "dirty", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(
         conn,
@@ -138,6 +165,7 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> {
 pub fn reset(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM items;
+         DELETE FROM attachments;
          DELETE FROM meta WHERE key NOT IN ('last_email', 'auto_lock_secs', 'auto_sync_secs');",
     )?;
     Ok(())
@@ -214,10 +242,130 @@ pub fn list_dirty_items(conn: &Connection) -> Result<Vec<ItemRecord>> {
     Ok(records)
 }
 
+pub fn count_dirty_items(conn: &Connection) -> Result<usize> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM items WHERE dirty = 1", [], |row| {
+        row.get(0)
+    })?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
 pub fn mark_synced(conn: &Connection, id: &str, version: i64, updated_at: &str) -> Result<()> {
     conn.execute(
         "UPDATE items SET dirty = 0, version = ?2, synced_version = ?2, updated_at = ?3 WHERE id = ?1",
         params![id, version, updated_at],
+    )?;
+    Ok(())
+}
+
+/// Stores a blob, replacing one with the same id.
+pub fn put_attachment(conn: &Connection, id: &str, data: &[u8], state: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO attachments (id, data, size, state) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET
+           data = excluded.data, size = excluded.size, state = excluded.state",
+        params![
+            id,
+            data,
+            i64::try_from(data.len()).unwrap_or(i64::MAX),
+            state
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn get_attachment(conn: &Connection, id: &str) -> Result<Option<AttachmentRow>> {
+    let row = conn
+        .query_row(
+            "SELECT id, data, size, state FROM attachments WHERE id = ?1",
+            params![id],
+            |row| {
+                Ok(AttachmentRow {
+                    id: row.get(0)?,
+                    data: row.get(1)?,
+                    size: row.get(2)?,
+                    state: row.get(3)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(row)
+}
+
+/// `(id, state)` of every blob row, without the bytes.
+pub fn list_attachment_states(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut statement =
+        conn.prepare("SELECT id, state FROM attachments ORDER BY created_at, id")?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let mut states = Vec::new();
+    for row in rows {
+        states.push(row?);
+    }
+    Ok(states)
+}
+
+/// Nothing refers to this blob any more: drop its bytes now and remember to tell the
+/// server. The row stays (as `pending_delete`) until that is done.
+pub fn list_attachment_ids_in_state(conn: &Connection, state: &str) -> Result<Vec<String>> {
+    let mut statement =
+        conn.prepare("SELECT id FROM attachments WHERE state = ?1 ORDER BY created_at, id")?;
+    let rows = statement.query_map(params![state], |row| row.get(0))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(row?);
+    }
+    Ok(ids)
+}
+
+pub fn count_attachments_in_state(conn: &Connection, state: &str) -> Result<usize> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM attachments WHERE state = ?1",
+        params![state],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
+/// The server has the blob. Only a blob still waiting to upload becomes `synced`: if it
+/// was released while the upload was in flight, it stays `pending_delete` so the server
+/// copy is removed too.
+pub fn mark_attachment_uploaded(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE attachments SET state = ?2 WHERE id = ?1 AND state = ?3",
+        params![id, ATTACHMENT_SYNCED, ATTACHMENT_PENDING_UPLOAD],
+    )?;
+    Ok(())
+}
+
+/// A blob the server may no longer have (another device deleted it) goes up again.
+pub fn mark_attachment_for_upload(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE attachments SET state = ?2 WHERE id = ?1 AND state = ?3",
+        params![id, ATTACHMENT_PENDING_UPLOAD, ATTACHMENT_SYNCED],
+    )?;
+    Ok(())
+}
+
+/// The server has been told to delete the blob. A row that was brought back to life in
+/// the meantime (downloaded again, say) is left alone.
+pub fn finish_attachment_delete(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM attachments WHERE id = ?1 AND state = ?2",
+        params![id, ATTACHMENT_PENDING_DELETE],
+    )?;
+    Ok(())
+}
+
+/// Forgets a blob outright, as if it had never been stored or downloaded.
+#[cfg(test)]
+pub fn delete_attachment_for_test(conn: &Connection, id: &str) {
+    conn.execute("DELETE FROM attachments WHERE id = ?1", params![id])
+        .unwrap();
+}
+
+pub fn release_attachment(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE attachments SET data = x'', state = ?2 WHERE id = ?1",
+        params![id, ATTACHMENT_PENDING_DELETE],
     )?;
     Ok(())
 }
@@ -305,9 +453,11 @@ mod tests {
         let dirty = list_dirty_items(&conn).unwrap();
         assert_eq!(dirty.len(), 1);
         assert_eq!(dirty[0].id, "id-1");
+        assert_eq!(count_dirty_items(&conn).unwrap(), 1);
 
         mark_synced(&conn, "id-1", 4, "2026-02-02T00:00:00.000Z").unwrap();
         assert!(list_dirty_items(&conn).unwrap().is_empty());
+        assert_eq!(count_dirty_items(&conn).unwrap(), 0);
 
         let synced = get_item(&conn, "id-1").unwrap().unwrap();
         assert_eq!(synced.version, 4);
@@ -324,6 +474,58 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_version_3_database_gains_the_attachments_table_and_keeps_its_items() {
+        let conn = open_in_memory().unwrap();
+        upsert_item(&conn, &record("id-1", "login", 1)).unwrap();
+        conn.execute_batch("DROP TABLE attachments;").unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        assert!(!table_exists(&conn, "attachments").unwrap());
+
+        migrate(&conn).unwrap();
+
+        assert!(table_exists(&conn, "attachments").unwrap());
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 4);
+        assert!(get_item(&conn, "id-1").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_blob_is_stored_and_read_back_byte_for_byte() {
+        let conn = open_in_memory().unwrap();
+        let blob: Vec<u8> = (0..=255).collect();
+        put_attachment(&conn, "a1", &blob, ATTACHMENT_PENDING_UPLOAD).unwrap();
+
+        let row = get_attachment(&conn, "a1").unwrap().unwrap();
+        assert_eq!(row.data, blob);
+        assert_eq!(row.size, 256);
+        assert_eq!(row.state, ATTACHMENT_PENDING_UPLOAD);
+        assert!(get_attachment(&conn, "other").unwrap().is_none());
+
+        // Storing the same id again replaces it.
+        put_attachment(&conn, "a1", b"new", ATTACHMENT_SYNCED).unwrap();
+        let row = get_attachment(&conn, "a1").unwrap().unwrap();
+        assert_eq!((row.data.as_slice(), row.size), (&b"new"[..], 3));
+        assert_eq!(row.state, ATTACHMENT_SYNCED);
+    }
+
+    #[test]
+    fn releasing_a_blob_drops_its_bytes_but_keeps_the_row_to_tell_the_server() {
+        let conn = open_in_memory().unwrap();
+        put_attachment(&conn, "a1", &[7u8; 1000], ATTACHMENT_SYNCED).unwrap();
+        release_attachment(&conn, "a1").unwrap();
+
+        let row = get_attachment(&conn, "a1").unwrap().unwrap();
+        assert!(row.data.is_empty());
+        assert_eq!(row.state, ATTACHMENT_PENDING_DELETE);
+        assert_eq!(
+            list_attachment_states(&conn).unwrap(),
+            vec![("a1".to_string(), ATTACHMENT_PENDING_DELETE.to_string())]
+        );
     }
 
     #[test]

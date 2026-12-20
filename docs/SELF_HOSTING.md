@@ -97,6 +97,22 @@ Set `TRUST_PROXY=true` in `.env` so rate limits key on the real client IP
 container or VM from the API, point the tunnel at the API's LAN address instead
 and firewall it to the tunnel connector.
 
+## Building the browser extension for your server
+
+The extension's server address is fixed when it is built (it is not a setting and is
+never typed into the extension). Build it once for your own URL:
+
+```bash
+WXT_MYVAULT_SYNC_URL=https://vault.example.com pnpm extension:build           # Chrome, Brave, Edge
+WXT_MYVAULT_SYNC_URL=https://vault.example.com pnpm extension:build:firefox   # Firefox
+WXT_MYVAULT_SYNC_URL=https://vault.example.com pnpm extension:zip             # store package
+```
+
+Use an `https://` URL for anything but local testing. The extension talks to the API
+with its own host permission, so `CORS_ORIGINS` does not need to change. Load the
+`apps/extension/.output/chrome-mv3` folder unpacked (chrome://extensions, Developer
+mode) or install the zip from a store listing of your own.
+
 ## Inspecting the data (DBeaver and friends)
 
 Connect DBeaver (or `psql`) to your PostgreSQL server with the credentials from
@@ -130,6 +146,25 @@ Applied automatically on container start. To run manually:
 ```bash
 docker compose exec api alembic upgrade head
 ```
+
+## Attachments
+
+Files attached to items are stored encrypted in the same PostgreSQL database
+(`attachments` table), so `pg_dump` and your database disk grow with them. The
+server cannot read them. Two limits apply, both set in `.env`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB) | Largest file one attachment may hold |
+| `ATTACHMENT_QUOTA_BYTES` | `104857600` (100 MiB) | Everything one account may store |
+
+A file over the limit, or an upload that would pass the quota, is refused with
+`413` (`attachment_too_large` or `quota_exceeded`). Raising a limit takes effect on
+restart. Lowering the quota does not delete anything an account already holds.
+
+If you put your own reverse proxy in front of the API, let request bodies reach at
+least the file limit: nginx stops at 1 MB unless you set `client_max_body_size 11m;`.
+Cloudflare Tunnel allows far more than this.
 
 ## Rate limits
 

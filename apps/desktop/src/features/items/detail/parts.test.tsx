@@ -1,0 +1,46 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ItemIndexEntry } from "../../../lib/ipc";
+import { ColouredSecret, LinkedItem, NoteBlock } from "./parts";
+
+const ITEMS: ItemIndexEntry[] = [
+  { id: "k1", item_type: "ssh_key", name: "prod-bastion", username: null, updated_at: "2026-12-01T00:00:00Z" },
+];
+
+describe("ColouredSecret", () => {
+  it("keeps the text but colours digits and symbols apart from letters", () => {
+    const { container } = render(<ColouredSecret value="aB3$" />);
+    expect(container).toHaveTextContent("aB3$");
+    const spans = [...container.querySelectorAll("span")];
+    expect(spans.map((span) => span.getAttribute("class"))).toEqual([null, null, "char-digit", "char-symbol"]);
+  });
+});
+
+describe("LinkedItem", () => {
+  it("opens the item it names", () => {
+    const onSelect = vi.fn();
+    render(<LinkedItem id="k1" items={ITEMS} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button", { name: "prod-bastion" }));
+    expect(onSelect).toHaveBeenCalledWith("k1");
+  });
+
+  it("is plain text where nothing can be opened", () => {
+    render(<LinkedItem id="k1" items={ITEMS} />);
+    expect(screen.getByText("prod-bastion")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("says so when the item has been deleted", () => {
+    render(<LinkedItem id="gone" items={ITEMS} onSelect={() => {}} />);
+    expect(screen.getByText("An item that no longer exists")).toBeInTheDocument();
+  });
+});
+
+describe("NoteBlock", () => {
+  it("shows a note under its label", () => {
+    render(<NoteBlock text="Rotated quarterly." />);
+    expect(screen.getByText("Note")).toBeInTheDocument();
+    expect(screen.getByText("Rotated quarterly.")).toHaveClass("prose");
+  });
+});

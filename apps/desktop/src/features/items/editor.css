@@ -1,0 +1,112 @@
+/* Item editor: websites, password generator, card expiry row */
+
+.round-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-variant);
+  color: var(--primary);
+  cursor: pointer;
+  transition: background var(--duration-state);
+}
+
+.round-btn:hover {
+  background: var(--surface-container-highest);
+}
+
+.round-btn[aria-expanded="true"] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+/* Websites list */
+.website-rows {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-2);
+}
+
+.website-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest);
+}
+
+.website-row:focus-within {
+  border-color: var(--primary);
+}
+
+.website-row .cell-input {
+  color: var(--secondary);
+}
+
+/* Password generator */
+.generator {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-container-low);
+}
+
+.generator-length {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--on-surface-variant);
+}
+
+.generator-length input {
+  flex: 1;
+  accent-color: var(--primary);
+}
+
+.generator-length output {
+  min-width: 2ch;
+  font-family: var(--font-mono);
+  text-align: right;
+  color: var(--on-surface);
+}
+
+.generator-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* Expiry, CVV and PIN sit side by side, split by hairlines */
+.field-cell-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.field-cell-trio > * + * {
+  border-left: 1px solid var(--outline-variant);
+}
+
+.field-cell-trio .field-cell {
+  padding-inline: var(--space-4);
+}
+
+@media (max-width: 640px) {
+  .field-cell-trio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field-cell-trio > * + * {
+    border-left: 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+}

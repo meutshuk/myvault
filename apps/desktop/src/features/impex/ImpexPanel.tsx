@@ -1,9 +1,15 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
+
+import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Field, TextField } from "../../components/Field";
+import { Segmented } from "../../components/Segmented";
 import { api, toMessage, type ImportSummary } from "../../lib/ipc";
+import { isAndroid } from "../../lib/platform";
 
 type Props = {
   onImported: () => Promise<void> | void;
-  onClose: () => void;
 };
 
 type ImpexTab = "import" | "export";
@@ -21,7 +27,7 @@ function downloadFile(filename: string, content: string, contentType: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ImpexPanel({ onImported, onClose }: Props) {
+export function ImpexPanel({ onImported }: Props) {
   const [activeTab, setActiveTab] = useState<ImpexTab>("import");
 
   // Import state
@@ -55,18 +61,18 @@ export function ImpexPanel({ onImported, onClose }: Props) {
       setContent(text);
       setImportError(null);
     } catch {
-      setImportError("Could not read selected file.");
+      setImportError("Couldn’t read that file. Try choosing it again.");
     }
   }
 
   async function submitImport(event: FormEvent) {
     event.preventDefault();
     if (!content.trim()) {
-      setImportError("Please select a file or paste file content to import.");
+      setImportError("Choose a file or paste its contents to import.");
       return;
     }
     if (format === "myvault" && !passphrase) {
-      setImportError("Passphrase is required to decrypt the MyVault backup.");
+      setImportError("Enter the backup passphrase. It is required to decrypt a MyVault backup.");
       return;
     }
 
@@ -95,11 +101,11 @@ export function ImpexPanel({ onImported, onClose }: Props) {
   async function submitEncryptedExport(event: FormEvent) {
     event.preventDefault();
     if (exportPassphrase.length < 8) {
-      setExportError("Backup passphrase must be at least 8 characters.");
+      setExportError("Use at least 8 characters for the backup passphrase.");
       return;
     }
     if (exportPassphrase !== exportConfirm) {
-      setExportError("Passphrases do not match.");
+      setExportError("The passphrases don’t match.");
       return;
     }
 
@@ -108,15 +114,19 @@ export function ImpexPanel({ onImported, onClose }: Props) {
     setExportSuccess(false);
 
     try {
-      const json = await api.vaultExportEncrypted(exportPassphrase);
-      downloadFile(
-        `myvault-backup-${new Date().toISOString().slice(0, 10)}.myvault`,
-        json,
-        "application/json",
-      );
-      setExportPassphrase("");
-      setExportConfirm("");
-      setExportSuccess(true);
+      const fileName = `myvault-backup-${new Date().toISOString().slice(0, 10)}.myvault`;
+      let saved = true;
+      if (isAndroid()) {
+        // The webview cannot download to Android's save dialog, so Rust writes the file.
+        saved = await api.vaultExportEncryptedSave(exportPassphrase, fileName);
+      } else {
+        downloadFile(fileName, await api.vaultExportEncrypted(exportPassphrase), "application/json");
+      }
+      if (saved) {
+        setExportPassphrase("");
+        setExportConfirm("");
+        setExportSuccess(true);
+      }
     } catch (err) {
       setExportError(toMessage(err));
     } finally {
@@ -131,13 +141,14 @@ export function ImpexPanel({ onImported, onClose }: Props) {
     setCsvSuccess(false);
 
     try {
-      const csv = await api.vaultExportCsv();
-      downloadFile(
-        `myvault-export-${new Date().toISOString().slice(0, 10)}.csv`,
-        csv,
-        "text/csv",
-      );
-      setCsvSuccess(true);
+      const fileName = `myvault-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      let saved = true;
+      if (isAndroid()) {
+        saved = await api.vaultExportCsvSave(fileName);
+      } else {
+        downloadFile(fileName, await api.vaultExportCsv(), "text/csv");
+      }
+      if (saved) setCsvSuccess(true);
     } catch (err) {
       setCsvError(toMessage(err));
     } finally {
@@ -146,39 +157,30 @@ export function ImpexPanel({ onImported, onClose }: Props) {
   }
 
   return (
-    <div className="settings">
-      <div className="detail-head">
+    <section className="settings-section" aria-labelledby="transfer-title">
+      <div className="section-head">
         <div>
-          <h2 className="detail-title">Import & Export</h2>
-          <p className="detail-kind">Backup your data or import from other password managers.</p>
+          <h2 id="transfer-title" className="section-title">
+            Import and export
+          </h2>
+          <p className="settings-help">
+            Bring items in from another password manager, or make a backup of this vault.
+          </p>
         </div>
-        <div className="segmented">
-          <button
-            type="button"
-            className="segmented-option"
-            aria-selected={activeTab === "import"}
-            onClick={() => setActiveTab("import")}
-          >
-            Import
-          </button>
-          <button
-            type="button"
-            className="segmented-option"
-            aria-selected={activeTab === "export"}
-            onClick={() => setActiveTab("export")}
-          >
-            Export
-          </button>
-        </div>
+        <Segmented
+          label="Import or export"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: "import", label: "Import" },
+            { value: "export", label: "Export" },
+          ]}
+        />
       </div>
 
       {activeTab === "import" && (
-        <form className="lock-form" onSubmit={submitImport}>
-          <div className="settings-row">
-            <div>
-              <label htmlFor="import-format" className="settings-label">Source format</label>
-              <div className="settings-help">Select the format of the export file.</div>
-            </div>
+        <form className="form-stack" onSubmit={submitImport}>
+          <Field label="Source format" htmlFor="import-format">
             <select
               id="import-format"
               className="input"
@@ -189,178 +191,146 @@ export function ImpexPanel({ onImported, onClose }: Props) {
                 setImportResult(null);
               }}
             >
-              <option value="myvault">MyVault Backup (.myvault)</option>
+              <option value="myvault">MyVault backup (.myvault)</option>
               <option value="bitwarden">Bitwarden (JSON)</option>
               <option value="1password">1Password (CSV)</option>
             </select>
-          </div>
+          </Field>
 
           {format === "myvault" && (
-            <div className="settings-row">
-              <div>
-                <label htmlFor="import-passphrase" className="settings-label">Backup passphrase</label>
-                <div className="settings-help">The passphrase used when the backup was created.</div>
-              </div>
+            <Field label="Backup passphrase" htmlFor="import-passphrase">
               <input
                 id="import-passphrase"
                 className="input"
                 type="password"
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
-                placeholder="Enter backup passphrase"
               />
-            </div>
+              <p className="hint">The passphrase you chose when you made the backup.</p>
+            </Field>
           )}
 
-          <div className="settings-row">
-            <div>
-              <label htmlFor="import-file" className="settings-label">Select file</label>
-              <div className="settings-help">
-                {fileName ? `Loaded: ${fileName}` : "Choose export file from your computer."}
-              </div>
-            </div>
+          <Field label="File" htmlFor="import-file">
             <input
               id="import-file"
-              className="input"
+              className="input file-input"
               type="file"
               accept={format === "1password" ? ".csv,text/csv" : ".json,.myvault,application/json"}
               onChange={handleFileChange}
             />
-          </div>
+            {fileName && <p className="hint">Loaded {fileName}</p>}
+          </Field>
 
-          <div className="settings-row">
-            <div>
-              <label htmlFor="import-paste" className="settings-label">Or paste content</label>
-              <div className="settings-help">Paste raw JSON or CSV text if preferred.</div>
-            </div>
+          <Field label="Or paste content" htmlFor="import-paste">
             <textarea
               id="import-paste"
-              className="input mono"
+              className="textarea"
               rows={4}
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              placeholder="Paste file content here..."
+              placeholder="Paste the JSON or CSV here"
             />
-          </div>
+          </Field>
 
-          {importError && <p className="error-text">{importError}</p>}
+          {importError && <ErrorText>{importError}</ErrorText>}
           {importResult && (
-            <p className="copy-note">
-              Successfully imported {importResult.total} item{importResult.total === 1 ? "" : "s"} (
-              {importResult.logins} logins, {importResult.notes} notes, {importResult.ssh_keys} SSH keys,{" "}
-              {importResult.ssh_hosts} SSH hosts).
+            <p className="success-text" role="status">
+              Imported {importResult.total} item{importResult.total === 1 ? "" : "s"}:{" "}
+              {importResult.logins} logins, {importResult.notes} notes, {importResult.cards} cards,{" "}
+              {importResult.ssh_keys} SSH keys and {importResult.ssh_hosts} servers.
+              {importResult.folders > 0 &&
+                ` ${importResult.folders} folder${importResult.folders === 1 ? "" : "s"} created.`}
             </p>
           )}
 
-          <div className="editor-actions">
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={importBusy || !content.trim()}
-            >
+          <div className="form-actions">
+            <Button variant="primary" type="submit" disabled={importBusy || !content.trim()}>
               {importBusy ? "Importing…" : "Import items"}
-            </button>
-            <button type="button" className="btn btn-quiet" onClick={onClose}>
-              Done
-            </button>
+            </Button>
           </div>
         </form>
       )}
 
       {activeTab === "export" && (
-        <div className="settings">
-          <form className="lock-form" onSubmit={submitEncryptedExport}>
-            <h3 className="detail-title" style={{ fontSize: "var(--text-base)" }}>
-              Encrypted Backup (.myvault)
-            </h3>
-            <p className="hint">
-              Exports all vault items (logins, secure notes, SSH keys, SSH hosts) encrypted with a
-              passphrase. Recommended for backups.
+        <div className="form-stack">
+          <div className="notice" role="note">
+            <Icon name="attach" />
+            <p>
+              Attached files aren’t part of a backup or a CSV. They stay in your account and keep syncing between
+              your devices, so keep the files themselves somewhere safe too if you need copies.
             </p>
-
-            <div className="settings-row">
-              <div>
-                <label htmlFor="export-passphrase" className="settings-label">Backup passphrase</label>
-                <div className="settings-help">Minimum 8 characters. You will need this to restore.</div>
-              </div>
+          </div>
+          <form className="form-card" onSubmit={submitEncryptedExport}>
+            <h3 className="card-title">Encrypted backup (.myvault)</h3>
+            <p className="settings-help">
+              Every item, including SSH keys and servers, encrypted with a passphrase you choose. Use
+              this for backups.
+            </p>
+            <Field label="Backup passphrase" htmlFor="export-passphrase">
               <input
                 id="export-passphrase"
                 className="input"
                 type="password"
                 value={exportPassphrase}
                 onChange={(e) => setExportPassphrase(e.target.value)}
-                placeholder="Passphrase"
               />
-            </div>
-
-            <div className="settings-row">
-              <div>
-                <label htmlFor="export-confirm" className="settings-label">Confirm passphrase</label>
-              </div>
-              <input
-                id="export-confirm"
-                className="input"
-                type="password"
-                value={exportConfirm}
-                onChange={(e) => setExportConfirm(e.target.value)}
-                placeholder="Confirm passphrase"
-              />
-            </div>
-
-            {exportError && <p className="error-text">{exportError}</p>}
-            {exportSuccess && <p className="copy-note">Encrypted backup downloaded.</p>}
-
-            <div className="editor-actions">
-              <button
+              <p className="hint">At least 8 characters. You need it to restore the backup.</p>
+            </Field>
+            <TextField
+              id="export-confirm"
+              label="Confirm passphrase"
+              type="password"
+              value={exportConfirm}
+              onChange={(e) => setExportConfirm(e.target.value)}
+            />
+            {exportError && <ErrorText>{exportError}</ErrorText>}
+            {exportSuccess && (
+              <p className="success-text" role="status">
+                Encrypted backup saved.
+              </p>
+            )}
+            <div className="form-actions">
+              <Button
+                variant="primary"
                 type="submit"
-                className="btn btn-primary"
                 disabled={exportBusy || exportPassphrase.length < 8 || exportPassphrase !== exportConfirm}
               >
-                {exportBusy ? "Exporting…" : "Download Encrypted Backup"}
-              </button>
+                {exportBusy ? "Exporting…" : `${isAndroid() ? "Save" : "Download"} encrypted backup`}
+              </Button>
             </div>
           </form>
 
-          <hr style={{ border: "none", borderTop: "1px solid var(--line)", margin: "var(--space-5) 0" }} />
-
-          <div className="lock-form">
-            <h3 className="detail-title" style={{ fontSize: "var(--text-base)", color: "var(--warn)" }}>
-              Plaintext CSV Export
-            </h3>
-            <p className="modal-warning">
-              Warning: A plaintext CSV export contains all your passwords, notes, and usernames in clear text.
-              Anyone with access to the file can read your secrets.
-            </p>
-
-            <label className="checkbox" style={{ margin: "var(--space-3) 0" }}>
-              <input
-                type="checkbox"
-                checked={csvConfirmed}
-                onChange={(e) => setCsvConfirmed(e.target.checked)}
-              />
-              <span>I understand that this file will contain unencrypted secrets.</span>
+          <div className="form-card">
+            <h3 className="card-title">Plaintext CSV export</h3>
+            <div className="notice notice-warn">
+              <Icon name="alert" />
+              <p>
+                The file holds every password, note and username in plain text. Anyone who opens it
+                can read them. Delete it once you’ve imported it elsewhere.
+              </p>
+            </div>
+            <label className="checkbox">
+              <input type="checkbox" checked={csvConfirmed} onChange={(e) => setCsvConfirmed(e.target.checked)} />
+              <span>I understand this file will contain unencrypted secrets.</span>
             </label>
-
-            {csvError && <p className="error-text">{csvError}</p>}
-            {csvSuccess && <p className="copy-note">CSV export downloaded.</p>}
-
-            <div className="editor-actions">
-              <button
-                type="button"
-                className="btn"
-                style={{ borderColor: "var(--warn)", color: "var(--warn)" }}
+            {csvError && <ErrorText>{csvError}</ErrorText>}
+            {csvSuccess && (
+              <p className="success-text" role="status">
+                CSV export {isAndroid() ? "saved" : "downloaded"}.
+              </p>
+            )}
+            <div className="form-actions">
+              <Button
+                variant="danger"
                 disabled={csvBusy || !csvConfirmed}
                 onClick={submitCsvExport}
               >
-                {csvBusy ? "Exporting…" : "Export Plaintext CSV"}
-              </button>
-              <button type="button" className="btn btn-quiet" onClick={onClose}>
-                Done
-              </button>
+                {csvBusy ? "Exporting…" : "Export plaintext CSV"}
+              </Button>
             </div>
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

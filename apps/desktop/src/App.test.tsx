@@ -1,6 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@tauri-apps/api/app", () => ({
+  onBackButtonPress: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
+  exit: vi.fn(),
+}));
+
 vi.mock("./lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/ipc")>();
   const { fakeApi } = await import("./test/fakeIpc");
@@ -14,6 +19,9 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     onMenu: noopListener,
     onSshOutput: noopListener,
     onSshClosed: noopListener,
+    onSshConnected: noopListener,
+    onSshLatency: noopListener,
+    onSyncFailed: noopListener,
     onSshHostKeyUnknown: noopListener,
     onSshHostKeyMismatch: noopListener,
   };
@@ -45,13 +53,34 @@ describe("App", () => {
       auto_lock_secs: 300,
       clipboard_clear_secs: 45,
       auto_sync_secs: 60,
+      auto_update_check: true,
     });
 
     render(<App />);
 
     expect(await screen.findByRole("button", { name: /new item/i })).toBeInTheDocument();
-    expect(await screen.findByText(/nothing saved yet/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /your vault is ready/i })).toBeInTheDocument();
     expect(fakeApi.itemList).toHaveBeenCalled();
+  });
+
+  it("shows the phone shell on Android instead of the desktop workbench", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Linux; Android 16; Pixel 6 Pro) AppleWebKit/537.36 Mobile Safari/537.36",
+    );
+    fakeApi.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
+    fakeApi.itemList.mockResolvedValue([]);
+    fakeApi.settingsGet.mockResolvedValue({
+      auto_lock_secs: 300,
+      clipboard_clear_secs: 45,
+      auto_sync_secs: 60,
+      auto_update_check: true,
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(await screen.findByText("Your vault is empty")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("surfaces a status failure", async () => {

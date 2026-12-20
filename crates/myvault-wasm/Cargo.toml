@@ -1,0 +1,27 @@
+[package]
+name = "myvault-wasm"
+version = "0.1.0"
+description = "WebAssembly bindings of myvault-core for the browser extension"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+myvault-core = { path = "../myvault-core" }
+wasm-bindgen = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.23.1"
+zeroize = "1.9.0"
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+js-sys = "0.3"
+myvault-core = { path = "../myvault-core", features = ["testing"] }
+
+[package.metadata.wasm-pack.profile.release]
+# The compiler emits newer WebAssembly features (bulk memory, sign extension, ...) that
+# wasm-opt rejects unless they are enabled.
+wasm-opt = ["-O", "-all"]

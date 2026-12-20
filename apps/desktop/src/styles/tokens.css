@@ -1,35 +1,213 @@
+/*
+ * Arctic Slate: midnight navy actions, ocean teal verification, ice-white surfaces.
+ * Light is the default; the dark palette follows the macOS appearance.
+ * Colour roles follow the Stitch design file (Material 3 naming).
+ */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  --ink: #141a1c;
-  --panel: #1c2427;
-  --panel-raised: #222b2e;
-  --line: #2c383b;
-  --text: #e4e8e6;
-  --muted: #8a9a9a;
-  --accent: #5fb3a1;
-  --accent-strong: #78c9b7;
-  --accent-quiet: rgba(95, 179, 161, 0.14);
-  --warn: #e0a458;
-  --danger: #d98a7a;
+  --primary: #000f1b;
+  --on-primary: #ffffff;
+  --primary-hover: #112534;
+  --primary-container: #112534;
+  --on-primary-container: #798d9f;
 
-  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Teal: verified, trusted, synced, SSH */
+  --secondary: #306578;
+  --on-secondary: #ffffff;
+  --secondary-container: #b3e7fd;
+  --on-secondary-container: #35697c;
 
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-base: 0.9375rem;
-  --text-lg: 1.1875rem;
-  --text-xl: 1.5rem;
+  --tertiary-container: #002542;
+  --on-tertiary-container: #658ebb;
 
-  --radius: 6px;
+  /* Red: only means blocked or destructive */
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad5;
+  --on-error-container: #930009;
+
+  --success: #166534;
+  --warning: #b45309;
+  --warning-container: #fdecd8;
+  --on-warning-container: #7a3a06;
+
+  --surface: #f9f9ff;
+  --surface-dim: #d4dae9;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f0f3ff;
+  --surface-container: #e8eefd;
+  --surface-container-high: #e3e8f7;
+  --surface-container-highest: #dde2f1;
+  --surface-variant: #dfe3e8;
+  --on-surface: #161c26;
+  --on-surface-variant: #43474c;
+  --outline: #73777c;
+  --outline-variant: #c3c7cc;
+  --inverse-surface: #2b313c;
+  --inverse-on-surface: #ecf1ff;
+
+  --focus-ring: rgba(0, 15, 27, 0.2);
+  --scrim: rgba(13, 20, 30, 0.45);
+  --shadow-overlay: 0 24px 60px rgba(13, 20, 30, 0.18);
+
+  /* Password character classes when revealed */
+  --char-digit: #306578;
+  --char-symbol: #b45309;
+
+  /* Fingerprint pictures: background, then six levels per tone */
+  --fp-bg: #e8eefd;
+  --fp-end: #161c26;
+  --fp-trust-0: #dde2f1;
+  --fp-trust-1: #b3e7fd;
+  --fp-trust-2: #89bdd2;
+  --fp-trust-3: #4f8599;
+  --fp-trust-4: #306578;
+  --fp-trust-5: #114d5f;
+  --fp-danger-0: #eee0e1;
+  --fp-danger-1: #ffdad5;
+  --fp-danger-2: #f1a49c;
+  --fp-danger-3: #d9675c;
+  --fp-danger-4: #ba1a1a;
+  --fp-danger-5: #930009;
+  --fp-neutral-0: #dde2f1;
+  --fp-neutral-1: #c3c7cc;
+  --fp-neutral-2: #a2a7ad;
+  --fp-neutral-3: #73777c;
+  --fp-neutral-4: #43474c;
+  --fp-neutral-5: #161c26;
+
+  /* The terminal stays dark in both appearances */
+  --term-bg: #080e18;
+  --term-chrome: #1a202a;
+  --term-raised: #242a35;
+  --term-line: #43474c;
+  --term-text: #dde2f1;
+  --term-muted: #c3c7cc;
+  --term-primary: #b5c9dd;
+  --term-on-primary: #1f3242;
+  --term-secondary: #9acee3;
+  --term-error: #ffb4ab;
+
+  --font-display: "Space Grotesk", "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ui: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type scale: [size]/[line height] */
+  --text-label-sm: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-title: 20px;
+  --text-headline: 24px;
+  --text-lg: 24px;
+  --text-headline-lg: 32px;
+
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  --space-7: 48px;
 
-  --rail-width: 216px;
-  --list-width: 320px;
+  --ease-state: ease-out;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --duration-state: 100ms;
+  --duration-enter: 200ms;
+
+  /* Phone layout (390px wide): 16px margins, smaller display type */
+  --text-display-mobile: 28px;
+  --text-headline-mobile: 24px;
+  --page-margin-mobile: 16px;
+  --appbar-height: 56px;
+  --tabbar-height: 64px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  --topbar-height: 61px;
+  --rail-width: 248px;
+  --list-width: 340px;
+  --content-max: 720px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #b5c9dd;
+    --on-primary: #1f3242;
+    --primary-hover: #cbdaea;
+    --primary-container: #112534;
+    --on-primary-container: #798d9f;
+
+    --secondary: #9acee3;
+    --on-secondary: #003544;
+    --secondary-container: #114d5f;
+    --on-secondary-container: #89bdd2;
+
+    --tertiary-container: #002542;
+    --on-tertiary-container: #658ebb;
+
+    --error: #ffb4ab;
+    --on-error: #690004;
+    --error-container: #930009;
+    --on-error-container: #ffdad5;
+
+    --success: #86d19b;
+    --warning: #f0b872;
+    --warning-container: #4a2c0b;
+    --on-warning-container: #fbd9b0;
+
+    --surface: #0d141e;
+    --surface-dim: #0d141e;
+    --surface-container-lowest: #080e18;
+    --surface-container-low: #161c26;
+    --surface-container: #1a202a;
+    --surface-container-high: #242a35;
+    --surface-container-highest: #2f3540;
+    --surface-variant: #43474c;
+    --on-surface: #dde2f1;
+    --on-surface-variant: #c3c7cc;
+    --outline: #8d9196;
+    --outline-variant: #43474c;
+    --inverse-surface: #dde2f1;
+    --inverse-on-surface: #2b313c;
+
+    --focus-ring: rgba(181, 201, 221, 0.3);
+    --scrim: rgba(4, 8, 14, 0.7);
+    --shadow-overlay: 0 24px 60px rgba(0, 0, 0, 0.5);
+
+    --char-digit: #9acee3;
+    --char-symbol: #f0b872;
+
+    --fp-bg: #080e18;
+    --fp-end: #dde2f1;
+    --fp-trust-0: #161c26;
+    --fp-trust-1: #114d5f;
+    --fp-trust-2: #2c6a7e;
+    --fp-trust-3: #4f8ea3;
+    --fp-trust-4: #9acee3;
+    --fp-trust-5: #cdeefb;
+    --fp-danger-0: #1f1719;
+    --fp-danger-1: #4a1f20;
+    --fp-danger-2: #7a2b28;
+    --fp-danger-3: #b8433a;
+    --fp-danger-4: #ff8a7d;
+    --fp-danger-5: #ffdad5;
+    --fp-neutral-0: #161c26;
+    --fp-neutral-1: #2f3540;
+    --fp-neutral-2: #43474c;
+    --fp-neutral-3: #73777c;
+    --fp-neutral-4: #a2a7ad;
+    --fp-neutral-5: #dde2f1;
+  }
 }

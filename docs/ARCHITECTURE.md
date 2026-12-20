@@ -44,12 +44,30 @@ docs/               PROJECT_SPEC, ARCHITECTURE, SECURITY_MODEL, DATABASE_SCHEMA
 docker-compose.yml  operator backend (api; external PostgreSQL)
 ```
 
+## Browser extension (Phase 6)
+
+A second client (`docs/PHASE6_EXTENSION_PLAN.md`, `apps/extension/README.md`). It does not talk to the
+desktop app. It signs in to the sync server itself and holds its own device record.
+
+```
+popup / iframes (React) ─ typed messages ─▶ background (service worker / event page)
+content script (page, no keys) ─────────────▶   router → session → store → sync
+                                                 └─ myvault-core as WASM
+                                                          │ HTTPS (ciphertext)
+                                                          ▼  FastAPI (untrusted)
+```
+
+The crypto, item payloads, TOTP and generator move to a shared crate
+(`crates/myvault-core`) used natively by the desktop app and as WASM by the extension.
+`docs/SECURITY_MODEL.md` has the extension's trust boundary.
+
 ## Key management
 
 ```
 Master Password ──Argon2id(salt, versioned params)──▶ Master Key (in Rust memory only)
 Master Key ──AES-256-GCM key wrap──▶ wrapped Vault Key blob (stored locally + on server)
 Vault Key (random 256-bit) ──AES-256-GCM──▶ each item ciphertext
+Recovery Key (random 160-bit, held by the user) ──HKDF──▶ wrap key ──▶ recovery-wrapped Vault Key (server only)
 ```
 
 - `Master Key` never leaves Rust memory; zeroized on lock.
@@ -57,6 +75,9 @@ Vault Key (random 256-bit) ──AES-256-GCM──▶ each item ciphertext
 - Server-side auth uses a **derived auth key** (HKDF from Master Key, distinct
   purpose) — the master password itself is never transmitted.
 - Master password change re-wraps the Vault Key; items are not re-encrypted.
+- The recovery key is the last resort for a forgotten master password. The server
+  holds the Vault Key wrapped under a key derived from it and cannot open it.
+  Using it resets the master password and issues a new key.
 
 Details and parameters: `SECURITY_MODEL.md`.
 
@@ -135,6 +156,25 @@ xterm.js ◀─ terminal-output events ── session task
 - Deletes are tombstones (`deleted=true` + newer version) so they propagate.
 - Pull is cursor-based (`GET /items?since=…`); the cursor lives in local `meta`.
 - The server enforces per-user isolation, blob size limits, and rate limits.
+- **Password and recovery** (all under `/auth/`, so on the `auth` rate limit):
+  `POST /auth/password` (change the password; signs out other devices),
+  `PUT /auth/recovery` (set or replace the recovery key), `GET /auth/recovery`
+  (whether there is one, and its date), `POST /auth/recover/start` and
+  `POST /auth/recover/complete` (reset a forgotten master password with the key).
+  The desktop only changes its local copy after the server agrees, so a change
+  made offline is refused.
+- **Attachments** ride along with every sync, after the item steps are ordered so
+  that a reference never reaches another device before its file: (1) upload files
+  waiting to go up, (2) push items, (3) pull items, (4) fetch files that pulled
+  items refer to and this device lacks, (5) tell the server to delete files that no
+  live item refers to any more. A file is never re-sent while the account is full
+  (the client asks `GET /attachments` for the quota first). Trouble with a single
+  file, such as too big, quota used up, or not yet uploaded by the other device,
+  never stops the items from syncing: it is counted in the sync report
+  (`attachments_blocked`, `attachments_missing`) and tried again next time. A blob
+  is only kept if it opens under the vault key with its own id, so a wrong or
+  damaged download is dropped. When a conflict copy is made, its files are queued to
+  upload again, because another device may already have deleted the shared blob.
 
 ## Tech stack
 
@@ -175,3 +215,26 @@ Set `MYVAULT_LOG=0` to silence it.
 | 3     | Zero-knowledge sync backend              | done        |
 | 3.5   | Account-first onboarding, OTP, auto-sync | done        |
 | 4     | Import/export, packaging, release        | done        |
+| 5A    | Favorites, folders, credit cards         | done        |
+| 5B    | One-time codes (TOTP)                    | done        |
+| 5C    | Encrypted attachments + sync             | done        |
+| 5D    | Change password, recovery kit, reset     | done        |
+| 5E    | Touch ID unlock                          | dropped     |
+| 6A    | Shared Rust core crate + WASM build      | done        |
+| 6B    | Extension foundation: session, sync      | done        |
+| 6C    | Extension popup UI                       | done        |
+| 6D    | In-page autofill, save and update        | done        |
+| 6E    | Firefox, end-to-end tests, release prep  | done        |
+| 7A    | Android build, mobile shell, screens     | planned     |
+| 7B    | Biometric unlock (Android)               | planned     |
+| 7C    | Autofill matching + AutofillService      | planned     |
+| 7D    | Android release build                    | planned     |
+| 8     | SSH tab on Android                       | not started |
+| 9     | iOS app and AutoFill                     | not started |
+
+Phase 7 plan: `docs/PHASE7_MOBILE_PLAN.md`.
+
+5E was dropped: Touch ID-protected Keychain items need an app signed with an Apple
+Developer team ID and a `keychain-access-groups` entitlement, and the owner chose not
+to take that on. The master password is the only way to unlock. See
+`docs/PHASE5_PLAN.md`.

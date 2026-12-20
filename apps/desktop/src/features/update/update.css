@@ -1,0 +1,29 @@
+.update-notice {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 50;
+  display: grid;
+  gap: var(--space-2);
+  width: min(340px, calc(100vw - 2 * var(--space-5)));
+  padding: var(--space-4);
+  border-radius: var(--radius-lg, 16px);
+  background: var(--inverse-surface);
+  color: var(--inverse-on-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.update-notice-title {
+  font-weight: 600;
+}
+
+.update-notice-text {
+  font-size: var(--text-sm);
+  opacity: 0.8;
+}
+
+.update-notice-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

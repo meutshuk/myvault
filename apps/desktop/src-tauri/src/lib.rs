@@ -1,10 +1,14 @@
+mod attachments;
 mod clipboard;
 mod commands;
+pub use myvault_core::{card, generator, totp};
+mod autofill;
 mod crypto;
+mod device_unlock;
 mod error;
-mod generator;
 mod impex;
 mod logging;
+mod recovery;
 mod ssh;
 mod state;
 mod storage;
@@ -14,6 +18,7 @@ mod vault;
 use std::time::Duration;
 
 use serde::Serialize;
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Emitter, Manager};
 
@@ -33,6 +38,7 @@ fn app_info() -> AppInfo {
     }
 }
 
+#[cfg(desktop)]
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let app_menu = SubmenuBuilder::new(app, "MyVault")
         .item(&PredefinedMenuItem::about(app, None, None)?)
@@ -62,9 +68,10 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .build(app)?,
         )
         .item(&MenuItemBuilder::with_id("new-note", "New Note").build(app)?)
+        .item(&MenuItemBuilder::with_id("new-card", "New Credit Card").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("new-ssh-key", "New SSH Key").build(app)?)
-        .item(&MenuItemBuilder::with_id("new-ssh-host", "New SSH Host").build(app)?)
+        .item(&MenuItemBuilder::with_id("new-ssh-host", "New Server").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("import-export", "Import / Export...").build(app)?)
         .separator()
@@ -93,18 +100,28 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("filter-note", "Notes")
+            &MenuItemBuilder::with_id("filter-note", "Secure Notes")
                 .accelerator("CmdOrCtrl+3")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("filter-ssh", "SSH")
+            &MenuItemBuilder::with_id("filter-host", "Servers")
                 .accelerator("CmdOrCtrl+4")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("filter-key", "SSH Keys")
+                .accelerator("CmdOrCtrl+5")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("filter-card", "Credit Cards")
+                .accelerator("CmdOrCtrl+6")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("toggle-terminal", "Toggle Terminal")
+            &MenuItemBuilder::with_id("toggle-terminal", "Show or Hide Session")
                 .accelerator("CmdOrCtrl+Shift+T")
                 .build(app)?,
         )
@@ -115,10 +132,26 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu])
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         app_info,
         commands::vault_status,
+        commands::autofill::autofill_status,
+        commands::autofill::autofill_open_settings,
+        commands::autofill::autofill_candidates,
+        commands::autofill::autofill_fill,
+        commands::autofill::autofill_remember_app,
+        commands::autofill::autofill_pending,
+        commands::autofill::autofill_save_confirm,
+        commands::autofill::autofill_cancel,
+        commands::device_unlock::device_unlock_status,
+        commands::device_unlock::device_unlock_enable,
+        commands::device_unlock::device_unlock_disable,
+        commands::device_unlock::device_unlock_unlock,
+        commands::generator_copy,
+        commands::impex::vault_export_encrypted_save,
+        commands::impex::vault_export_csv_save,
         commands::vault_create,
         commands::vault_unlock,
         commands::vault_lock,
@@ -126,10 +159,22 @@ pub fn run() {
         commands::item_get,
         commands::item_save,
         commands::item_delete,
+        commands::item_set_favorite,
+        commands::item_set_folder,
+        commands::folder_list,
+        commands::folder_save,
+        commands::folder_delete,
         commands::item_copy_field,
+        commands::item_totp,
+        commands::attachments::attachment_add,
+        commands::attachments::attachment_save_as,
+        commands::attachments::attachment_remove,
+        commands::attachments::attachment_list,
         commands::generator_generate,
         commands::settings_get,
         commands::settings_set,
+        commands::update::update_check,
+        commands::update::update_install,
         commands::ssh::ssh_key_generate,
         commands::ssh::ssh_key_import,
         commands::ssh::ssh_connect,
@@ -143,6 +188,15 @@ pub fn run() {
         commands::sync::account_prelogin,
         commands::sync::account_verify_otp,
         commands::sync::account_request_hint,
+        commands::password::account_change_password,
+        commands::recovery::recovery_status,
+        commands::recovery::recovery_key_create,
+        commands::recovery::recovery_kit_save,
+        commands::recovery::recovery_key_activate,
+        commands::recovery::recovery_key_discard,
+        commands::reset_password::recovery_check,
+        commands::reset_password::recovery_complete,
+        commands::reset_password::recovery_cancel,
         commands::sync::account_logout,
         commands::sync::sync_now,
         commands::sync::sync_devices,
@@ -152,7 +206,19 @@ pub fn run() {
         commands::impex::vault_import
     ];
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Desktop only. The feed URL and key come from tauri.conf.json; the webview is granted
+    // no updater permission and goes through `update_check` / `update_install` instead.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "android")]
+    let builder = builder
+        .plugin(tauri_plugin_clipboard_manager::init())
+        // Only for `write_target`: the app has no capability that lets the webview call it.
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_myvault_android::init());
+
+    builder
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -162,12 +228,15 @@ pub fn run() {
             let conn = storage::open(&data_dir.join("myvault.db"))?;
             app.manage(AppState::new(conn)?);
 
-            let menu = build_menu(app.handle())?;
-            app.set_menu(menu)?;
-            app.on_menu_event(|app, event| {
-                logging::event("menu");
-                let _ = app.emit("menu", event.id().as_ref().to_string());
-            });
+            #[cfg(desktop)]
+            {
+                let menu = build_menu(app.handle())?;
+                app.set_menu(menu)?;
+                app.on_menu_event(|app, event| {
+                    logging::event("menu");
+                    let _ = app.emit("menu", event.id().as_ref().to_string());
+                });
+            }
 
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -211,8 +280,9 @@ pub fn run() {
                         let state = sync_handle.state::<AppState>();
                         commands::sync::run(&state).await
                     };
-                    if let Ok(report) = report {
-                        commands::sync::emit_sync(&sync_handle, &report);
+                    match report {
+                        Ok(report) => commands::sync::emit_sync(&sync_handle, &report),
+                        Err(error) => commands::sync::emit_sync_failed(&sync_handle, &error),
                     }
                     last = Some(std::time::Instant::now());
                 }

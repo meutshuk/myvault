@@ -13,8 +13,20 @@ pub enum AppError {
     InvalidPassword,
     #[error("invalid input")]
     InvalidInput,
+    #[error("invalid recovery key")]
+    InvalidRecoveryKey,
+    #[error("invalid 2FA secret")]
+    InvalidTotp,
     #[error("item not found")]
     ItemNotFound,
+    #[error("that file is over the 10 MiB limit")]
+    AttachmentTooLarge,
+    #[error("an item can hold up to 50 files")]
+    TooManyAttachments,
+    #[error("that file has not been downloaded to this device yet")]
+    AttachmentMissing,
+    #[error("could not read or write that file")]
+    File,
     #[error("decryption failed")]
     Decryption,
     #[error("cryptographic operation failed")]
@@ -45,6 +57,11 @@ pub enum AppError {
     EmailNotConfigured,
     #[error("this account belongs to a different vault on this device")]
     VaultMismatch,
+    #[error("could not check for updates")]
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    UpdateCheck,
+    #[error("the update could not be installed")]
+    UpdateInstall,
     #[error("internal error")]
     Internal,
 }
@@ -52,6 +69,18 @@ pub enum AppError {
 impl From<russh::Error> for AppError {
     fn from(_: russh::Error) -> Self {
         AppError::Ssh
+    }
+}
+
+impl From<myvault_core::CoreError> for AppError {
+    fn from(error: myvault_core::CoreError) -> Self {
+        match error {
+            myvault_core::CoreError::Crypto => AppError::Crypto,
+            myvault_core::CoreError::Decryption => AppError::Decryption,
+            myvault_core::CoreError::InvalidInput => AppError::InvalidInput,
+            myvault_core::CoreError::InvalidTotp => AppError::InvalidTotp,
+            myvault_core::CoreError::Internal => AppError::Internal,
+        }
     }
 }
 

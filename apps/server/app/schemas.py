@@ -4,6 +4,18 @@ from typing import Any
 from pydantic import BaseModel, EmailStr, Field
 
 
+class AttachmentOut(BaseModel):
+    id: str
+    size: int
+    created_at: datetime
+
+
+class AttachmentListResponse(BaseModel):
+    items: list[AttachmentOut]
+    used_bytes: int
+    quota_bytes: int
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
     auth_key: str = Field(min_length=16, max_length=512)
@@ -35,6 +47,51 @@ class HintRequest(BaseModel):
 
 class PreloginRequest(BaseModel):
     email: EmailStr
+
+
+class ChangePasswordRequest(BaseModel):
+    current_auth_key: str = Field(min_length=16, max_length=512)
+    auth_key: str = Field(min_length=16, max_length=512)
+    kdf_params: dict[str, Any]
+    wrapped_vault_key: str = Field(max_length=2048)
+    wrapped_nonce: str = Field(max_length=64)
+
+
+class SetRecoveryRequest(BaseModel):
+    current_auth_key: str = Field(min_length=16, max_length=512)
+    recovery_auth_key: str = Field(min_length=16, max_length=512)
+    recovery_wrapped_vault_key: str = Field(max_length=2048)
+    recovery_wrapped_nonce: str = Field(max_length=64)
+
+
+class RecoveryStatus(BaseModel):
+    configured: bool
+    created_at: datetime | None = None
+
+
+class RecoverStartRequest(BaseModel):
+    email: EmailStr
+    recovery_auth_key: str = Field(min_length=16, max_length=512)
+
+
+class RecoverStartResponse(BaseModel):
+    recovery_wrapped_vault_key: str
+    recovery_wrapped_nonce: str
+
+
+class RecoverCompleteRequest(BaseModel):
+    email: EmailStr
+    recovery_auth_key: str = Field(min_length=16, max_length=512)
+    # The new master password's material.
+    auth_key: str = Field(min_length=16, max_length=512)
+    kdf_params: dict[str, Any]
+    wrapped_vault_key: str = Field(max_length=2048)
+    wrapped_nonce: str = Field(max_length=64)
+    # Recovering uses the key up, so the next one comes with it.
+    new_recovery_auth_key: str = Field(min_length=16, max_length=512)
+    new_recovery_wrapped_vault_key: str = Field(max_length=2048)
+    new_recovery_wrapped_nonce: str = Field(max_length=64)
+    device_name: str = Field(default="device", max_length=120)
 
 
 class PreloginResponse(BaseModel):

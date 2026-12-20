@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to MyVault are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/) (before 1.0, a breaking change bumps the minor
+version).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-19
+
+First public release.
+
+### Added
+
+- Zero-knowledge vault with Argon2id and AES-256-GCM, kept in local SQLite; auto-lock
+  zeroizes keys and ends SSH sessions.
+- Logins, secure notes, credit cards, SSH keys and SSH hosts; favorites, folders,
+  one-time codes (TOTP) and encrypted attachments.
+- Integrated SSH terminal with host-key verification (a changed fingerprint is blocked).
+- Account sign-in with email codes, and automatic encrypted sync across devices through the
+  FastAPI backend, which only ever stores ciphertext.
+- Import and export: Bitwarden JSON, 1Password CSV, encrypted MyVault backup and plaintext
+  CSV (with warnings).
+- Change the master password, a printable recovery kit, and reset a forgotten master
+  password with it.
+- Browser extension for Chrome, Brave, Edge and Firefox: sign in, offline unlock, popup,
+  inline menu, fill, save and update prompts, one-time codes, cards and a password
+  generator.
+- The desktop app updates itself from signed GitHub releases (Settings > Updates, with a check
+  at launch that can be turned off). Installing locks the vault.
+- Installers for macOS (Apple silicon and Intel), Linux and Windows. They are not code-signed by
+  Apple or Microsoft, so macOS asks for right-click > Open on the first launch and Windows
+  shows a SmartScreen notice.
+
+### Known limits of this build
+
+- It is built for one sync server on a private network (plain `http://`), so it only signs in
+  and syncs on that network. A build for a public server needs an `https://` URL in the release
+  settings (`docs/RELEASING.md`).
+
+### Not in this release
+
+- The Android app is not built or published yet.

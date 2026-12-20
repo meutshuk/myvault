@@ -1,81 +1,69 @@
 import { useEffect, useState } from "react";
-import { api, toMessage, type ItemIndexEntry, type ItemPayload } from "../../lib/ipc";
+
+import { ConfirmPanel } from "../../components/ConfirmPanel";
+import { CopyButton } from "../../components/CopyButton";
+import { ErrorText } from "../../components/ErrorText";
+import { Icon } from "../../components/Icon";
+import { formatDate } from "../../lib/format";
+import { api, toMessage, type FolderEntry, type ItemIndexEntry, type ItemPayload } from "../../lib/ipc";
+import { AttachmentsCard } from "./AttachmentsCard";
+import { CardDetail } from "./detail/CardDetail";
+import { COPY_LABEL, type CopyControls, type CopyField } from "./detail/copy";
+import { DetailHeader } from "./detail/DetailHeader";
+import { LoginDetail } from "./detail/LoginDetail";
+import { NoteDetail } from "./detail/NoteDetail";
+import { SshHostDetail } from "./detail/SshHostDetail";
+import { SshKeyDetail } from "./detail/SshKeyDetail";
 
 type Props = {
   id: string;
   copyClearSecs: number;
   items: ItemIndexEntry[];
-  onEdit: (payload: ItemPayload) => void;
+  folders?: FolderEntry[];
+  /** Left out where editing is not offered. */
+  onEdit?: (payload: ItemPayload) => void;
   onDeleted: () => void;
-  onConnect: (id: string) => void;
+  /** Left out where there is no terminal. */
+  onConnect?: (id: string) => void;
+  /** The item was changed here, such as starring it, so the list should reload. */
+  onChanged?: () => void;
+  /** Open another item, such as the key an SSH host signs in with. */
+  onSelect?: (id: string) => void;
+  /** Changes when a sync finishes, so files that have just arrived show up. */
+  refreshKey?: number;
 };
 
-type LedgerRowProps = {
-  label: string;
-  value: string;
-  mono?: boolean;
-  masked?: boolean;
-  revealed?: boolean;
-  onToggleReveal?: () => void;
-  onCopy?: () => void;
-  copied?: boolean;
+const KIND_LABEL: Record<ItemPayload["type"], string> = {
+  login: "Login",
+  note: "Secure note",
+  card: "Credit card",
+  ssh_key: "SSH key",
+  ssh_host: "SSH host",
 };
 
-function LedgerRow({
-  label,
-  value,
-  mono = false,
-  masked = false,
-  revealed = true,
-  onToggleReveal,
-  onCopy,
-  copied = false,
-}: LedgerRowProps) {
-  return (
-    <div className="ledger-row">
-      <span className="ledger-label">{label}</span>
-      <span className={`ledger-value${mono ? " is-secret" : ""}`}>
-        {masked && !revealed ? "•".repeat(Math.min(value.length, 16)) : value}
-      </span>
-      <span className="ledger-actions">
-        {onToggleReveal && (
-          <button type="button" className="btn btn-quiet" onClick={onToggleReveal}>
-            {revealed ? "Hide" : "Show"}
-          </button>
-        )}
-        {onCopy && (
-          <button
-            type="button"
-            className="btn btn-quiet"
-            onClick={onCopy}
-            aria-label={`Copy ${label.toLowerCase()}`}
-          >
-            Copy
-          </button>
-        )}
-        {copied && <span className="copy-note">Copied</span>}
-      </span>
-    </div>
-  );
-}
-
-function itemName(items: ItemIndexEntry[], id: string): string {
-  return items.find((entry) => entry.id === id)?.name ?? "missing item";
-}
-
+/**
+ * One item, read-only. This owns what every kind shares (loading, the favourite star, delete, the
+ * copy countdown); what a kind shows lives in `detail/`.
+ */
 export function ItemDetail({
   id,
   copyClearSecs,
   items,
+  folders = [],
   onEdit,
   onDeleted,
   onConnect,
+  onChanged,
+  onSelect,
+  refreshKey = 0,
 }: Props) {
   const [payload, setPayload] = useState<ItemPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [copied, setCopied] = useState<{ field: CopyField; secondsLeft: number; id: number } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const activeCopy = copied?.field ?? null;
+  const copyId = copied?.id ?? null;
+  const entry = items.find((item) => item.id === id);
 
   useEffect(() => {
     let active = true;
@@ -92,10 +80,34 @@ export function ItemDetail({
     };
   }, [id]);
 
-  async function copy(field: string) {
+  // Count down to the moment the Rust core clears the clipboard.
+  useEffect(() => {
+    if (copyId === null) return;
+    const timer = window.setInterval(() => {
+      setCopied((current) => {
+        if (current === null || current.id !== copyId) return current;
+        return current.secondsLeft <= 1 ? null : { ...current, secondsLeft: current.secondsLeft - 1 };
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [copyId]);
+
+  async function copy(field: CopyField) {
     try {
       await api.itemCopyField(id, field);
-      setCopied(field);
+      setCopied((current) => ({ field, secondsLeft: copyClearSecs, id: (current?.id ?? 0) + 1 }));
+    } catch (err) {
+      setError(toMessage(err));
+    }
+  }
+
+  async function toggleFavorite() {
+    if (!payload) return;
+    const next = !(payload.favorite ?? false);
+    try {
+      await api.itemSetFavorite(id, next);
+      setPayload({ ...payload, favorite: next });
+      onChanged?.();
     } catch (err) {
       setError(toMessage(err));
     }
@@ -112,145 +124,72 @@ export function ItemDetail({
 
   if (!payload) {
     return (
-      <div className="detail">
-        {error ? <p className="error-text">{error}</p> : <p className="muted">Opening item…</p>}
+      <div className="pane detail">
+        {error ? <ErrorText>{error}</ErrorText> : <p className="muted">Opening item…</p>}
       </div>
     );
   }
 
+  const kind = KIND_LABEL[payload.type];
+  const folderName = folders.find((folder) => folder.id === payload.folder_id)?.name ?? null;
+  const copyControls: CopyControls = {
+    active: activeCopy,
+    copy: (field) => void copy(field),
+    button: (field, label) => (
+      <CopyButton label={label} done={activeCopy === field} onCopy={() => void copy(field)} />
+    ),
+  };
+
   return (
-    <article className="detail">
-      <header className="detail-head">
-        <div>
-          <h2 className="detail-title">{payload.name}</h2>
-          <p className="detail-kind">
-            {payload.type === "login" && "Login"}
-            {payload.type === "note" && "Secure note"}
-            {payload.type === "ssh_key" && "SSH key"}
-            {payload.type === "ssh_host" && "SSH host"}
-          </p>
-        </div>
-        <div className="detail-actions">
-          {payload.type === "ssh_host" && (
-            <button type="button" className="btn btn-primary" onClick={() => onConnect(id)}>
-              Connect
-            </button>
-          )}
-          <button type="button" className="btn" onClick={() => onEdit(payload)}>
-            Edit
-          </button>
-          {confirmingDelete ? (
-            <>
-              <button type="button" className="btn btn-danger" onClick={remove}>
-                Confirm delete
-              </button>
-              <button
-                type="button"
-                className="btn btn-quiet"
-                onClick={() => setConfirmingDelete(false)}
-              >
-                Keep
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={() => setConfirmingDelete(true)}
-            >
-              Delete
-            </button>
-          )}
-        </div>
-      </header>
-
-      {error && <p className="error-text">{error}</p>}
-
-      <div className="ledger">
-        {payload.type === "login" && (
-          <>
-            <LedgerRow
-              label="Username"
-              value={payload.username}
-              mono
-              onCopy={() => copy("username")}
-              copied={copied === "username"}
-            />
-            <LedgerRow
-              label="Password"
-              value={payload.password}
-              mono
-              masked
-              revealed={revealed}
-              onToggleReveal={() => setRevealed((value) => !value)}
-              onCopy={() => copy("password")}
-              copied={copied === "password"}
-            />
-            {payload.urls.length > 0 && (
-              <LedgerRow label="URLs" value={payload.urls.join("\n")} mono />
-            )}
-            {payload.notes && <LedgerRow label="Notes" value={payload.notes} />}
-          </>
-        )}
-
-        {payload.type === "note" && (
-          <LedgerRow
-            label="Content"
-            value={payload.content}
-            mono
-            onCopy={() => copy("content")}
-            copied={copied === "content"}
-          />
-        )}
-
-        {payload.type === "ssh_key" && (
-          <>
-            <LedgerRow label="Key type" value={payload.key_type} mono />
-            <LedgerRow
-              label="Public key"
-              value={payload.public_key}
-              mono
-              onCopy={() => copy("public_key")}
-              copied={copied === "public_key"}
-            />
-            <LedgerRow label="Passphrase" value={payload.passphrase ? "Set" : "None"} />
-            <LedgerRow label="Private key" value="Stored in the vault" />
-            {payload.notes && <LedgerRow label="Notes" value={payload.notes} />}
-          </>
-        )}
-
-        {payload.type === "ssh_host" && (
-          <>
-            <LedgerRow label="Hostname" value={payload.hostname} mono />
-            <LedgerRow label="Port" value={String(payload.port)} mono />
-            <LedgerRow label="Username" value={payload.username} mono />
-            <LedgerRow
-              label="Authentication"
-              value={
-                payload.auth.method === "key"
-                  ? `SSH key: ${itemName(items, payload.auth.key_item_id)}`
-                  : `Password: ${itemName(items, payload.auth.login_item_id)}`
-              }
-            />
-            <LedgerRow
-              label="Host key"
-              value={
-                payload.host_keys.length === 0
-                  ? "Not trusted yet — you will be asked on first connect"
-                  : payload.host_keys
-                      .map((key) => `${key.key_type} ${key.fingerprint}`)
-                      .join("\n")
-              }
-              mono
-            />
-            {payload.notes && <LedgerRow label="Notes" value={payload.notes} />}
-          </>
-        )}
-      </div>
-
+    <article className="pane detail">
       {copied && (
-        <p className="copy-note">Copied. The clipboard clears in {copyClearSecs} seconds.</p>
+        <p className="toast" role="status">
+          <Icon name="checkCircle" />
+          {COPY_LABEL[copied.field]} copied. The clipboard clears in {copied.secondsLeft} s.
+        </p>
       )}
+
+      <DetailHeader
+        item={payload}
+        kind={kind}
+        folderName={folderName}
+        onToggleFavorite={() => void toggleFavorite()}
+        onEdit={onEdit ? () => onEdit(payload) : undefined}
+        onDelete={() => setConfirmingDelete(true)}
+      />
+
+      {confirmingDelete && (
+        <ConfirmPanel
+          question={`Delete ${payload.name} from all your devices? You can’t undo this.`}
+          confirmLabel={`Delete ${kind.toLowerCase()}`}
+          onConfirm={() => void remove()}
+          onCancel={() => setConfirmingDelete(false)}
+          focusCancel
+        />
+      )}
+
+      {error && <ErrorText>{error}</ErrorText>}
+
+      {payload.type === "login" && <LoginDetail id={id} item={payload} copy={copyControls} />}
+      {payload.type === "card" && <CardDetail item={payload} copy={copyControls} />}
+      {payload.type === "note" && <NoteDetail item={payload} copy={copyControls} />}
+      {payload.type === "ssh_key" && (
+        <SshKeyDetail id={id} item={payload} items={items} copy={copyControls} onSelect={onSelect} />
+      )}
+      {payload.type === "ssh_host" && (
+        <SshHostDetail
+          id={id}
+          item={payload}
+          items={items}
+          copy={copyControls}
+          onConnect={onConnect}
+          onSelect={onSelect}
+        />
+      )}
+
+      <AttachmentsCard itemId={id} mode="manage" refreshKey={refreshKey} onChanged={onChanged} />
+
+      {entry && <p className="hint detail-edited">Edited {formatDate(entry.updated_at)}</p>}
     </article>
   );
 }

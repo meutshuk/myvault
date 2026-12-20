@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     refresh_token_ttl_seconds: int = 60 * 60 * 24 * 30
     max_blob_bytes: int = 256 * 1024
     max_items_per_request: int = 500
+    # One attachment's plaintext, and everything one account may store. The server only
+    # ever sees ciphertext, which is 28 bytes longer than the file (nonce and tag).
+    max_attachment_bytes: int = 10 * 1024 * 1024
+    attachment_quota_bytes: int = 100 * 1024 * 1024
     cors_origins: list[str] = []
     rate_limit_enabled: bool = True
     rate_limit_window_seconds: int = 60

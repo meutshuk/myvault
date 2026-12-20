@@ -1,0 +1,360 @@
+/* Sign-in, account setup and unlock screens */
+
+.auth-screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-6);
+  min-height: 100%;
+  padding: var(--space-6) var(--space-7);
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.auth-loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: var(--surface);
+}
+
+.auth-bar,
+.auth-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 1024px;
+  margin: 0 auto;
+}
+
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.auth-brand-name {
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.auth-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.auth-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: 448px;
+  margin: 0 auto;
+}
+
+.auth-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.auth-title {
+  font-family: var(--font-display);
+  font-size: var(--text-headline-lg);
+  font-weight: 600;
+  line-height: 40px;
+  letter-spacing: -0.5px;
+  text-wrap: balance;
+}
+
+.auth-sub {
+  color: var(--on-surface-variant);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.auth-sub strong {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+  background: var(--surface-container-lowest);
+}
+
+.auth-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.auth-wide {
+  width: 100%;
+  justify-content: center;
+}
+
+.auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.auth-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px var(--space-4);
+  border-radius: var(--radius);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+.auth-status svg {
+  flex: none;
+}
+
+.auth-after {
+  display: flex;
+  justify-content: center;
+}
+
+.auth-reason {
+  align-items: center;
+}
+
+.auth-footer {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--outline-variant);
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+}
+
+.auth-footer-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.caps-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--warning);
+}
+
+.verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.notice-body {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+/* Account setup progress */
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.steps-bars {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps-bars li {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container-high);
+}
+
+.steps-bars li.is-on {
+  background: var(--primary);
+}
+
+.steps-label {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  text-align: right;
+}
+
+/* Six-digit code: one input drawn as six boxes */
+
+.otp {
+  position: relative;
+}
+
+.otp-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  outline: none;
+  cursor: text;
+}
+
+.otp-cells {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--space-2);
+}
+
+.otp-cell {
+  display: grid;
+  place-items: center;
+  height: 52px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  background: var(--surface-container-lowest);
+  font-family: var(--font-mono);
+  font-size: var(--text-title);
+  font-weight: 500;
+  color: var(--on-surface);
+}
+
+.otp-expiry {
+  margin: 0;
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.otp-expiry.is-expired {
+  color: var(--error);
+}
+
+.otp-cell.is-filled {
+  border-color: var(--outline);
+}
+
+.otp:focus-within .otp-cell.is-active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* Phones (390px): flat form on the page, 16px margins, phone type sizes, 48px touch targets */
+
+@media (max-width: 640px) {
+  .auth-screen {
+    gap: var(--space-4);
+    padding: var(--space-4) var(--page-margin-mobile) var(--space-3);
+  }
+
+  .auth-bar {
+    gap: var(--space-2);
+  }
+
+  .auth-brand-name {
+    font-size: var(--text-md);
+  }
+
+  .auth-badge {
+    padding: 2px 10px;
+    font-size: var(--text-label-sm);
+  }
+
+  .auth-main {
+    flex: 1;
+    gap: var(--space-4);
+    max-width: none;
+    padding-top: var(--space-4);
+  }
+
+  .auth-intro {
+    gap: var(--space-1);
+  }
+
+  .auth-title {
+    font-size: var(--text-display-mobile);
+    line-height: 34px;
+    letter-spacing: -0.25px;
+  }
+
+  .auth-card {
+    gap: var(--space-4);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .auth-screen input,
+  .auth-screen .btn {
+    min-height: 48px;
+  }
+
+  .otp-cell {
+    height: 48px;
+  }
+
+  .auth-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding-top: var(--space-3);
+  }
+
+  .auth-footer-group {
+    gap: var(--space-2) var(--space-3);
+  }
+}
+
+.auth-biometric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.auth-biometric-note {
+  margin: 0;
+  font-size: var(--text-sm);
+}

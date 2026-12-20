@@ -1,68 +1,130 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "../../components/Button";
 import {
   api,
   onMenu,
-  onSyncCompleted,
   toMessage,
+  type CardItem,
+  type FolderEntry,
   type ItemIndexEntry,
   type ItemPayload,
   type Settings,
   type SshHostItem,
   type SshKeyItem,
 } from "../../lib/ipc";
+import { FolderManager } from "../folders/FolderManager";
+import { CardForm } from "../items/CardForm";
 import { ItemDetail } from "../items/ItemDetail";
 import { ItemEditor } from "../items/ItemEditor";
-import { ItemList, type SshSubFilter } from "../items/ItemList";
-import { ImpexPanel } from "../impex/ImpexPanel";
-import { SettingsPanel } from "../settings/SettingsPanel";
-import { AccountPanel } from "../sync/AccountPanel";
+import { ItemList } from "../items/ItemList";
+import { SettingsView, type SettingsSection } from "../settings/SettingsView";
 import { HostForm } from "../ssh/HostForm";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { KeyForm } from "../ssh/KeyForm";
+import { useSyncStatus } from "../sync/useSyncStatus";
+import { QuickRun } from "../terminal/QuickRun";
+import { SessionHeader, SessionStatusBar, TerminalChrome } from "../terminal/SessionChrome";
 import { TerminalView } from "../terminal/TerminalView";
+import { useHostSummary } from "../terminal/useHostSummary";
 import { useSessions } from "../terminal/useSessions";
-import { Rail, type Filter } from "./Rail";
+import { countByFolder, countItems, filterItems } from "./itemFilter";
+import { Sidebar, type Filter } from "./Sidebar";
+import { PickerOption } from "./PickerOption";
+import { StarterCards } from "./StarterCards";
+import { TopBar } from "./TopBar";
+import "./shell.css";
 
 type View =
   | { mode: "detail" }
   | { mode: "chooser" }
   | { mode: "editor"; id: string | null; item: ItemPayload | null; initialType: "login" | "note" }
+  | { mode: "card"; id: string | null; item: CardItem | null }
   | { mode: "key"; id: string | null; item: SshKeyItem | null }
-  | { mode: "host"; id: string | null; item: SshHostItem | null }
-  | { mode: "account" }
-  | { mode: "impex" }
-  | { mode: "settings" };
+  | { mode: "host"; id: string | null; item: SshHostItem | null };
+
+/** What fills the space right of the sidebar. */
+type Screen = { kind: "vault" } | { kind: "session" } | { kind: "settings"; section: SettingsSection };
 
 type Props = {
   settings: Settings | null;
   onLocked: () => void;
+  onSettingsChanged?: (settings: Settings) => void;
 };
 
 const DEFAULT_SETTINGS: Settings = {
   auto_lock_secs: 300,
   clipboard_clear_secs: 45,
   auto_sync_secs: 60,
+  auto_update_check: true,
 };
 
-export function VaultShell({ settings, onLocked }: Props) {
+const FILTER_HEADINGS: Record<Filter, string> = {
+  all: "All items",
+  favorites: "Favorites",
+  login: "Logins",
+  card: "Credit cards",
+  note: "Secure notes",
+  ssh_host: "SSH hosts",
+  ssh_key: "SSH keys",
+};
+
+const MENU_FILTERS: Record<string, Filter> = {
+  "filter-all": "all",
+  "filter-login": "login",
+  "filter-card": "card",
+  "filter-note": "note",
+  "filter-host": "ssh_host",
+  "filter-key": "ssh_key",
+};
+
+export function VaultShell({ settings, onLocked, onSettingsChanged }: Props) {
   const [items, setItems] = useState<ItemIndexEntry[]>([]);
   const [requestedId, setRequestedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [sshSubFilter, setSshSubFilter] = useState<SshSubFilter>("all");
+  const [folders, setFolders] = useState<FolderEntry[]>([]);
+  /** A folder shown in place of a section, or null. */
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [managingFolders, setManagingFolders] = useState(false);
   const [view, setView] = useState<View>({ mode: "detail" });
+  const [screen, setScreen] = useState<Screen>({ kind: "vault" });
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"vault" | "terminal">("vault");
-  const effectiveSettings = settings ?? DEFAULT_SETTINGS;
+  const [localSettings, setLocalSettings] = useState<Settings | null>(null);
+  const effectiveSettings = localSettings ?? settings ?? DEFAULT_SETTINGS;
   const sessions = useSessions();
+  const activeSession = sessions.sessions.find((session) => session.id === sessions.activeId);
+  const activeHost = useHostSummary(activeSession?.hostId ?? null, activeSession?.status);
+
+  const loadItems = useCallback(async () => {
+    try {
+      const [loadedItems, loadedFolders] = await Promise.all([api.itemList(), api.folderList()]);
+      setItems(loadedItems);
+      setFolders(loadedFolders);
+    } catch (err) {
+      setError(toMessage(err));
+    }
+  }, []);
+
+  const sync = useSyncStatus(loadItems);
+  const syncConfigured = sync.status?.configured ?? false;
+  const syncNowRef = useRef(sync.syncNow);
+  useEffect(() => {
+    syncNowRef.current = sync.syncNow;
+  }, [sync.syncNow]);
+
+  /** Push local changes when an account is connected; a no-op otherwise. */
+  const requestSync = useCallback(() => {
+    if (syncConfigured) void syncNowRef.current();
+  }, [syncConfigured]);
 
   useEffect(() => {
     let active = true;
-    api
-      .itemList()
-      .then((loaded) => {
-        if (active) setItems(loaded);
+    Promise.all([api.itemList(), api.folderList()])
+      .then(([loadedItems, loadedFolders]) => {
+        if (!active) return;
+        setItems(loadedItems);
+        setFolders(loadedFolders);
       })
       .catch((err) => {
         if (active) setError(toMessage(err));
@@ -73,77 +135,33 @@ export function VaultShell({ settings, onLocked }: Props) {
   }, []);
 
   useEffect(() => {
-    void api.syncNow?.()?.catch?.(() => {});
-    const handleFocus = () => {
-      void api.syncNow?.()?.catch?.(() => {});
-    };
+    if (!syncConfigured) return;
+    void syncNowRef.current();
+    const handleFocus = () => void syncNowRef.current();
     window.addEventListener("focus", handleFocus);
-    return () => {
-      window.removeEventListener("focus", handleFocus);
-    };
-  }, []);
-
-  const loadItems = useCallback(async () => {
-    try {
-      setItems(await api.itemList());
-    } catch (err) {
-      setError(toMessage(err));
-    }
-  }, []);
-
-  useEffect(() => {
-    const unlisten = onSyncCompleted(() => {
-      void loadItems();
-    });
-    return () => {
-      unlisten.then((off) => off());
-    };
-  }, [loadItems]);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [syncConfigured]);
 
   const selectedId = useMemo(() => {
     if (requestedId && items.some((item) => item.id === requestedId)) {
       return requestedId;
     }
-    return items[0]?.id ?? null;
+    return null;
   }, [items, requestedId]);
 
-  const counts = useMemo(
-    () => ({
-      all: items.length,
-      login: items.filter((item) => item.item_type === "login").length,
-      note: items.filter((item) => item.item_type === "note").length,
-      ssh: items.filter(
-        (item) => item.item_type === "ssh_key" || item.item_type === "ssh_host",
-      ).length,
-    }),
-    [items],
+  const counts = useMemo(() => countItems(items), [items]);
+  const folderCounts = useMemo(() => countByFolder(items), [items]);
+
+  // A folder that was deleted, here or on another device, falls back to All items.
+  const activeFolder = folders.find((folder) => folder.id === folderId) ?? null;
+
+  const visibleItems = useMemo(
+    () => filterItems(items, { filter, folderId: activeFolder?.id ?? null, query }),
+    [items, filter, activeFolder, query],
   );
 
-  const sshCounts = useMemo(() => {
-    const hosts = items.filter((item) => item.item_type === "ssh_host").length;
-    const keys = items.filter((item) => item.item_type === "ssh_key").length;
-    return { all: hosts + keys, hosts, keys };
-  }, [items]);
-
-  const visibleItems = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filter === "ssh") {
-        if (sshSubFilter === "host" && item.item_type !== "ssh_host") return false;
-        if (sshSubFilter === "key" && item.item_type !== "ssh_key") return false;
-        if (sshSubFilter === "all" && item.item_type !== "ssh_key" && item.item_type !== "ssh_host")
-          return false;
-      } else if (filter !== "all" && item.item_type !== filter) {
-        return false;
-      }
-      if (!needle) return true;
-      return (
-        item.name.toLowerCase().includes(needle) ||
-        (item.username?.toLowerCase().includes(needle) ?? false) ||
-        (item.subtitle?.toLowerCase().includes(needle) ?? false)
-      );
-    });
-  }, [items, filter, sshSubFilter, query]);
+  // Show the first visible item when nothing is selected yet.
+  const shownId = selectedId ?? visibleItems[0]?.id ?? null;
 
   const lock = useCallback(async () => {
     try {
@@ -153,39 +171,50 @@ export function VaultShell({ settings, onLocked }: Props) {
     }
   }, [onLocked]);
 
+  const showVault = useCallback((next?: View) => {
+    setScreen({ kind: "vault" });
+    if (next) setView(next);
+  }, []);
+
   useEffect(() => {
     const unlisten = onMenu((action) => {
+      if (action in MENU_FILTERS) {
+        setFilter(MENU_FILTERS[action]);
+        setFolderId(null);
+        showVault({ mode: "detail" });
+        return;
+      }
       switch (action) {
         case "new-login":
-          setView({ mode: "editor", id: null, item: null, initialType: "login" });
+          showVault({ mode: "editor", id: null, item: null, initialType: "login" });
           break;
         case "new-note":
-          setView({ mode: "editor", id: null, item: null, initialType: "note" });
+          showVault({ mode: "editor", id: null, item: null, initialType: "note" });
+          break;
+        case "new-card":
+          showVault({ mode: "card", id: null, item: null });
           break;
         case "new-ssh-key":
-          setView({ mode: "key", id: null, item: null });
+          showVault({ mode: "key", id: null, item: null });
           break;
         case "new-ssh-host":
-          setView({ mode: "host", id: null, item: null });
+          showVault({ mode: "host", id: null, item: null });
           break;
         case "settings":
-          setView({ mode: "settings" });
+          setScreen({ kind: "settings", section: "security" });
           break;
         case "import-export":
-          setView({ mode: "impex" });
+          setScreen({ kind: "settings", section: "transfer" });
           break;
         case "lock-vault":
           void lock();
           break;
-        case "filter-all":
-        case "filter-login":
-        case "filter-note":
-        case "filter-ssh":
-          setActiveTab("vault");
-          setFilter(action.replace("filter-", "") as Filter);
-          break;
         case "toggle-terminal":
-          setActiveTab((current) => (current === "terminal" ? "vault" : "terminal"));
+          setScreen((current) =>
+            current.kind === "session" || sessions.sessions.length === 0
+              ? { kind: "vault" }
+              : { kind: "session" },
+          );
           break;
         default:
           break;
@@ -194,112 +223,138 @@ export function VaultShell({ settings, onLocked }: Props) {
     return () => {
       unlisten.then((off) => off());
     };
-  }, [lock]);
+  }, [lock, showVault, sessions.sessions.length]);
 
   const afterSave = useCallback(
     async (savedId: string) => {
       await loadItems();
       setRequestedId(savedId);
       setView({ mode: "detail" });
-      void api.syncNow?.()?.catch?.(() => {});
+      requestSync();
     },
-    [loadItems],
+    [loadItems, requestSync],
   );
 
   async function saveItem(id: string | null, payload: ItemPayload) {
     await afterSave(await api.itemSave(id, payload));
   }
 
+  async function createFolder(name: string) {
+    await api.folderSave(null, name);
+    await loadItems();
+    requestSync();
+  }
+
+  async function renameFolder(id: string, name: string) {
+    await api.folderSave(id, name);
+    await loadItems();
+    requestSync();
+  }
+
+  async function deleteFolder(id: string) {
+    await api.folderDelete(id);
+    if (folderId === id) setFolderId(null);
+    await loadItems();
+    requestSync();
+  }
+
   async function connectToHost(hostId: string) {
     const host = items.find((item) => item.id === hostId);
     if (!host) return;
     setError(null);
-    setActiveTab("terminal");
+    setScreen({ kind: "session" });
     try {
       await sessions.connect(host);
+    } catch (err) {
+      setError(toMessage(err));
+      setScreen({ kind: "vault" });
+    }
+  }
+
+  async function reconnect(sessionId: string) {
+    setError(null);
+    setScreen({ kind: "session" });
+    try {
+      await sessions.reconnect(sessionId);
     } catch (err) {
       setError(toMessage(err));
     }
   }
 
+  function dismissSession(sessionId: string) {
+    const wasActive = sessions.activeId === sessionId;
+    sessions.close(sessionId);
+    if (wasActive && screen.kind === "session") setScreen({ kind: "vault" });
+  }
+
   function editPayload(payload: ItemPayload) {
     setError(null);
-    if (payload.type === "ssh_key") {
-      setView({ mode: "key", id: selectedId, item: payload });
+    if (payload.type === "card") {
+      setView({ mode: "card", id: shownId, item: payload });
+    } else if (payload.type === "ssh_key") {
+      setView({ mode: "key", id: shownId, item: payload });
     } else if (payload.type === "ssh_host") {
-      setView({ mode: "host", id: selectedId, item: payload });
+      setView({ mode: "host", id: shownId, item: payload });
     } else {
-      setView({ mode: "editor", id: selectedId, item: payload, initialType: "login" });
+      setView({ mode: "editor", id: shownId, item: payload, initialType: "login" });
     }
   }
 
+  function selectItem(id: string) {
+    setRequestedId(id);
+    showVault({ mode: "detail" });
+  }
+
+  async function saveSettings(next: Settings) {
+    await api.settingsSet(next);
+    setLocalSettings(next);
+    onSettingsChanged?.(next);
+  }
+
   function renderVaultContent() {
-    if (view.mode === "settings") {
-      return (
-        <SettingsPanel
-          settings={effectiveSettings}
-          onSave={(next) => api.settingsSet(next)}
-          onClose={() => setView({ mode: "detail" })}
-        />
-      );
-    }
-    if (view.mode === "account") {
-      return <AccountPanel onClose={() => setView({ mode: "detail" })} />;
-    }
-    if (view.mode === "impex") {
-      return (
-        <ImpexPanel
-          onImported={() => {
-            void loadItems();
-            void api.syncNow?.()?.catch?.(() => {});
-          }}
-          onClose={() => setView({ mode: "detail" })}
-        />
-      );
-    }
     if (view.mode === "chooser") {
       return (
-        <div className="chooser">
-          <h2 className="detail-title">New item</h2>
-          <p className="muted">What do you want to save?</p>
-          <div className="chooser-grid">
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() =>
-                setView({ mode: "editor", id: null, item: null, initialType: "login" })
-              }
-            >
-              Login
-              <span>Username and password</span>
-            </button>
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() =>
-                setView({ mode: "editor", id: null, item: null, initialType: "note" })
-              }
-            >
-              Secure note
-              <span>Free-form text</span>
-            </button>
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() => setView({ mode: "key", id: null, item: null })}
-            >
-              SSH key
-              <span>Generate or import</span>
-            </button>
-            <button
-              type="button"
-              className="chooser-option"
-              onClick={() => setView({ mode: "host", id: null, item: null })}
-            >
-              SSH host
-              <span>Server to connect to</span>
-            </button>
-          </div>
+        <div className="pane">
+          <section className="card picker" aria-labelledby="picker-title">
+            <div className="picker-head">
+              <h1 className="page-title" id="picker-title">
+                Create a vault item
+              </h1>
+              <p className="muted">Choose what you want to store encrypted in MyVault.</p>
+            </div>
+            <div className="picker-options">
+              <PickerOption
+                tone="login"
+                icon="login"
+                label="Create a login"
+                onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "login" })}
+              />
+              <PickerOption
+                tone="card"
+                icon="card"
+                label="Add a credit card"
+                onClick={() => setView({ mode: "card", id: null, item: null })}
+              />
+              <PickerOption
+                tone="key"
+                icon="key"
+                label="Store an SSH key"
+                onClick={() => setView({ mode: "key", id: null, item: null })}
+              />
+              <PickerOption
+                tone="host"
+                icon="terminal"
+                label="Store an SSH host"
+                onClick={() => setView({ mode: "host", id: null, item: null })}
+              />
+              <PickerOption
+                tone="note"
+                icon="note"
+                label="Create a secure note"
+                onClick={() => setView({ mode: "editor", id: null, item: null, initialType: "note" })}
+              />
+            </div>
+          </section>
         </div>
       );
     }
@@ -309,6 +364,18 @@ export function VaultShell({ settings, onLocked }: Props) {
           id={view.id}
           item={view.item}
           initialType={view.initialType}
+          folders={folders}
+          onSave={saveItem}
+          onCancel={() => setView({ mode: "detail" })}
+        />
+      );
+    }
+    if (view.mode === "card") {
+      return (
+        <CardForm
+          id={view.id}
+          item={view.item}
+          folders={folders}
           onSave={saveItem}
           onCancel={() => setView({ mode: "detail" })}
         />
@@ -319,6 +386,7 @@ export function VaultShell({ settings, onLocked }: Props) {
         <KeyForm
           id={view.id}
           item={view.item}
+          folders={folders}
           onCreated={(id) => void afterSave(id)}
           onSave={saveItem}
           onCancel={() => setView({ mode: "detail" })}
@@ -331,158 +399,223 @@ export function VaultShell({ settings, onLocked }: Props) {
           id={view.id}
           item={view.item}
           items={items}
+          folders={folders}
           onSave={saveItem}
           onCancel={() => setView({ mode: "detail" })}
         />
       );
     }
-    if (!selectedId) {
+    if (items.length === 0) {
+      return (
+        <StarterCards
+          onChoose={(kind) =>
+            setView(
+              kind === "login" || kind === "note"
+                ? { mode: "editor", id: null, item: null, initialType: kind }
+                : { mode: kind, id: null, item: null },
+            )
+          }
+          onMore={() => setView({ mode: "chooser" })}
+        />
+      );
+    }
+    if (!shownId) {
       return (
         <div className="empty">
-          <p className="empty-title">Nothing saved yet</p>
-          <p className="muted">Add a login, a note, or an SSH host to get started.</p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setView({ mode: "chooser" })}
-          >
-            Add your first item
-          </button>
+          <p className="muted">Choose an item from the list to see it here.</p>
         </div>
       );
     }
     return (
       <ItemDetail
-        key={selectedId}
-        id={selectedId}
+        key={shownId}
+        id={shownId}
         copyClearSecs={effectiveSettings.clipboard_clear_secs}
         items={items}
+        folders={folders}
         onEdit={editPayload}
         onConnect={(id) => void connectToHost(id)}
+        onSelect={selectItem}
+        refreshKey={sync.lastSyncedAt?.getTime() ?? 0}
+        onChanged={() => {
+          void loadItems();
+          requestSync();
+        }}
         onDeleted={() => {
           setRequestedId(null);
           setView({ mode: "detail" });
           void loadItems();
-          void api.syncNow?.()?.catch?.(() => {});
+          requestSync();
         }}
       />
     );
   }
 
+  const showingSession = screen.kind === "session" && activeSession !== undefined;
+  const promptSession = sessions.hostKeyPrompt
+    ? sessions.sessions.find((session) => session.id === sessions.hostKeyPrompt?.prompt.session_id)
+    : undefined;
+  const showingSettings = screen.kind === "settings";
+
   return (
-    <div className="workbench">
-      <Rail
-        counts={counts}
-        filter={filter}
-        onFilter={setFilter}
-        onNewItem={() => setView({ mode: "chooser" })}
-        onAccount={() => setView({ mode: "account" })}
-        onImpex={() => setView({ mode: "impex" })}
-        onSettings={() => setView({ mode: "settings" })}
-        onLock={lock}
+    <div className="app-frame">
+      <TopBar
+        email={sync.status?.email ?? null}
+        search={showingSession || showingSettings ? null : { query, onQuery: setQuery }}
+        onNewItem={() => showVault({ mode: "chooser" })}
       />
-      <ItemList
-        items={visibleItems}
-        selectedId={selectedId}
-        query={query}
-        onQuery={setQuery}
-        onSelect={(id) => {
-          setRequestedId(id);
-          setView({ mode: "detail" });
-          setActiveTab("vault");
-        }}
-        filter={filter}
-        sshSubFilter={sshSubFilter}
-        onSshSubFilter={setSshSubFilter}
-        sshCounts={sshCounts}
-      />
-      <main className="content">
-        <div className="tabstrip" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "vault"}
-            className="tab"
-            onClick={() => setActiveTab("vault")}
-          >
-            Vault
-          </button>
-          {sessions.sessions.map((session) => (
-            <span
-              key={session.id}
-              className={`tab-group${
-                activeTab === "terminal" && sessions.activeId === session.id ? " is-active" : ""
-              }`}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "terminal" && sessions.activeId === session.id}
-                className="tab-label"
-                onClick={() => {
-                  sessions.setActiveId(session.id);
-                  setActiveTab("terminal");
-                }}
-              >
-                {session.title}
-                {session.status === "closed" ? " · closed" : ""}
-              </button>
-              <button
-                type="button"
-                className="tab-close"
-                aria-label={`Close ${session.title}`}
-                onClick={() => {
-                  sessions.close(session.id);
-                  if (sessions.activeId === session.id) setActiveTab("vault");
-                }}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {sessions.sessions.some((session) => session.status === "closed") && (
-            <button type="button" className="tab-close-all" onClick={sessions.closeClosed}>
-              Close closed
-            </button>
-          )}
-        </div>
-
-        {error && <p className="banner">{error}</p>}
-
-        <div className="content-body" hidden={activeTab !== "vault"}>
-          {renderVaultContent()}
-        </div>
-
-        {sessions.sessions.map((session) => (
-          <div
-            key={session.id}
-            className="terminal-panel"
-            hidden={!(activeTab === "terminal" && sessions.activeId === session.id)}
-          >
-            <TerminalView
-              sessionId={session.id}
-              onData={sessions.write}
-              onResize={sessions.resize}
-              onReady={sessions.markOpen}
-              registerWriter={sessions.registerWriter}
-              unregisterWriter={sessions.unregisterWriter}
-            />
-            {session.status === "closed" && (
-              <p className="terminal-status">
-                Session closed{session.reason ? ` · ${session.reason}` : ""}
-              </p>
-            )}
-          </div>
-        ))}
-      </main>
-
-      {sessions.hostKeyPrompt && (
-        <HostKeyDialog
-          state={sessions.hostKeyPrompt}
-          onRespond={(accept, remember) => void sessions.respondHostKey(accept, remember)}
-          onDismiss={sessions.clearHostKeyPrompt}
+      <div
+        className={`workbench${showingSession || showingSettings ? " is-wide" : ""}`}
+        data-screen={showingSession ? "session" : screen.kind === "settings" ? "settings" : "vault"}
+      >
+        <Sidebar
+          counts={counts}
+          filter={screen.kind === "vault" && !activeFolder ? filter : null}
+          onFilter={(next) => {
+            setFilter(next);
+            setFolderId(null);
+            showVault({ mode: "detail" });
+          }}
+          folders={folders}
+          folderCounts={folderCounts}
+          activeFolderId={screen.kind === "vault" ? (activeFolder?.id ?? null) : null}
+          onFolder={(id) => {
+            setFolderId(id);
+            showVault({ mode: "detail" });
+          }}
+          onCreateFolder={createFolder}
+          onManageFolders={() => setManagingFolders(true)}
+          sessions={sessions.sessions}
+          activeSessionId={showingSession ? sessions.activeId : null}
+          onOpenSession={(id) => {
+            sessions.setActiveId(id);
+            setScreen({ kind: "session" });
+          }}
+          onReconnect={(id) => void reconnect(id)}
+          onDismissSession={dismissSession}
+          sync={sync}
+          autoLockSecs={effectiveSettings.auto_lock_secs}
+          settingsActive={showingSettings}
+          onSettings={() => setScreen({ kind: "settings", section: "security" })}
+          onLock={() => void lock()}
         />
-      )}
+
+        {!showingSession && !showingSettings && (
+          <ItemList
+            items={visibleItems}
+            selectedId={shownId}
+            heading={activeFolder ? activeFolder.name : FILTER_HEADINGS[filter]}
+            query={query}
+            onClearQuery={() => setQuery("")}
+            onSelect={selectItem}
+            totalCount={activeFolder ? (folderCounts[activeFolder.id] ?? 0) : filter === "all" ? items.length : counts[filter]}
+          />
+        )}
+
+        <main className={`content${showingSession ? " is-session" : ""}`}>
+          {error && (
+            <div className="banner" role="alert">
+              <p>{error}</p>
+              <Button variant="link" onClick={() => setError(null)}>
+                Dismiss
+              </Button>
+            </div>
+          )}
+
+          {showingSettings && (
+            <SettingsView
+              section={screen.section}
+              onSection={(section) => setScreen({ kind: "settings", section })}
+              settings={effectiveSettings}
+              onSaveSettings={saveSettings}
+              onImported={() => {
+                void loadItems();
+                requestSync();
+              }}
+              onAccountChanged={() => void sync.refreshStatus()}
+              onClose={() => setScreen({ kind: "vault" })}
+            />
+          )}
+
+          <div className="content-body" hidden={showingSession || showingSettings}>
+            {renderVaultContent()}
+          </div>
+
+          {showingSession && activeSession && (
+            <SessionHeader
+              session={activeSession}
+              host={activeHost}
+              items={items}
+              onBack={() => setScreen({ kind: "vault" })}
+              onShowHost={() => selectItem(activeSession.hostId)}
+              onDisconnect={() => sessions.disconnect(activeSession.id)}
+              onReconnect={() => void reconnect(activeSession.id)}
+            />
+          )}
+
+          <section className="terminal-window" aria-label="SSH terminal" hidden={!showingSession}>
+            {showingSession && activeSession && <TerminalChrome session={activeSession} host={activeHost} />}
+            <div className="terminal-stack">
+              {sessions.sessions.map((session) => (
+                <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
+                  <TerminalView
+                    sessionId={session.id}
+                    onData={sessions.write}
+                    onResize={sessions.resize}
+                    registerWriter={sessions.registerWriter}
+                    unregisterWriter={sessions.unregisterWriter}
+                  />
+                </div>
+              ))}
+            </div>
+            {showingSession && activeSession && (
+              <QuickRun
+                disabled={activeSession.status !== "open"}
+                onSend={(bytes) => sessions.write(activeSession.id, bytes)}
+              />
+            )}
+            {showingSession && activeSession && (
+              <SessionStatusBar session={activeSession} host={activeHost} items={items} />
+            )}
+          </section>
+        </main>
+
+        {managingFolders && (
+          <FolderManager
+            folders={folders}
+            counts={folderCounts}
+            onRename={renameFolder}
+            onDelete={deleteFolder}
+            onClose={() => setManagingFolders(false)}
+          />
+        )}
+
+        {sessions.hostKeyPrompt && (
+          <HostKeyDialog
+            key={sessions.hostKeyPrompt.prompt.session_id}
+            state={sessions.hostKeyPrompt}
+            hostId={promptSession?.hostId}
+            hostName={promptSession?.title}
+            onRespond={(accept, remember) => {
+              void sessions.respondHostKey(accept, remember).then(() => {
+                if (accept && remember) {
+                  void loadItems();
+                  requestSync();
+                }
+              });
+            }}
+            onDismiss={sessions.clearHostKeyPrompt}
+            onShowHost={
+              promptSession
+                ? () => {
+                    sessions.clearHostKeyPrompt();
+                    selectItem(promptSession.hostId);
+                  }
+                : undefined
+            }
+          />
+        )}
+      </div>
     </div>
   );
 }

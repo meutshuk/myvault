@@ -6,6 +6,17 @@ on:
   pull_request:
 
 jobs:
+  versions:
+    name: Versions in sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/version.mjs check
+      - run: node --test scripts/*.test.mjs
+
   desktop-frontend:
     name: Desktop - frontend
     runs-on: ubuntu-latest
@@ -29,6 +40,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - name: Install Tauri system dependencies
         run: |
           sudo apt-get update
@@ -41,10 +53,16 @@ jobs:
             patchelf
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop/src-tauri
-      - run: cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
-      - run: cargo clippy --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
-      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+          workspaces: .
+      - run: cargo fmt --all --check
+      # The Android plugin only compiles for Android (it is a path dependency of the desktop
+      # crate there, so Cargo counts it as a workspace member), so skip it on this runner.
+      - run: cargo clippy --workspace --exclude tauri-plugin-myvault-android --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude tauri-plugin-myvault-android
+      - name: WebAssembly tests (cross-compat with the native code)
+        run: |
+          cargo install wasm-pack --locked
+          wasm-pack test --node --release crates/myvault-wasm
 
   server:
     name: Server - FastAPI
@@ -61,3 +79,31 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy .
       - run: uv run pytest -q
+
+  extension:
+    name: Extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @myvault/extension wasm
+      - run: pnpm --filter @myvault/extension typecheck
+      - run: pnpm --filter @myvault/extension lint
+      - run: pnpm --filter @myvault/extension test
+      - run: pnpm --filter @myvault/extension build
+      - run: pnpm --filter @myvault/extension build:firefox
+      - run: pnpm --filter @myvault/extension lint:firefox

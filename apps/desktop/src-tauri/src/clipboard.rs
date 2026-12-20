@@ -8,7 +8,10 @@ pub fn should_clear(current: &str, copied: &str) -> bool {
     current == copied
 }
 
-pub fn copy_secret(text: &str, clear_after: Duration) -> Result<()> {
+/// Copies a secret and clears it after `clear_after`, but only if the clipboard still
+/// holds that secret. Always called from Rust, never from the webview.
+#[cfg(not(target_os = "android"))]
+pub fn copy_secret(_app: &tauri::AppHandle, text: &str, clear_after: Duration) -> Result<()> {
     let mut clipboard = arboard::Clipboard::new().map_err(|_| AppError::Clipboard)?;
     clipboard
         .set_text(text.to_string())
@@ -22,6 +25,30 @@ pub fn copy_secret(text: &str, clear_after: Duration) -> Result<()> {
                 if should_clear(&current, &copied) {
                     let _ = clipboard.clear();
                 }
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Android has no `arboard`, so this goes through the Tauri clipboard plugin from Rust.
+/// `write_secret` marks the clip as sensitive (Android 13+), so the system keeps its text
+/// out of the clipboard preview and other places a clip is shown.
+#[cfg(target_os = "android")]
+pub fn copy_secret(app: &tauri::AppHandle, text: &str, clear_after: Duration) -> Result<()> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    app.clipboard()
+        .write_secret(text.to_string())
+        .map_err(|_| AppError::Clipboard)?;
+
+    let copied = Zeroizing::new(text.to_string());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(clear_after);
+        if let Ok(current) = app.clipboard().read_text() {
+            if should_clear(&current, &copied) {
+                let _ = app.clipboard().clear();
             }
         }
     });

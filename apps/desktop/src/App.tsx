@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { AuthLayout } from "./features/lock/AuthLayout";
 import { LockScreen } from "./features/lock/LockScreen";
 import { WelcomeScreen } from "./features/onboarding/WelcomeScreen";
 import { VaultShell } from "./features/vault/VaultShell";
@@ -11,11 +12,32 @@ import {
   type Settings,
   type VaultStatus,
 } from "./lib/ipc";
+import { ErrorText } from "./components/ErrorText";
+import { isAndroid } from "./lib/platform";
+import { MobileShell } from "./mobile/MobileShell";
+import { useAutofillPending } from "./mobile/useAutofillPending";
+import { FillPicker, SaveLogin } from "./mobile/AutofillFlow";
+import { UpdateNotice } from "./features/update/UpdateNotice";
 
 export default function App() {
+  return (
+    <>
+      <AppContent />
+      <UpdateNotice />
+    </>
+  );
+}
+
+function AppContent() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lockReason, setLockReason] = useState<"idle" | "manual" | null>(null);
+  const unlockedRef = useRef(false);
+
+  useEffect(() => {
+    unlockedRef.current = status?.unlocked ?? false;
+  }, [status?.unlocked]);
 
   useEffect(() => {
     api
@@ -25,7 +47,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // The Rust core reports locks it starts itself, which means the idle timer.
     const unlisten = onVaultLocked(() => {
+      if (unlockedRef.current) setLockReason("idle");
       setStatus((current) => (current ? { ...current, unlocked: false } : current));
     });
     return () => {
@@ -60,18 +84,17 @@ export default function App() {
 
   if (error) {
     return (
-      <div className="lock-screen">
-        <div className="lock-panel">
-          <h1 className="wordmark">MyVault</h1>
-          <p className="error-text">{error}</p>
-        </div>
-      </div>
+      <AuthLayout title="The vault couldn’t be opened">
+        <ErrorText>
+          {error}
+        </ErrorText>
+      </AuthLayout>
     );
   }
 
   if (!status) {
     return (
-      <div className="lock-screen">
+      <div className="auth-loading">
         <p className="muted">Opening vault…</p>
       </div>
     );
@@ -80,18 +103,62 @@ export default function App() {
   if (!status.unlocked) {
     if (!status.exists) {
       return (
-        <WelcomeScreen onUnlocked={() => setStatus({ exists: true, unlocked: true })} />
+        <WelcomeScreen
+          onUnlocked={() => setStatus({ exists: true, unlocked: true })}
+          onLocked={() => setStatus({ exists: true, unlocked: false })}
+        />
       );
     }
     return (
-      <LockScreen onUnlocked={() => setStatus({ exists: true, unlocked: true })} />
+      <LockScreen
+        lockReason={lockReason}
+        autoLockSecs={settings?.auto_lock_secs}
+        onUnlocked={() => {
+          setLockReason(null);
+          setStatus({ exists: true, unlocked: true });
+        }}
+      />
+    );
+  }
+
+  if (isAndroid()) {
+    return (
+      <MobileApp
+        settings={settings}
+        onSettingsChanged={setSettings}
+        onLocked={() => {
+          setLockReason("manual");
+          setStatus({ exists: true, unlocked: false });
+        }}
+      />
     );
   }
 
   return (
     <VaultShell
       settings={settings}
-      onLocked={() => setStatus({ exists: true, unlocked: false })}
+      onLocked={() => {
+        setLockReason("manual");
+        setStatus({ exists: true, unlocked: false });
+      }}
+      onSettingsChanged={setSettings}
     />
   );
+}
+
+type MobileAppProps = {
+  settings: Settings | null;
+  onSettingsChanged: (next: Settings) => void;
+  onLocked: () => void;
+};
+
+/**
+ * The phone, once unlocked. When another app asked to be filled, or a login was typed in
+ * one, that comes first; finishing or cancelling it returns to the normal screens.
+ */
+function MobileApp({ settings, onSettingsChanged, onLocked }: MobileAppProps) {
+  const [pending, clear] = useAutofillPending();
+  if (pending.kind === "fill") return <FillPicker request={pending.request} onDone={clear} />;
+  if (pending.kind === "save") return <SaveLogin offer={pending.offer} onDone={clear} />;
+  return <MobileShell settings={settings} onSettingsChanged={onSettingsChanged} onLocked={onLocked} />;
 }

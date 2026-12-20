@@ -64,21 +64,47 @@ restored on any device they sign in to.
 - Import: Bitwarden (encrypted JSON export), 1Password export
 - Export: encrypted backup, plus plaintext CSV with an explicit warning
 
+### Organisation, protection and recovery (Phase 5)
+
+Details and task breakdown: `docs/PHASE5_PLAN.md`.
+
+- Favorites and flat folders on every item type
+- Credit card items (cardholder, number, expiry, security code, PIN)
+- One-time codes (TOTP): the secret lives in the login item; codes are computed
+  in the Rust core
+- Encrypted attachments (10 MiB per file, 100 MiB per account; both are server
+  settings) that sync through the server as opaque blobs
+- Change master password
+- Recovery kit: a random recovery key, downloadable as a PDF, as the last resort
+  for a forgotten master password. It is the only recovery path
+- Browser extension (Phase 6): Chrome, Brave, Edge and Firefox. Autofill, save and
+  update prompts, one-time codes, card fill, quick create and a generator. It signs
+  in to the same account on its own and runs the shared Rust core as WASM. See
+  `docs/PHASE6_EXTENSION_PLAN.md`
+
 ### Platform
 
 - macOS first (code kept cross-platform); Windows/Linux packaging later
+- Android app (Phase 7): vault, sync, system autofill and save, generator, and a
+  biometric unlock on the phone. Same account and Rust core as the desktop. Plan:
+  `docs/PHASE7_MOBILE_PLAN.md`
 
 ## Out of scope — v1
 
-- Browser extension, autofill
-- TOTP codes
 - Organizations / sharing
 - SSH agent socket (using vault keys from external CLI tools)
 - SFTP, port forwarding, session recording
-- Mobile apps
+- iOS app (needs a paid Apple Developer account for AutoFill; planned as Phase 9)
+- SSH terminal on the phone (planned as Phase 8)
 - Web vault (all crypto stays in the desktop client)
 - End-user self-hosting (a single operator-hosted instance)
-- Password recovery (zero-knowledge = no recovery; encrypted export is the backup)
+- Server-side password reset (zero-knowledge: the server cannot reset a master
+  password; recovery works only with the user-held recovery kit, and the encrypted
+  export remains the backup)
+- Touch ID and WebAuthn passkeys as unlock methods on the desktop (the master
+  password is the only way to unlock there; Touch ID needs a code-signed app, and it
+  was dropped). The Android app is the exception: it may unlock with a strong
+  biometric under the rules in `docs/SECURITY_MODEL.md`
 
 ## Success criteria (Definition of Done)
 

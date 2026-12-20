@@ -1,12 +1,20 @@
 import { useEffect, useState } from "react";
 
+import { Icon } from "../../components/Icon";
+import { Button } from "../../components/Button";
+import { ErrorText } from "../../components/ErrorText";
+import { Tag } from "../../components/Tag";
+import { TextField } from "../../components/Field";
+import { formatDate, formatRelative } from "../../lib/format";
 import { api, toMessage, type SyncDevice, type SyncStatus } from "../../lib/ipc";
+import { SignOutConfirm } from "./SignOutConfirm";
 
 type Props = {
-  onClose: () => void;
+  /** Called after anything that changes what the sidebar shows about sync. */
+  onChanged?: () => void;
 };
 
-export function AccountPanel({ onClose }: Props) {
+export function AccountPanel({ onChanged }: Props) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [devices, setDevices] = useState<SyncDevice[]>([]);
   const [email, setEmail] = useState("");
@@ -16,6 +24,8 @@ export function AccountPanel({ onClose }: Props) {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [busy, setBusy] = useState<"connect" | "code" | "sync" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -76,6 +86,7 @@ export function AccountPanel({ onClose }: Props) {
           ? "Account created. This device can now sync."
           : "Signed in. This device can now sync.",
       );
+      onChanged?.();
     } catch (err) {
       setError(toMessage(err));
     } finally {
@@ -105,8 +116,9 @@ export function AccountPanel({ onClose }: Props) {
     try {
       const report = await api.syncNow();
       setMessage(
-        `Pushed ${report.pushed}, pulled ${report.pulled}, conflicts ${report.conflicts}.`,
+        `Synced. Pushed ${report.pushed}, pulled ${report.pulled}, conflicts ${report.conflicts}.`,
       );
+      onChanged?.();
     } catch (err) {
       setError(toMessage(err));
     } finally {
@@ -114,16 +126,37 @@ export function AccountPanel({ onClose }: Props) {
     }
   }
 
+  async function openSignOut() {
+    // Re-read the status so the warning counts changes made since this page opened.
+    try {
+      setStatus(await api.syncStatus());
+    } catch {
+      // Keep the status already shown.
+    }
+    setConfirmingSignOut(true);
+  }
+
   async function logout() {
     setError(null);
     setMessage(null);
+    setSigningOut(true);
     try {
       await api.accountLogout();
-      setStatus({ configured: false, server_url: null, email: null, device_id: null });
+      setStatus({
+        configured: false,
+        server_url: null,
+        email: null,
+        device_id: null,
+        pending_changes: 0,
+        pending_uploads: 0,
+      });
       setDevices([]);
-      onClose();
+      onChanged?.();
     } catch (err) {
       setError(toMessage(err));
+    } finally {
+      setSigningOut(false);
+      setConfirmingSignOut(false);
     }
   }
 
@@ -142,181 +175,148 @@ export function AccountPanel({ onClose }: Props) {
   }
 
   return (
-    <div className="settings">
-      <h2 className="detail-title">Account and sync</h2>
-      <p className="hint">
-        The server stores only ciphertext. Your master password and vault key never leave this
-        device.
+    <section className="settings-section" aria-labelledby="account-title">
+      <h2 id="account-title" className="section-title">
+        Account and devices
+      </h2>
+      <p className="settings-help">
+        The server only ever stores encrypted data. Your master password and vault key stay on your
+        devices.
       </p>
 
       {status?.configured ? (
         <>
-          <div className="settings-row">
-            <div>
-              <div className="settings-label">Server</div>
-              <div className="settings-help">{status.server_url}</div>
-            </div>
-            <span className="mono">{status.email}</span>
+          <div className="account-card">
+            <span className="account-avatar" aria-hidden="true">
+              {(status.email ?? "?").charAt(0).toUpperCase()}
+            </span>
+            <span className="account-text">
+              <span className="account-email">{status.email}</span>
+              <span className="settings-help">Syncs with {status.server_url}</span>
+            </span>
+            <span className="account-actions">
+              <Button onClick={syncNow} disabled={busy !== null}>
+                <Icon name="sync" />
+                {busy === "sync" ? "Syncing…" : "Sync now"}
+              </Button>
+              <Button variant="danger" onClick={() => void openSignOut()}>
+                Sign out
+              </Button>
+            </span>
           </div>
 
-          <div className="editor-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={syncNow}
-              disabled={busy !== null}
-            >
-              {busy === "sync" ? "Syncing…" : "Sync now"}
-            </button>
-            <button type="button" className="btn btn-quiet" onClick={logout}>
-              Sign out
-            </button>
-          </div>
-
-          <h3 className="editor-section-label">Devices ({devices.length})</h3>
-          <div className="device-list">
+          <h3 className="card-title">
+            Devices <span className="muted">({devices.length})</span>
+          </h3>
+          <ul className="device-list">
             {devices.map((device) => {
               const isCurrent = status?.device_id === device.id;
               return (
-                <div key={device.id} className="device-card">
-                  <div className="device-card-header">
-                    <div className="device-card-title">
-                      <span className="device-card-icon" aria-hidden="true">💻</span>
-                      <span>{device.name}</span>
-                      {isCurrent && <span className="device-badge device-badge-current">This device</span>}
-                      {device.revoked && <span className="device-badge device-badge-revoked">(revoked)</span>}
-                    </div>
-                    {!device.revoked && (
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => revoke(device.id)}
-                      >
-                        Revoke
-                      </button>
-                    )}
-                  </div>
-                  <div className="device-card-meta">
-                    {device.ip_address && (
-                      <span>
-                        <strong>IP:</strong> {device.ip_address}
-                      </span>
-                    )}
-                    <span>
-                      <strong>Last active:</strong> {formatRelativeTime(device.last_seen_at)}
+                <li key={device.id} className={`device-row${device.revoked ? " is-revoked" : ""}`}>
+                  <span className="device-icon" aria-hidden="true">
+                    <Icon name="device" />
+                  </span>
+                  <span className="device-text">
+                    <span className="device-name">
+                      {device.name}
+                      {isCurrent && <Tag tone="trust">This device</Tag>}
+                      {device.revoked && <Tag tone="danger">Revoked</Tag>}
                     </span>
-                    <span>
-                      <strong>Added:</strong> {formatDate(device.created_at)}
+                    <span className="settings-help">
+                      Last active {formatRelative(device.last_seen_at)}. Added {formatDate(device.created_at)}
+                      {device.ip_address ? `, from ${device.ip_address}` : ""}.
                     </span>
-                  </div>
-                </div>
+                  </span>
+                  {!device.revoked && !isCurrent && (
+                    <Button
+                      variant="danger"
+                      onClick={() => revoke(device.id)}
+                      aria-label={`Revoke ${device.name}`}
+                    >
+                      Revoke
+                    </Button>
+                  )}
+                </li>
               );
             })}
-          </div>
+          </ul>
         </>
       ) : (
-        <>
-          <p className="hint">
-            Enter your email and master password. New here? An account is created automatically.
+        <form
+          className="form-stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canSubmit && busy === null) void connect();
+          }}
+        >
+          <p className="settings-help">
+            Sign in to sync this vault. If there’s no account for this email yet, one is created.
           </p>
-          <label htmlFor="sync-email">Email</label>
-          <input
+          <TextField
             id="sync-email"
-            className="input"
+            label="Email"
             type="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
-          <label htmlFor="sync-password">Master password</label>
-          <input
+          <TextField
             id="sync-password"
-            className="input"
+            label="Master password"
             type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
           {needsVerification && (
             <>
-              <label htmlFor="sync-code">Verification code</label>
-              <input
+              <TextField
                 id="sync-code"
-                className="input"
+                label="Verification code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 value={verificationToken}
                 onChange={(event) => setVerificationToken(event.target.value)}
               />
-              <label htmlFor="sync-hint">Password hint (optional)</label>
-              <input
+              <TextField
                 id="sync-hint"
-                className="input"
+                label="Password hint (optional)"
                 value={passwordHint}
                 onChange={(event) => setPasswordHint(event.target.value)}
               />
             </>
           )}
-          <div className="editor-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={connect}
-              disabled={!canSubmit || busy !== null}
-            >
+          <div className="form-actions">
+            <Button variant="primary" type="submit" disabled={!canSubmit || busy !== null}>
               {busy === "connect"
                 ? "Connecting…"
                 : needsVerification
                   ? "Verify and create account"
                   : "Sign in"}
-            </button>
-            <button
-              type="button"
-              className="btn"
+            </Button>
+            <Button
               onClick={requestCode}
               disabled={email.trim().length === 0 || busy !== null}
             >
               {busy === "code" ? "Sending…" : "Email me a code"}
-            </button>
+            </Button>
           </div>
-        </>
+        </form>
       )}
 
-      {message && <p className="copy-note">{message}</p>}
-      {error && <p className="error-text">{error}</p>}
+      {message && (
+        <p className="success-text" role="status">
+          {message}
+        </p>
+      )}
+      {error && <ErrorText>{error}</ErrorText>}
 
-      <div className="editor-actions">
-        <button type="button" className="btn btn-quiet" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </div>
+      {confirmingSignOut && (
+        <SignOutConfirm
+          status={status}
+          busy={signingOut}
+          onConfirm={() => void logout()}
+          onCancel={() => setConfirmingSignOut(false)}
+        />
+      )}
+    </section>
   );
 }
-
-function formatRelativeTime(dateStr: string): string {
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr;
-    const now = new Date();
-    const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
-    if (diffSec < 0) return "Just now";
-    if (diffSec < 60) return "Just now";
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m ago`;
-    const diffHours = Math.floor(diffMin / 60);
-    if (diffHours < 24) return `${diffHours}h ago`;
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-  } catch {
-    return dateStr;
-  }
-}
-
-function formatDate(dateStr: string): string {
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr;
-    return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-  } catch {
-    return dateStr;
-  }
-}
-

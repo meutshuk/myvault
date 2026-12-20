@@ -13,10 +13,18 @@
     "test": "pnpm -r --if-present test",
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm --filter @myvault/desktop typecheck",
+    "version:check": "node scripts/version.mjs check",
+    "version:set": "node scripts/version.mjs set",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "server:dev": "uv run --directory apps/server uvicorn app.main:app --reload --port 8000",
     "server:test": "uv run --directory apps/server pytest",
+    "extension:dev": "pnpm --filter @myvault/extension dev",
     "extension:build": "pnpm --filter @myvault/extension build",
-    "extension:watch": "pnpm --filter @myvault/extension dev:watch",
-    "extension:run:brave": "open -na '/Applications/Brave Browser.app' --args --user-data-dir=/tmp/myvault-brave-dev --load-extension=$(pwd)/apps/extension/dist"
+    "extension:build:firefox": "pnpm --filter @myvault/extension build:firefox",
+    "extension:zip": "pnpm --filter @myvault/extension zip",
+    "extension:run:brave": "open -na '/Applications/Brave Browser.app' --args --user-data-dir=/tmp/myvault-brave-dev --load-extension=$(pwd)/apps/extension/.output/chrome-mv3",
+    "extension:zip:firefox": "pnpm --filter @myvault/extension zip:firefox",
+    "extension:lint:firefox": "pnpm --filter @myvault/extension lint:firefox",
+    "extension:test:e2e": "pnpm --filter @myvault/extension test:e2e"
   }
 }

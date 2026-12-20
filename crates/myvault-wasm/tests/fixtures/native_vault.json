@@ -1,0 +1,91 @@
+{
+  "auth_key": "8JVBvTFpaU2QCBim5wF9xt7WOT+aT3PjiPoje3eJSqE=",
+  "items": [
+    {
+      "ciphertext": "NvZqYXWcXuFgWn4ORhBTOVlMgSgTTdFbo4dNj8YJLQO4iyWeTRUz1zjJT3M3o5zncaoVjzfqwvItU858tM/iZE2bnUN0i1RcOrnnMiDofm7xq0uLvFS7VmpHx5uN+2IBlxFcmT855QDAqtKYgF2kBrK/0FmRrzVwIpfdmKlQAzvBnOCrdfig1SNZNlRC8WSr2qllXExh9NvCf3VJ0jyB0BCpAFMzuswFxVA8OF0gOHiWAF0v2Cl3vt541cXkAQ1fif5075IQMZFD5qQMQVRwLGCVdynzuCls9kQ2DAhg5UlQ9jvZt9HzQMvVKGq5c/33ZQiIYPfxf24xFQSPDBVot9Q9P3dJbml8+oJMI4sR/J+LbF34JxKW7dyb7+DIiOk=",
+      "id": "11111111-1111-4111-8111-111111111111",
+      "item_type": "login",
+      "nonce": "C3BG2tee7qPqg1hM",
+      "plaintext": {
+        "favorite": true,
+        "folder_id": null,
+        "from_a_newer_app": {
+          "keep": true
+        },
+        "name": "AWS Root Console",
+        "notes": "n",
+        "password": "hunter2-hunter2",
+        "schema_version": 1,
+        "totp": "JBSWY3DPEHPK3PXP",
+        "type": "login",
+        "urls": [
+          "https://console.aws.amazon.com"
+        ],
+        "username": "ops-security@acme.dev"
+      }
+    },
+    {
+      "ciphertext": "WtFSv3k1oCSpLxz5vbs0O3lNTqON4HjAaZ3XmLZsE0LVCvgVmNzkpHI/+N8mzvV3a7a+NH/9zQlLLlGoRuS7y+iM3QseT8xI5DGHs0Eb8A8g/PTmrYXvvlXqsk2IDRUZzoxVOsl1fHRkU95hGzT+Z3UZkgQTf3XrxVlt90tlDx6eWJRXJv9XnbH03RCrWx29g05nEcCT7jMs2gLWJ3sKrRPXHN7wDokKTTrTv6ooKIvaA9E79GJDFmwBHkOsDjmntOolpGMydoE7vQ==",
+      "id": "22222222-2222-4222-8222-222222222222",
+      "item_type": "card",
+      "nonce": "2c9xrUYEXWv+29gt",
+      "plaintext": {
+        "cardholder_name": "Alex Rivera",
+        "code": "123",
+        "exp_month": "08",
+        "exp_year": "2028",
+        "name": "Corporate Visa",
+        "notes": "",
+        "number": "4111111111111111",
+        "pin": "",
+        "schema_version": 1,
+        "type": "card"
+      }
+    },
+    {
+      "ciphertext": "E+dnR9rtozvAuDrlQlvkjosz6hCnDHBYVBgEl/bEzItGA+NSr4lIRfwNgrWcWeeL9OxNy5LuYP4f14oHYsNdUgC8GW1KYfBre6pC48fxXEsLUgzo1k/lzlY5I2J523F1YsGyGNlR5eRab+KV5JzPfIzRD/JRIZDjxg+//eo5nQbJAH/5cX9Heu31BkeyNK2fjmd+LI+Ss15ZGrRScJLpn1mKd1T+llpP8MUyZjFHeEAG4XfOyzfr9q9JnOgM8hsy9Xh43i8nAKM6nQxr8iZInm/uq0A=",
+      "id": "33333333-3333-4333-8333-333333333333",
+      "item_type": "ssh_key",
+      "nonce": "37D9zx5j9pof7uQN",
+      "plaintext": {
+        "key_type": "ed25519",
+        "name": "deploy",
+        "notes": "",
+        "passphrase": "s3cret-passphrase",
+        "private_key": "-----BEGIN PRIVATE KEY-----",
+        "public_key": "ssh-ed25519 AAAAC3",
+        "schema_version": 1,
+        "type": "ssh_key"
+      }
+    }
+  ],
+  "kdf_params": {
+    "algorithm": "argon2id",
+    "m_cost": 512,
+    "p_cost": 1,
+    "salt": [
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "t_cost": 1,
+    "version": 1
+  },
+  "password": "correct horse battery staple",
+  "vault_key_hex": "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+  "wrapped_nonce": "ENq7NbsRHD2l7pqa",
+  "wrapped_vault_key": "PH73BuzwO0Lcq8FA1XuXX+kgdnT6GkTMm5aruiUwgc9hZC4jUq4OpUZIHm0nl04A"
+}

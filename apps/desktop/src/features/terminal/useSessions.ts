@@ -4,8 +4,10 @@ import { encodeBase64, decodeBase64 } from "../../lib/base64";
 import {
   api,
   onSshClosed,
+  onSshConnected,
   onSshHostKeyMismatch,
   onSshHostKeyUnknown,
+  onSshLatency,
   onSshOutput,
   type ItemIndexEntry,
   type SshHostKeyPrompt,
@@ -15,9 +17,17 @@ export type SessionStatus = "connecting" | "open" | "closed";
 
 export type TerminalSession = {
   id: string;
+  /** The ssh_host item this session connects to. */
+  hostId: string;
   title: string;
   status: SessionStatus;
   reason?: string;
+  /** When the session was started, then when it connected, in ms since the epoch. */
+  startedAt: number;
+  cols?: number;
+  rows?: number;
+  /** Round trip to the server in ms, as last measured by the core; unknown until the first check. */
+  latencyMs?: number;
 };
 
 export type HostKeyPromptState = {
@@ -48,10 +58,30 @@ export function useSessions() {
         pending.push(bytes);
         buffers.current.set(session_id, pending);
       }),
+      onSshConnected(({ session_id }) => {
+        setSessions((current) =>
+          current.map((session) =>
+            session.id === session_id && session.status === "connecting"
+              ? { ...session, status: "open", startedAt: Date.now() }
+              : session,
+          ),
+        );
+      }),
+      onSshLatency(({ session_id, millis }) => {
+        setSessions((current) =>
+          current.map((session) =>
+            session.id === session_id && session.status === "open"
+              ? { ...session, latencyMs: millis }
+              : session,
+          ),
+        );
+      }),
       onSshClosed(({ session_id, reason }) => {
         setSessions((current) =>
           current.map((session) =>
-            session.id === session_id ? { ...session, status: "closed", reason } : session,
+            session.id === session_id
+              ? { ...session, status: "closed", reason, latencyMs: undefined }
+              : session,
           ),
         );
         writers.current.delete(session_id);
@@ -67,21 +97,14 @@ export function useSessions() {
     };
   }, []);
 
-  const connect = useCallback(async (host: ItemIndexEntry) => {
+  const connect = useCallback(async (host: Pick<ItemIndexEntry, "id" | "name">) => {
     const id = await api.sshConnect(host.id);
-    setSessions((current) => [...current, { id, title: host.name, status: "connecting" }]);
+    setSessions((current) => [
+      ...current,
+      { id, hostId: host.id, title: host.name, status: "connecting", startedAt: Date.now() },
+    ]);
     setActiveId(id);
     return id;
-  }, []);
-
-  const markOpen = useCallback((id: string) => {
-    setSessions((current) =>
-      current.map((session) =>
-        session.id === id && session.status === "connecting"
-          ? { ...session, status: "open" }
-          : session,
-      ),
-    );
   }, []);
 
   const write = useCallback((id: string, bytes: Uint8Array) => {
@@ -90,6 +113,9 @@ export function useSessions() {
 
   const resize = useCallback((id: string, cols: number, rows: number) => {
     void api.terminalResize(id, cols, rows);
+    setSessions((current) =>
+      current.map((session) => (session.id === id ? { ...session, cols, rows } : session)),
+    );
   }, []);
 
   const disconnect = useCallback((id: string) => {
@@ -107,6 +133,17 @@ export function useSessions() {
     setSessions((current) => current.filter((session) => session.id !== id));
     setActiveId((current) => (current === id ? null : current));
   }, []);
+
+  /** Replaces a closed session with a fresh connection to the same host. */
+  const reconnect = useCallback(
+    async (id: string) => {
+      const previous = sessions.find((session) => session.id === id);
+      if (!previous) return null;
+      close(id);
+      return connect({ id: previous.hostId, name: previous.title });
+    },
+    [sessions, close, connect],
+  );
 
   const closeClosed = useCallback(() => {
     const closedIds = new Set(
@@ -151,11 +188,11 @@ export function useSessions() {
     setActiveId,
     hostKeyPrompt,
     connect,
-    markOpen,
     write,
     resize,
     disconnect,
     close,
+    reconnect,
     closeClosed,
     respondHostKey,
     clearHostKeyPrompt,

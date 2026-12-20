@@ -1,0 +1,42 @@
+/* SSH host and SSH key forms */
+
+.editor-foot {
+  text-align: center;
+}
+
+/* SSH host form: trusted keys */
+.trusted-keys {
+  display: grid;
+  align-self: stretch;
+  gap: var(--space-2);
+}
+
+.trusted-key {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+}
+
+.trusted-key-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.trusted-key-text .mono {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+/* SSH key form */
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}

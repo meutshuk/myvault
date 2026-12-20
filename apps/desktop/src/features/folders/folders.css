@@ -1,0 +1,63 @@
+.folder-dialog {
+  max-width: 520px;
+}
+
+.folder-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
+}
+
+.folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.folder-row + .folder-row {
+  border-top: 1px solid var(--outline-variant);
+}
+
+.folder-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.folder-name svg {
+  flex: none;
+  color: var(--on-surface-variant);
+}
+
+.folder-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-count {
+  flex: none;
+  color: var(--on-surface-variant);
+  font-size: var(--text-sm);
+}
+
+.folder-edit {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.folder-edit .input {
+  flex: 1;
+  min-width: 0;
+}
+

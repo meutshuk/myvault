@@ -4,6 +4,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use zeroize::Zeroizing;
 
+use crate::attachments;
 use crate::crypto;
 use crate::error::{AppError, Result};
 use crate::state::AppState;
@@ -12,16 +13,18 @@ use crate::sync::{
     self, ConnectAction, LocalSummary, LoginBody, PullAction, PushRequest, RegisterBody,
     RemoteItem, SyncClient,
 };
-use crate::vault::{self, VaultSession};
+use crate::vault;
+
+use super::sync_attachments::{self, tolerate};
 
 const B64: base64::engine::general_purpose::GeneralPurpose =
     base64::engine::general_purpose::STANDARD;
 
-fn b64decode(value: &str) -> Result<Vec<u8>> {
+pub(super) fn b64decode(value: &str) -> Result<Vec<u8>> {
     B64.decode(value).map_err(|_| AppError::Server)
 }
 
-fn b64encode(value: &[u8]) -> String {
+pub(super) fn b64encode(value: &[u8]) -> String {
     B64.encode(value)
 }
 
@@ -31,6 +34,10 @@ pub struct SyncStatus {
     pub server_url: Option<String>,
     pub email: Option<String>,
     pub device_id: Option<String>,
+    /// Local changes not yet pushed to the server. Signing out discards them.
+    pub pending_changes: usize,
+    /// Files saved here that the server does not have yet. Signing out discards them too.
+    pub pending_uploads: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -38,6 +45,11 @@ pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
     pub conflicts: usize,
+    /// Files that could not be uploaded this time (too big, account full, or the server
+    /// could not be reached). They stay here and are tried again.
+    pub attachments_blocked: usize,
+    /// Files that items refer to but this device does not have yet.
+    pub attachments_missing: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,30 +64,40 @@ pub struct PreloginOutcome {
     pub exists: bool,
 }
 
-fn unconfigured_status() -> SyncStatus {
+fn unconfigured_status(pending_changes: usize, pending_uploads: usize) -> SyncStatus {
     SyncStatus {
         configured: false,
         server_url: None,
         email: None,
         device_id: None,
+        pending_changes,
+        pending_uploads,
     }
 }
 
-fn status_from(account: &sync::AccountMeta) -> SyncStatus {
+fn status_from(
+    account: &sync::AccountMeta,
+    pending_changes: usize,
+    pending_uploads: usize,
+) -> SyncStatus {
     SyncStatus {
         configured: true,
         server_url: Some(account.server_url.clone()),
         email: Some(account.email.clone()),
         device_id: Some(account.device_id.clone()),
+        pending_changes,
+        pending_uploads,
     }
 }
 
 #[tauri::command]
 pub fn sync_status(state: State<AppState>) -> Result<SyncStatus> {
     let conn = state.db();
+    let pending = storage::count_dirty_items(&conn)?;
+    let uploads = attachments::pending_upload_count(&conn)?;
     match sync::load_account(&conn)? {
-        Some(account) => Ok(status_from(&account)),
-        None => Ok(unconfigured_status()),
+        Some(account) => Ok(status_from(&account, pending, uploads)),
+        None => Ok(unconfigured_status(pending, uploads)),
     }
 }
 
@@ -145,7 +167,7 @@ pub async fn account_connect(
                     }
                 }
                 Err(AppError::VerificationRequired) => ConnectOutcome {
-                    status: unconfigured_status(),
+                    status: unconfigured_status(0, 0),
                     created: false,
                     verification_required: true,
                 },
@@ -255,10 +277,12 @@ async fn register_account(
         server_url: Some(server_url.to_string()),
         email: Some(email.to_string()),
         device_id: Some(auth.device_id),
+        pending_changes: 0,
+        pending_uploads: 0,
     })
 }
 
-async fn login_account(
+pub(super) async fn login_account(
     state: &AppState,
     client: &SyncClient,
     server_url: &str,
@@ -298,7 +322,7 @@ async fn login_account(
     {
         let conn = state.db();
         let mut session = state.vault();
-        guard_local_vault(&conn, &mut session, password, &remote_vault_key)?;
+        guard_local_vault(&conn, &remote_vault_key)?;
         vault::write_vault_material(&conn, &params, &wrapped)?;
         vault::unlock(&conn, &mut session, password)?;
         let vault_key = Zeroizing::new(**session.vault_key()?);
@@ -317,23 +341,34 @@ async fn login_account(
         server_url: Some(server_url.to_string()),
         email: Some(email.to_string()),
         device_id: Some(auth.device_id),
+        pending_changes: 0,
+        pending_uploads: 0,
     })
 }
 
-fn guard_local_vault(
-    conn: &Connection,
-    session: &mut VaultSession,
-    password: &[u8],
-    remote_vault_key: &crypto::Key,
-) -> Result<()> {
-    if !vault::exists(conn)? || storage::list_items(conn, false)?.is_empty() {
+/// Refuses to replace a local vault that holds items the account's vault cannot open, which
+/// would strand them.
+///
+/// Whether it is the same vault is decided by the Vault Key, not by the password: the
+/// account's password may have been changed on another device since this one last unlocked,
+/// so the local wrap can still be under the old one. If the account's Vault Key opens any
+/// local item, the vault is the same and the local wrap can safely be replaced.
+pub(super) fn guard_local_vault(conn: &Connection, remote_vault_key: &crypto::Key) -> Result<()> {
+    if !vault::exists(conn)? {
         return Ok(());
     }
-    vault::unlock(conn, session, password).map_err(|_| AppError::VaultMismatch)?;
-    if **session.vault_key()? != **remote_vault_key {
-        return Err(AppError::VaultMismatch);
+    let records = storage::list_items(conn, false)?;
+    if records.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let same_vault = records
+        .iter()
+        .any(|record| vault::decrypt_plaintext(remote_vault_key, record).is_ok());
+    if same_vault {
+        Ok(())
+    } else {
+        Err(AppError::VaultMismatch)
+    }
 }
 
 #[tauri::command]
@@ -376,11 +411,21 @@ pub async fn sync_now(state: State<'_, AppState>, app: AppHandle) -> Result<Sync
 
 pub(crate) async fn run(state: &AppState) -> Result<SyncReport> {
     let auth = authenticated(state).await?;
+    run_with(state, &auth).await
+}
+
+/// One sync, for an already signed-in client. Files go up before the items that refer to
+/// them are pushed, so another device never sees a reference to a file that is not there;
+/// they come down, and the ones nothing refers to are cleared, after the items are pulled.
+pub(super) async fn run_with(state: &AppState, auth: &Authenticated) -> Result<SyncReport> {
     let mut report = SyncReport {
         pushed: 0,
         pulled: 0,
         conflicts: 0,
+        attachments_blocked: 0,
+        attachments_missing: 0,
     };
+    report.attachments_blocked = tolerate(sync_attachments::upload_pending(state, auth).await)?;
 
     let dirty = {
         let conn = state.db();
@@ -410,6 +455,7 @@ pub(crate) async fn run(state: &AppState) -> Result<SyncReport> {
                 let local = vault::get_item(&conn, &session, &record.id)?;
                 let copy = local.with_name_suffix(" (conflict copy)");
                 vault::save_item(&conn, &session, None, &copy)?;
+                attachments::mark_for_reupload(&conn, &copy)?;
                 store_remote(
                     &conn,
                     &remote.id,
@@ -455,6 +501,7 @@ pub(crate) async fn run(state: &AppState) -> Result<SyncReport> {
                 let payload = vault::get_item(&conn, &session, &remote.id)?;
                 let copy = payload.with_name_suffix(" (conflict copy)");
                 vault::save_item(&conn, &session, None, &copy)?;
+                attachments::mark_for_reupload(&conn, &copy)?;
                 store_remote_from(remote, &conn)?;
                 report.conflicts += 1;
             }
@@ -464,11 +511,19 @@ pub(crate) async fn run(state: &AppState) -> Result<SyncReport> {
         let conn = state.db();
         sync::store_cursor(&conn, &response.cursor)?;
     }
+    report.attachments_missing =
+        tolerate(sync_attachments::download_and_clean_up(state, auth).await)?;
     Ok(report)
 }
 
 pub(crate) fn emit_sync(app: &AppHandle, report: &SyncReport) {
     let _ = app.emit("sync-completed", report.clone());
+}
+
+/// Tells the UI that a background sync failed. The message is the error's
+/// display text, which never contains secrets.
+pub(crate) fn emit_sync_failed(app: &AppHandle, error: &AppError) {
+    let _ = app.emit("sync-failed", error.to_string());
 }
 
 #[tauri::command]
@@ -487,12 +542,12 @@ pub async fn sync_revoke_device(state: State<'_, AppState>, device_id: String) -
         .await
 }
 
-struct Authenticated {
-    client: SyncClient,
-    access_token: String,
+pub(super) struct Authenticated {
+    pub(super) client: SyncClient,
+    pub(super) access_token: String,
 }
 
-async fn authenticated(state: &AppState) -> Result<Authenticated> {
+pub(super) async fn authenticated(state: &AppState) -> Result<Authenticated> {
     let (account, refresh_token) = {
         let conn = state.db();
         let session = state.vault();

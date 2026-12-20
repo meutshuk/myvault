@@ -45,6 +45,9 @@ without sudo; verified on this machine).
 
 - Master password, Master Key, Vault Key, plaintext items, and SSH private keys
   never reach React persistence, the server, logs, errors, or crash reports.
+- Browser extension (Phase 6): all decrypting and encrypting happens in the shared
+  Rust core compiled to WASM, in the background context only. Content scripts and
+  pages never get keys, item lists or SSH secrets. See `docs/SECURITY_MODEL.md`.
 - The server stores ciphertext + nonce + version only. It must never be able to
   decrypt anything.
 - SSH connections originate from the desktop to the target host; the backend
@@ -74,6 +77,55 @@ stop and flag it; do not silently change architecture.
   and security invariants. Flag discrepancies instead of guessing.
 - Do not commit secrets or `.env` files; `.env.example` is the template.
 
+## Android app (Phase 7, planned)
+
+Plan of record: `docs/PHASE7_MOBILE_PLAN.md`; trust boundary: the "Android app" section
+of `docs/SECURITY_MODEL.md`. Do not start a task until the owner has approved 7.0.
+Invariants for this work, in addition to the ones above:
+
+- The autofill service never holds the vault and never puts a secret in a
+  `FillResponse` before the person unlocks and picks a login.
+- `autofill_fill` returns the credential to the Kotlin plugin only, not to React.
+- Biometric unlock uses a Keystore key that needs a strong biometric and is
+  invalidated on enrollment changes; the master password stays required after a
+  restart, after 7 days and after 5 failed attempts.
+- A web domain is trusted only from a known browser package; matching is on the
+  registrable domain.
+
+## Browser extension
+
+`apps/extension` (WXT, React, Chrome/Brave/Edge and Firefox) signs in to the sync
+server itself. The crypto lives in `crates/myvault-core`, used natively by the desktop
+app and as WASM (`crates/myvault-wasm`) by the extension. Plan of record:
+`docs/PHASE6_EXTENSION_PLAN.md`; trust boundary: `docs/SECURITY_MODEL.md`.
+Details and the store notes: `apps/extension/README.md`.
+
+```bash
+pnpm --filter @myvault/extension test        # Vitest (jsdom, fake-indexeddb)
+pnpm --filter @myvault/extension typecheck
+pnpm --filter @myvault/extension lint
+pnpm --filter @myvault/extension build       # Chrome MV3, .output/chrome-mv3
+pnpm --filter @myvault/extension build:firefox && pnpm --filter @myvault/extension lint:firefox
+pnpm --filter @myvault/extension test:e2e    # real browser + real server (see its README)
+cargo test -p myvault-core -p myvault-wasm   # from the repo root, with the macOS prefix if needed
+```
+
+Extension invariants (in addition to the ones above):
+
+- Only the WASM core decrypts. Content scripts hold no keys and are never given item
+  lists. A secret reaches a page only through a one-use fill token bound to tab, frame,
+  item and intent (15 s), and the page URL always comes from the browser's `sender`.
+- The inline menu and the save bar are extension pages in frames; the page cannot read
+  them, and the save bar never receives a password.
+- Edits are patches of the decrypted JSON (`encrypt_patch`), so TOTP, folder,
+  attachments and fields from a newer app survive. Never bump `crypto::SCHEMA_VERSION`.
+- SSH private keys never cross into JS: views are redacted in WASM.
+- The sync URL is fixed at build time (`WXT_MYVAULT_SYNC_URL`), never typed into the UI.
+- No clipboard auto-clear in the extension (owner decision). The generate icon copies the
+  password it makes under the same rule: no `clipboardRead`, no timer.
+- A generated password is made in the background after a trusted click, saved to the vault
+  there, and reaches the page only through a one-use fill token (intent `generate`).
+
 ## Current status
 
 Phases 0-4 are built: crypto core, SQLite storage, vault lifecycle with
@@ -90,6 +142,22 @@ Frontend design tokens live in `apps/desktop/src/styles/tokens.css`. The only
 place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
 way. SSH session state is routed through `src/features/terminal/useSessions.ts`;
 sync HTTP lives in `apps/desktop/src-tauri/src/sync/`.
+
+Phase 5 is built (see `docs/PHASE5_PLAN.md`): favorites, folders and credit cards (5A); one-time codes (5B); encrypted
+attachments that sync, 10 MiB a file and 100 MiB an account (5C); changing the
+master password, the recovery kit (a PDF made in Rust) and resetting a forgotten
+master password with it (5D). The recovery key is held only by the person: the
+server keeps a hash of one derived key and a Vault Key wrapped under another, and
+the Vault Key itself never changes. On the desktop there is no biometric or passkey
+unlock: the master password is the only way in, and Touch ID was dropped by the owner
+(it needs an Apple-signed app). The Android app is the one exception (Phase 7, below). New payload fields are `#[serde(default)]`
+only, and `crypto::SCHEMA_VERSION` must not be bumped (it is bound into every
+item's AAD).
+
+Phase 6 is built: the shared core crate, the extension (sign-in, offline unlock, sync
+with conflict copies, popup, inline menu, fill, save and update prompts, one-time codes,
+cards), Firefox support and an end-to-end suite. Not built: autofill on page load,
+per-item match modes, Safari, passkeys.
 
 Operating the backend: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
 The server stores ciphertext only; refresh tokens are wrapped under the vault key
