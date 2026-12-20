@@ -31,9 +31,11 @@ Pushing `vX.Y.Z` runs `.github/workflows/release.yml`:
    It then creates a **draft** GitHub Release with those notes.
 2. **desktop** builds macOS (Apple silicon and Intel), Linux and Windows installers and
    uploads them to the draft.
-3. **extension** builds the Chrome and Firefox zips and the full-source archive Mozilla's
+3. **android** builds the signed release APK and AAB (arm64) and uploads them. The app takes
+   no update feed: people install the new APK over the old one.
+4. **extension** builds the Chrome and Firefox zips and the full-source archive Mozilla's
    reviewers need, and uploads them. Getting them into the stores: `docs/EXTENSION_PUBLISHING.md`.
-4. **publish** adds `SHA256SUMS.txt` and un-drafts the release. A tag with a suffix
+5. **publish** adds `SHA256SUMS.txt` and un-drafts the release. A tag with a suffix
    (`-rc.1`) becomes a pre-release and is never marked "latest".
 
 If any job fails the release stays a draft. Delete the draft and the tag, fix the cause and
@@ -46,6 +48,20 @@ One-time repository setup (Settings > Secrets and variables > Actions > Variable
 | `MYVAULT_SYNC_URL` | variable | the sync server URL, scheme and host only (`https://vault.example.com`). Builds bake it in. The workflow stops if it is unset, or is `http://` for anything but a private-network host (`localhost`, `10.x`, `192.168.x`, `172.16-31.x`, `*.local`); such a build only works on that network and the run prints a warning. |
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | the updater private key (the file's contents, or its path in a local build). |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | its password. |
+
+### The Android key
+
+The Android jobs need the release keystore made by `scripts/android-keystore.sh`
+(`docs/ANDROID_RELEASE.md`). Add it as two secrets; the key uses the keystore's password:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | secret | `base64 < ~/.myvault-keys/myvault-release.jks` (one line) |
+| `ANDROID_KEYSTORE_PASSWORD` | secret | the keystore password |
+| `ANDROID_KEY_ALIAS` | variable, optional | the alias if it is not `myvault` |
+
+Android installs an update only when it is signed with the same key as the installed app,
+so the key must never change or be lost (back it up like the updater key).
 
 ### The updater key
 

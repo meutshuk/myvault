@@ -48,6 +48,14 @@ Outputs, under `src-tauri/gen/android/app/build/outputs/`:
 
 Check the signature with `apksigner verify --print-certs <apk>` (in the SDK's build-tools).
 
+## Releases from CI
+
+Pushing a `vX.Y.Z` tag builds the same signed APK and AAB in GitHub Actions and attaches
+them to the release (`docs/RELEASING.md`). It needs the two keystore secrets described
+there, and stops before building anything if they are missing. Nothing in CI has built
+Android yet, so the first tagged run is also the first test of that job: run it as a
+pre-release tag (`v0.2.0-rc.1`) first.
+
 ## Install and set up
 
 ```bash
