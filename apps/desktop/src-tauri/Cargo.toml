@@ -1,6 +1,6 @@
 [package]
 name = "myvault"
-version = "0.1.0"
+version = "0.1.1"
 description = "MyVault desktop — password manager with integrated SSH terminal"
 edition = "2021"
 
