@@ -77,10 +77,10 @@ stop and flag it; do not silently change architecture.
   and security invariants. Flag discrepancies instead of guessing.
 - Do not commit secrets or `.env` files; `.env.example` is the template.
 
-## Android app (Phase 7, planned)
+## Android app (Phase 7, built)
 
 Plan of record: `docs/PHASE7_MOBILE_PLAN.md`; trust boundary: the "Android app" section
-of `docs/SECURITY_MODEL.md`. Do not start a task until the owner has approved 7.0.
+of `docs/SECURITY_MODEL.md`. Built tasks 7.0 to 7.10; build and install steps are in `docs/ANDROID_RELEASE.md`.
 Invariants for this work, in addition to the ones above:
 
 - The autofill service never holds the vault and never puts a secret in a
