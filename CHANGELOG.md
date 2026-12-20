@@ -7,6 +7,8 @@ version).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
 First public release.
 
 ### Added
@@ -25,4 +27,18 @@ First public release.
 - Browser extension for Chrome, Brave, Edge and Firefox: sign in, offline unlock, popup,
   inline menu, fill, save and update prompts, one-time codes, cards and a password
   generator.
-- Android app (in progress): vault, item editor, generator and settings.
+- The desktop app updates itself from signed GitHub releases (Settings > Updates, with a check
+  at launch that can be turned off). Installing locks the vault.
+- Installers for macOS (Apple silicon and Intel), Linux and Windows. They are not code-signed by
+  Apple or Microsoft, so macOS asks for right-click > Open on the first launch and Windows
+  shows a SmartScreen notice.
+
+### Known limits of this build
+
+- It is built for one sync server on a private network (plain `http://`), so it only signs in
+  and syncs on that network. A build for a public server needs an `https://` URL in the release
+  settings (`docs/RELEASING.md`).
+
+### Not in this release
+
+- The Android app is not built or published yet.
