@@ -7,6 +7,12 @@ version).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-20
+
+### Fixed
+
+- Android: Settings > Security no longer shows a second scrollbar next to the screen's own.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
