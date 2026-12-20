@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# MyVault: the Tauri plugin is found by name and its commands and argument classes are read
+# by reflection, so none of it may be renamed or removed.
+-keep class com.myvault.plugin.** { *; }
+-keepclassmembers class com.myvault.plugin.** { *; }
+# Entry points the system starts by name.
+-keep class com.myvault.desktop.MyVaultAutofillService { *; }
+-keep class com.myvault.desktop.AutofillActivity { *; }
