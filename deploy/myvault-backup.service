@@ -1,0 +1,10 @@
+[Unit]
+Description=MyVault PostgreSQL backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Edit the path to where you cloned the repo, and the user that can run docker.
+WorkingDirectory=/opt/myvault
+ExecStart=/opt/myvault/deploy/backup.sh
