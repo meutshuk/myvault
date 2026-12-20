@@ -7,6 +7,19 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- Android app: vault, item editor, generator, settings, biometric unlock, autofill in
+  browsers, an SSH tab with a terminal, and locking when the app leaves the screen or the
+  screen turns off. Releases attach a signed APK and AAB.
+
+## [0.1.1] - 2026-12-20
+
+No user-visible changes. Published to check that an installed 0.1.0 finds this release and
+updates itself from inside the app.
+
+## [0.1.0] - 2026-12-19
+
 First public release.
 
 ### Added
@@ -25,5 +38,18 @@ First public release.
 - Browser extension for Chrome, Brave, Edge and Firefox: sign in, offline unlock, popup,
   inline menu, fill, save and update prompts, one-time codes, cards and a password
   generator.
-- Android app: vault, item editor, generator, settings, biometric unlock, autofill in
-  browsers, and locking when the app leaves the screen. Releases attach a signed APK and AAB.
+- The desktop app updates itself from signed GitHub releases (Settings > Updates, with a check
+  at launch that can be turned off). Installing locks the vault.
+- Installers for macOS (Apple silicon and Intel), Linux and Windows. They are not code-signed by
+  Apple or Microsoft, so macOS asks for right-click > Open on the first launch and Windows
+  shows a SmartScreen notice.
+
+### Known limits of this build
+
+- It is built for one sync server on a private network (plain `http://`), so it only signs in
+  and syncs on that network. A build for a public server needs an `https://` URL in the release
+  settings (`docs/RELEASING.md`).
+
+### Not in this release
+
+- The Android app is not built or published yet.

@@ -35,7 +35,7 @@ Pushing `vX.Y.Z` runs `.github/workflows/release.yml`:
    no update feed: people install the new APK over the old one.
 4. **extension** builds the Chrome and Firefox zips and the full-source archive Mozilla's
    reviewers need, and uploads them. Getting them into the stores: `docs/EXTENSION_PUBLISHING.md`.
-5. **publish** adds `SHA256SUMS.txt` and un-drafts the release. A tag with a suffix
+5. **publish** builds the updater feed `latest.json`, adds `SHA256SUMS.txt` and un-drafts the release. A tag with a suffix
    (`-rc.1`) becomes a pre-release and is never marked "latest".
 
 If any job fails the release stays a draft. Delete the draft and the tag, fix the cause and
@@ -79,11 +79,13 @@ public key and have people reinstall by hand.
 ### How a desktop update reaches people
 
 `tauri.release.conf.json` turns on signed updater bundles for release builds only (a plain local
-`tauri build` does not need the key). The desktop job uploads them with a signed `latest.json`.
-The app reads `releases/latest/download/latest.json`, so only the newest **non-pre-release**
-counts; an `-rc` tag never reaches anyone. The publish job checks that `latest.json` names this
-version, has a signed entry for macOS (both chips), Linux and Windows, and that each file is in
-the release, before it un-drafts the release.
+`tauri build` does not need the key). The desktop jobs upload the installers and the signed
+update files. The publish job then builds `latest.json` from them (`scripts/updater-feed.mjs`) and
+fails if macOS (both chips), Linux or Windows lacks an update file or signature, before it
+un-drafts the release. (tauri-action can write the file itself, but four parallel jobs overwrite
+each other's entries.) The app reads `releases/latest/download/latest.json`, so only the newest
+**non-pre-release** counts; an `-rc` tag never reaches anyone. Windows builds the NSIS installer
+only, because the MSI format cannot carry a pre-release version.
 
 The installers are not code-signed by Apple or Microsoft: macOS asks for right-click > Open
 on the first launch and Windows shows a SmartScreen notice.

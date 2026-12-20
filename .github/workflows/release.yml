@@ -122,9 +122,11 @@ jobs:
           - name: Linux
             os: ubuntu-22.04
             args: ""
+          # NSIS only: the MSI format rejects a pre-release version such as 0.1.0-rc.3, and the
+          # updater uses the NSIS installer anyway.
           - name: Windows
             os: windows-latest
-            args: ""
+            args: --bundles nsis
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -157,8 +159,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # MYVAULT_SYNC_URL (workflow env) is read by apps/desktop/src-tauri/build.rs.
-      # tauri.release.conf.json turns on the signed updater bundles (and so needs the key);
-      # tauri-action then uploads them with latest.json, the feed the app checks.
+      # tauri.release.conf.json turns on the signed updater bundles (and so needs the key).
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -168,6 +169,9 @@ jobs:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
           releaseId: ${{ needs.prepare.outputs.release_id }}
+          # latest.json is built once by the publish job: four jobs writing it in parallel lose
+          # each other's entries.
+          includeUpdaterJson: false
           args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
 
   android:
@@ -282,37 +286,43 @@ jobs:
             apps/extension/.output/*-firefox.zip "$RUNNER_TEMP"/src/*-sources.zip --clobber
 
   publish:
-    name: Checksums and publish
+    name: Update feed, checksums and publish
     needs: [prepare, desktop, android, extension]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download everything the jobs uploaded
+        run: |
+          mkdir assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets --pattern '*'
+          ls -l assets
+
+      # The feed the installed apps read. It fails if any platform's update file or signature
+      # is missing, so a half-built release is never published.
+      - name: Build and upload latest.json
+        env:
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .body > notes.md
+          rm -f assets/latest.json
+          node scripts/updater-feed.mjs "$TAG" "$GITHUB_REPOSITORY" assets notes.md > assets/latest.json
+          cat assets/latest.json
+          gh release upload "$TAG" assets/latest.json --repo "$GITHUB_REPOSITORY" --clobber
+
       - name: SHA256SUMS of everything uploaded
         run: |
-          mkdir assets && cd assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*'
+          cd assets
           rm -f SHA256SUMS.txt
           sha256sum -- * > ../SHA256SUMS.txt
           cat ../SHA256SUMS.txt
           gh release upload "$TAG" ../SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
-
-      - name: The update feed lists every platform and its files exist
-        run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
-          version="${TAG#v}"
-          test "$(jq -r .version feed/latest.json)" = "$version"
-          for platform in darwin-aarch64 darwin-x86_64 linux-x86_64 windows-x86_64; do
-            jq -e --arg p "$platform" '.platforms[$p] | (.url and .signature)' feed/latest.json >/dev/null \
-              || { echo "::error::latest.json has no signed entry for $platform"; exit 1; }
-          done
-          # Each URL must point at a file of this release (the URLs are only live after publishing).
-          jq -r '.platforms[].url' feed/latest.json | while read -r url; do
-            name="${url##*/}"
-            grep -q -F -- "$name" <(cd assets && ls) || { echo "::error::$name is in latest.json but not in the release"; exit 1; }
-            case "$url" in "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/"*) ;; *) echo "::error::Unexpected feed URL $url"; exit 1 ;; esac
-          done
 
       - name: Publish
         run: |
