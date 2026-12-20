@@ -1,6 +1,6 @@
 [package]
 name = "myvault-wasm"
-version = "0.1.1"
+version = "0.2.0"
 description = "WebAssembly bindings of myvault-core for the browser extension"
 edition = "2021"
 
