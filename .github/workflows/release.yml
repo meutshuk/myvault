@@ -180,7 +180,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-      - run: cargo install wasm-pack --locked
+      # Same step as ci.yml. `cargo install` fails here: both workflows have a job called
+      # `extension`, so they share one rust-cache entry, and CI's holds a wasm-pack binary.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
 
       - run: pnpm install --frozen-lockfile
 
