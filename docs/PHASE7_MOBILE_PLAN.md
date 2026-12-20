@@ -294,8 +294,8 @@ screenshots are black, every plugin command name is still in the dex, and the ap
 renders with no crash. The release app was not driven through unlock, biometric and autofill
 (its window cannot be captured and the webview cannot be inspected); those were run on the
 debug build, which differs only in the flags above and R8.
-The application id stays `com.myvault.desktop` (see `docs/ANDROID_RELEASE.md`, "Package
-name"); renaming is an open decision. The release workflow does not build Android.
+The Android application id is now `com.myvault.app` (see `docs/ANDROID_RELEASE.md`,
+"Package name"); the namespace and the Tauri identifier are unchanged.
 
 ## Verification
 

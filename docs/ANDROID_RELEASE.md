@@ -77,7 +77,9 @@ Autofill**, restart, then Settings, Autofill services, **Autofill using another 
 
 ## Package name
 
-The Android application id is `com.myvault.desktop`, shared with the desktop identifier.
-Changing it means regenerating `gen/android` (the Kotlin package moves with it) and every
-phone that chose MyVault as its autofill service would have to choose it again, so decide
-before the first public release.
+The Android application id is `com.myvault.app` (`applicationId` in
+`gen/android/app/build.gradle.kts`). The Kotlin namespace stays `com.myvault.desktop`, and
+so does the Tauri identifier, because that names the desktop's data folder and changing it
+would hide existing desktop vaults. A build from before the rename (`com.myvault.desktop`)
+is a different app to Android: uninstall it, and choose MyVault as the autofill service
+again. It was changed before any public release, so no one else has to do this.
