@@ -13,6 +13,7 @@ use crate::vault::VaultSession;
 const META_SETTINGS: &str = "settings";
 const MIN_AUTO_LOCK_SECS: u64 = 30;
 const MAX_AUTO_LOCK_SECS: u64 = 86_400;
+const MAX_BACKGROUND_LOCK_SECS: u64 = 3_600;
 const MIN_CLIPBOARD_SECS: u64 = 5;
 const MAX_CLIPBOARD_SECS: u64 = 300;
 const MIN_AUTO_SYNC_SECS: u64 = 15;
@@ -28,6 +29,14 @@ pub struct Settings {
     /// device's IP address; turning this off stops it.
     #[serde(default = "default_auto_update_check")]
     pub auto_update_check: bool,
+    /// Phone: lock after the app has been out of sight this long (0 = never). The screen
+    /// turning off always locks. Not used on the desktop.
+    #[serde(default = "default_background_lock_secs")]
+    pub background_lock_secs: u64,
+}
+
+fn default_background_lock_secs() -> u64 {
+    60
 }
 
 fn default_auto_sync_secs() -> u64 {
@@ -45,6 +54,7 @@ impl Default for Settings {
             clipboard_clear_secs: 45,
             auto_sync_secs: default_auto_sync_secs(),
             auto_update_check: default_auto_update_check(),
+            background_lock_secs: default_background_lock_secs(),
         }
     }
 }
@@ -56,6 +66,7 @@ impl Settings {
         if !(MIN_AUTO_LOCK_SECS..=MAX_AUTO_LOCK_SECS).contains(&self.auto_lock_secs)
             || !(MIN_CLIPBOARD_SECS..=MAX_CLIPBOARD_SECS).contains(&self.clipboard_clear_secs)
             || !auto_sync_ok
+            || self.background_lock_secs > MAX_BACKGROUND_LOCK_SECS
         {
             return Err(crate::error::AppError::InvalidInput);
         }
@@ -176,6 +187,25 @@ mod tests {
     }
 
     #[test]
+    fn background_lock_defaults_to_a_minute_and_is_bounded() {
+        let old = r#"{"auto_lock_secs":300,"clipboard_clear_secs":45,"auto_sync_secs":60}"#;
+        let settings: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(settings.background_lock_secs, 60);
+        for ok in [0, 1, 60, 3_600] {
+            let s = Settings {
+                background_lock_secs: ok,
+                ..Settings::default()
+            };
+            assert!(s.validate().is_ok(), "{ok}");
+        }
+        let too_long = Settings {
+            background_lock_secs: 3_601,
+            ..Settings::default()
+        };
+        assert!(too_long.validate().is_err());
+    }
+
+    #[test]
     fn settings_defaults_are_valid() {
         assert!(Settings::default().validate().is_ok());
     }
@@ -226,6 +256,7 @@ mod tests {
             clipboard_clear_secs: 30,
             auto_sync_secs: 90,
             auto_update_check: false,
+            background_lock_secs: 300,
         };
         save_settings(&conn, &custom).unwrap();
         assert_eq!(load_settings(&conn).unwrap(), custom);

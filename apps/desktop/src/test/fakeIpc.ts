@@ -100,6 +100,7 @@ export function resetFakeApi() {
     clipboard_clear_secs: 45,
     auto_sync_secs: 60,
     auto_update_check: true,
+    background_lock_secs: 60,
   });
   fakeApi.appVersion.mockResolvedValue("0.1.0");
   fakeApi.updateCheck.mockResolvedValue(null);
