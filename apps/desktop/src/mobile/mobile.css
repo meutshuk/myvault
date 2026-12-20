@@ -50,8 +50,14 @@
   min-height: 0;
 }
 
-/* A screen that scrolls on its own, so a list under an open item keeps its place */
+/*
+ * A screen that scrolls on its own, so a list under an open item keeps its place. It is
+ * positioned so that hidden helpers (.visually-hidden is position: absolute) stay inside the
+ * area that scrolls; otherwise they sit against .m-screen, stretch the page past the window
+ * and it scrolls as a whole next to the pane's own scrollbar.
+ */
 .m-pane {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
