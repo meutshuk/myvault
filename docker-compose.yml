@@ -1,13 +1,76 @@
 name: myvault
 
+# Operator stack: API + PostgreSQL + Cloudflare Tunnel.
+#
+# `db` and `cloudflared` are profiles so each can be left out. .env.example sets
+# COMPOSE_PROFILES=db,tunnel, which runs everything. To use your own PostgreSQL,
+# drop `db` from COMPOSE_PROFILES and set DATABASE_URL. To publish the API some other
+# way (reverse proxy, LAN), drop `tunnel`.
+
 services:
   api:
     build: ./apps/server
     restart: unless-stopped
+    # Everything in .env (SMTP, TRUST_PROXY, rate limits, ...) reaches the app, not just
+    # the variables listed below. `environment` wins over `env_file` on a clash.
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://myvault:${POSTGRES_PASSWORD:-}@db:5432/myvault}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       MAX_ATTACHMENT_BYTES: ${MAX_ATTACHMENT_BYTES:-10485760}
       ATTACHMENT_QUOTA_BYTES: ${ATTACHMENT_QUOTA_BYTES:-104857600}
+      # Production default: never print sign-up codes to the logs. Without SMTP,
+      # registration then fails closed instead of leaking codes.
+      DEV_CONSOLE_MAILER: ${DEV_CONSOLE_MAILER:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
     ports:
       - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  db:
+    profiles: [db]
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: myvault
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: myvault
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # An empty POSTGRES_PASSWORD makes the postgres image refuse to start (set it in .env).
+    # No `ports`: only the api container can reach it, over the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U myvault -d myvault"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    # Remotely managed tunnel: the public hostname (sync.example.com -> http://api:8000)
+    # is configured in the Cloudflare Zero Trust dashboard. No inbound ports are opened.
+    # An empty CLOUDFLARE_TUNNEL_TOKEN makes cloudflared exit with an error (set it in .env).
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
