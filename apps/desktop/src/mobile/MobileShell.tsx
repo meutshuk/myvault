@@ -255,7 +255,8 @@ export function MobileShell({ settings = null, onSettingsChanged, onLocked }: Pr
         ))}
       </main>
 
-      <TabBar active={state.tab} onSelect={selectTab} />
+      {/* A terminal wants the whole screen; the back arrow in the app bar leaves it. */}
+      {!(state.tab === "ssh" && openSessionId !== null) && <TabBar active={state.tab} onSelect={selectTab} />}
 
       {ssh.hostKeyPrompt && (
         <HostKeyDialog

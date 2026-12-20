@@ -112,6 +112,17 @@ describe("SSH tab", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("42 ms"));
   });
 
+  it("gives a session the whole screen and brings the tabs back on the list", async () => {
+    await openSshTab();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect to prod-eu-1" }));
+    await screen.findByTestId("terminal-s1");
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+  });
+
   it("shows why a connection could not start and stays on the list", async () => {
     fakeApi.sshConnect.mockRejectedValue(new Error("No saved sign-in for this server"));
     await openSshTab();
@@ -125,6 +136,7 @@ describe("SSH tab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Connect to prod-eu-1" }));
     await screen.findByTestId("terminal-s1");
 
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     fireEvent.click(screen.getByRole("button", { name: "Generator" }));
     expect(screen.getByTestId("terminal-s1")).not.toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "SSH" }));
