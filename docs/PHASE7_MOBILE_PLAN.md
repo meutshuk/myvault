@@ -14,10 +14,11 @@
 | 7.7 biometric unlock | `feature/android-biometric-unlock` | built and run on the emulator; awaiting review |
 | 7.8 autofill matching core | `feature/autofill-matching` | built and run on the emulator; awaiting review |
 | 7.9 Android AutofillService | `feature/android-autofill` | built and run on the emulator in Chrome; awaiting review |
-| 7.10 release build | `chore/android-release` | todo |
+| 7.10 release build | `chore/android-release` | built and merged |
+| 7.11 lock on background and screen off | `feature/android-background-lock` | built; awaiting phase review |
 
 Phase 6 is the browser extension, so the phone work is Phase 7. Later phases, only
-when the owner asks: **8** SSH tab on Android, **9** iOS.
+when the owner asks: **8** SSH tab on Android (`docs/PHASE8_SSH_ANDROID_PLAN.md`), **9** iOS.
 
 ## Context
 
@@ -281,6 +282,20 @@ from the desktop updater, now allowed on Android, and two test settings objects 
 **7.10 Release build.** Signed APK/AAB with a local keystore kept out of git,
 `FLAG_SECURE` on every vault screen, `allowBackup="false"`, install notes in the
 README. **Phase gate review.**
+
+Built as: `android:allowBackup="false"`; `FLAG_SECURE` on `MainActivity` in release builds
+(debug builds stay capturable, a deliberate choice so the app can be inspected); R8 on, with
+keep rules for the plugin package and the two autofill entry points; signing from
+`gen/android/keystore.properties` (git-ignored), made by `scripts/android-keystore.sh` with the
+key outside the repository. Steps are in `docs/ANDROID_RELEASE.md` and the README. Checked
+with a release APK (16.8 MB) and AAB signed with a throwaway key: `apksigner verify` passes,
+the manifest has no `debuggable` and `allowBackup=false`, the window reports `SECURE` and
+screenshots are black, every plugin command name is still in the dex, and the app starts and
+renders with no crash. The release app was not driven through unlock, biometric and autofill
+(its window cannot be captured and the webview cannot be inspected); those were run on the
+debug build, which differs only in the flags above and R8.
+The Android application id is now `com.myvault.app` (see `docs/ANDROID_RELEASE.md`,
+"Package name"); the namespace and the Tauri identifier are unchanged.
 
 ## Verification
 

@@ -14,7 +14,7 @@ import { AuthLayout, RecoveryKeyLink } from "./AuthLayout";
 type Props = {
   onUnlocked: () => void;
   /** Why the vault locked, when it happened in this run of the app. */
-  lockReason?: "idle" | "manual" | null;
+  lockReason?: "idle" | "manual" | "background" | "screen_off" | null;
   autoLockSecs?: number;
 };
 
@@ -116,6 +116,15 @@ export function LockScreen({ onUnlocked, lockReason = null, autoLockSecs }: Prop
             {autoLockSecs
               ? `Locked after ${formatDuration(autoLockSecs)} idle. Any open SSH sessions were ended.`
               : "Locked after a period of inactivity. Any open SSH sessions were ended."}
+          </p>
+        )}
+
+        {(lockReason === "background" || lockReason === "screen_off") && (
+          <p className="notice auth-reason" role="status">
+            <Icon name="lock" />
+            {lockReason === "screen_off"
+              ? "Locked when the screen turned off."
+              : "Locked because MyVault was out of sight."}
           </p>
         )}
 

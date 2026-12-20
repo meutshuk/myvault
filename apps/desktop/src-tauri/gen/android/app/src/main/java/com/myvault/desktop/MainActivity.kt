@@ -2,6 +2,7 @@ package com.myvault.desktop
 
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -9,6 +10,12 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Every screen is a vault screen: keep them out of screenshots, screen recordings and the
+    // recents thumbnail. Debug builds stay capturable so the app can be inspected while
+    // developing.
+    if (!BuildConfig.DEBUG) {
+      window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+    }
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
   }

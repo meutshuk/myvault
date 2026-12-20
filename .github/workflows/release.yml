@@ -11,6 +11,9 @@ name: Release
 #                                        for a private-network host; scripts/sync-url.mjs)
 #   secret   TAURI_SIGNING_PRIVATE_KEY   the updater key (apps/desktop updates are signed with it)
 #   secret   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#   secret   ANDROID_KEYSTORE_BASE64     the Android release keystore, base64 (docs/ANDROID_RELEASE.md)
+#   secret   ANDROID_KEYSTORE_PASSWORD   its password (the key uses the same one)
+#   variable ANDROID_KEY_ALIAS           optional, defaults to "myvault"
 on:
   push:
     tags: ["v*"]
@@ -56,6 +59,16 @@ jobs:
         run: |
           if [ -z "$KEY" ] || [ -z "$KEY_PASSWORD" ]; then
             echo "::error::Set the secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Installed apps only accept updates signed with that key."
+            exit 1
+          fi
+
+      - name: Android signing key is set
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Set the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD (docs/ANDROID_RELEASE.md). An unsigned APK cannot be installed or updated."
             exit 1
           fi
 
@@ -161,6 +174,80 @@ jobs:
           includeUpdaterJson: false
           args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
 
+  android:
+    name: Android (signed APK and AAB)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install the NDK
+        run: |
+          sdkmanager "ndk;28.2.13676358"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+
+      - run: pnpm install --frozen-lockfile
+
+      # The keystore is written next to the Gradle project, where the build reads
+      # keystore.properties (git-ignored). It is deleted when the job ends with the runner.
+      - name: Write the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS || 'myvault' }}
+        run: |
+          dir=apps/desktop/src-tauri/gen/android
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/myvault-release.jks"
+          umask 077
+          {
+            echo "storeFile=$RUNNER_TEMP/myvault-release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > "$dir/keystore.properties"
+
+      # MYVAULT_SYNC_URL (workflow env) is read by apps/desktop/src-tauri/build.rs.
+      - name: Build
+        working-directory: apps/desktop
+        run: pnpm tauri android build --apk --aab --target aarch64
+
+      - name: Check the APK is signed and is the right app
+        run: |
+          apk=$(ls apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk)
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump badging "$apk" | grep -q "^package: name='com.myvault.app'"
+
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          out=apps/desktop/src-tauri/gen/android/app/build/outputs
+          cp "$(ls $out/apk/universal/release/*.apk)" "myvault-${TAG#v}-android.apk"
+          cp "$(ls $out/bundle/universalRelease/*.aab)" "myvault-${TAG#v}-android.aab"
+          gh release upload "$TAG" "myvault-${TAG#v}-android.apk" "myvault-${TAG#v}-android.aab" --clobber
+
   extension:
     name: Browser extension (Chrome and Firefox zips)
     needs: prepare
@@ -180,7 +267,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-      - run: cargo install wasm-pack --locked
+      # Same step as ci.yml. `cargo install` fails here: both workflows have a job called
+      # `extension`, so they share one rust-cache entry, and CI's holds a wasm-pack binary.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
 
       - run: pnpm install --frozen-lockfile
 
@@ -200,7 +291,7 @@ jobs:
 
   publish:
     name: Update feed, checksums and publish
-    needs: [prepare, desktop, extension]
+    needs: [prepare, desktop, android, extension]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

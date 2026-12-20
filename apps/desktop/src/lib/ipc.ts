@@ -195,6 +195,8 @@ export type Settings = {
   auto_sync_secs: number;
   /** Look for a newer version at launch (desktop). */
   auto_update_check: boolean;
+  /** Phone: lock after the app has been out of sight this long (0 = never). */
+  background_lock_secs: number;
 };
 
 /** A newer version the signed release feed offers. */
@@ -450,8 +452,11 @@ export const api = {
   ) => invoke<ImportSummary>("vault_import", { format, content, passphrase }),
 };
 
-export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {
-  return listen("vault-locked", () => handler());
+/** Why the vault locked on its own: the idle timer, the app out of sight, or the screen off. */
+export type LockCause = "idle" | "background" | "screen_off";
+
+export function onVaultLocked(handler: (cause: LockCause) => void): Promise<UnlistenFn> {
+  return listen<LockCause | null>("vault-locked", (event) => handler(event.payload ?? "idle"));
 }
 
 export function onVaultLoggedOut(

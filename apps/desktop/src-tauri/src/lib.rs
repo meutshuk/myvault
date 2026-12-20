@@ -7,6 +7,7 @@ mod crypto;
 mod device_unlock;
 mod error;
 mod impex;
+mod lifecycle;
 mod logging;
 mod recovery;
 mod ssh;
@@ -245,12 +246,12 @@ pub fn run() {
                 let auto_lock_secs = state.settings().auto_lock_secs;
                 let unlocked = state.vault().is_unlocked();
                 if unlocked && auto_lock_secs > 0 && state.idle_for().as_secs() >= auto_lock_secs {
-                    state.vault().lock();
-                    state.ssh().disconnect_all();
-                    logging::event("vault-locked");
-                    let _ = handle.emit("vault-locked", ());
+                    lock_vault(&handle, "idle");
                 }
             });
+
+            #[cfg(target_os = "android")]
+            watch_app_in_view(app.handle().clone());
 
             let sync_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -296,6 +297,53 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Locks the vault and tells the page why (`idle`, `background` or `screen_off`).
+fn lock_vault(handle: &tauri::AppHandle, reason: &str) {
+    let state = handle.state::<AppState>();
+    state.vault().lock();
+    state.ssh().disconnect_all();
+    logging::event("vault-locked");
+    let _ = handle.emit("vault-locked", reason);
+}
+
+/// Phone only: locks the vault when the screen turns off or the app has been out of sight
+/// longer than the setting. The plugin does the timing and keeps the screen covered on
+/// return until this has locked; see `lifecycle.rs`.
+#[cfg(target_os = "android")]
+fn watch_app_in_view(handle: tauri::AppHandle) {
+    use tauri_plugin_myvault_android::MyVaultAndroidExt;
+
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let (limit_secs, unlocked) = {
+            let state = handle.state::<AppState>();
+            let limit = state.settings().background_lock_secs;
+            let unlocked = state.vault().is_unlocked();
+            (limit, unlocked)
+        };
+        let limit_ms = if limit_secs == 0 {
+            -1
+        } else {
+            (limit_secs * 1000) as i64
+        };
+        let Ok(native) = handle.myvault_android().lifecycle_state(limit_ms, unlocked) else {
+            continue;
+        };
+        let life = lifecycle::Lifecycle {
+            must_lock: native.must_lock,
+            backgrounded_ms: native.backgrounded_ms,
+        };
+        if unlocked {
+            if let Some(reason) = lifecycle::decide(&life, limit_secs) {
+                lock_vault(&handle, reason.as_str());
+            }
+        }
+        if life.must_lock.is_some() {
+            let _ = handle.myvault_android().lifecycle_locked();
+        }
+    });
 }
 
 #[cfg(test)]

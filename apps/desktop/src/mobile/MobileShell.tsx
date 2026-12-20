@@ -6,6 +6,8 @@ import { api, type ItemPayload, type ItemType, type Settings } from "../lib/ipc"
 import { CategoryDrawer } from "./CategoryDrawer";
 import { EditorScreen, type EditTarget } from "./EditorScreen";
 import { GeneratorScreen } from "./GeneratorScreen";
+import { HostKeyDialog } from "../features/ssh/HostKeyDialog";
+import { useSessions } from "../features/terminal/useSessions";
 import { ItemScreen } from "./ItemScreen";
 import {
   EDITOR_ROUTE_ID,
@@ -16,11 +18,15 @@ import {
   itemRoute,
   pickerRoute,
   settingsRoute,
+  sessionIdOf,
+  sessionRoute,
   settingsSectionOf,
   useMobileNav,
 } from "./navigation";
 import { NewItemScreen } from "./NewItemScreen";
+import { SessionScreen } from "./SessionScreen";
 import { SettingsScreen } from "./SettingsScreen";
+import { SshScreen } from "./SshScreen";
 import { TabBar } from "./TabBar";
 import { useBackButton } from "./useBackButton";
 import { useVaultItems } from "./useVaultItems";
@@ -55,6 +61,10 @@ export function MobileShell({ settings = null, onSettingsChanged, onLocked }: Pr
   const [view, setView] = useState<ItemView>({ filter: "all", folderId: null, query: "" });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [target, setTarget] = useState<EditTarget | null>(null);
+  // Sessions live here, above the tabs, so changing tab does not drop a connection.
+  const ssh = useSessions();
+  const [starting, setStarting] = useState<string | null>(null);
+  const [sshError, setSshError] = useState<string | null>(null);
 
   const current = state.stack[state.stack.length - 1];
   const itemId = itemIdOf(current);
@@ -62,6 +72,7 @@ export function MobileShell({ settings = null, onSettingsChanged, onLocked }: Pr
   const editing = current.id === EDITOR_ROUTE_ID && target !== null;
   // An item's name can change after the route was pushed, so the bar reads the live one.
   const title = (itemId && data.items.find((entry) => entry.id === itemId)?.name) || current.title;
+  const openSessionId = sessionIdOf(current);
   const showBack = state.stack.length > 1;
   const onVaultRoot = state.tab === "vault" && !showBack;
 
@@ -93,6 +104,36 @@ export function MobileShell({ settings = null, onSettingsChanged, onLocked }: Pr
     // A new item leaves the picker behind and opens; an edit just returns to its item.
     if (wasNew) show([itemRoute(savedId, "")]);
     else back();
+  };
+
+  const hosts = data.items.filter((entry) => entry.item_type === "ssh_host");
+
+  const connect = async (host: { id: string; name: string }) => {
+    setSshError(null);
+    setStarting(host.id);
+    try {
+      const id = await ssh.connect(host);
+      push(sessionRoute(id, host.name));
+    } catch (err) {
+      setSshError(err instanceof Error ? err.message : "Could not start the connection.");
+    } finally {
+      setStarting(null);
+    }
+  };
+
+  const reconnect = async (id: string, title: string) => {
+    try {
+      const next = await ssh.reconnect(id);
+      if (next) show([sessionRoute(next, title)]);
+    } catch (err) {
+      setSshError(err instanceof Error ? err.message : "Could not start the connection.");
+      back();
+    }
+  };
+
+  const closeSession = (id: string) => {
+    ssh.close(id);
+    back();
   };
 
   const saveSettings = async (next: Settings) => {
@@ -172,6 +213,19 @@ export function MobileShell({ settings = null, onSettingsChanged, onLocked }: Pr
             )}
           </>
         )}
+        {state.tab === "ssh" && (
+          <>
+            <SshScreen
+              hosts={hosts}
+              sessions={ssh.sessions}
+              hidden={openSessionId !== null}
+              starting={starting}
+              error={sshError}
+              onConnect={(host) => void connect(host)}
+              onOpenSession={(session) => push(sessionRoute(session.id, session.title))}
+            />
+          </>
+        )}
         {state.tab === "settings" && (
           <SettingsScreen
             section={settingsSectionOf(current)}
@@ -184,9 +238,35 @@ export function MobileShell({ settings = null, onSettingsChanged, onLocked }: Pr
           />
         )}
         {state.tab === "generator" && <GeneratorScreen clearSecs={settings?.clipboard_clear_secs ?? DEFAULT_CLEAR_SECS} />}
+        {/* Mounted whatever the tab, so a terminal keeps its scrollback while you are elsewhere. */}
+        {ssh.sessions.map((session) => (
+          <SessionScreen
+            key={session.id}
+            session={session}
+            visible={state.tab === "ssh" && openSessionId === session.id}
+            onData={ssh.write}
+            onResize={ssh.resize}
+            registerWriter={ssh.registerWriter}
+            unregisterWriter={ssh.unregisterWriter}
+            onDisconnect={() => ssh.disconnect(session.id)}
+            onReconnect={() => void reconnect(session.id, session.title)}
+            onClose={() => closeSession(session.id)}
+          />
+        ))}
       </main>
 
-      <TabBar active={state.tab} onSelect={selectTab} />
+      {/* A terminal wants the whole screen; the back arrow in the app bar leaves it. */}
+      {!(state.tab === "ssh" && openSessionId !== null) && <TabBar active={state.tab} onSelect={selectTab} />}
+
+      {ssh.hostKeyPrompt && (
+        <HostKeyDialog
+          state={ssh.hostKeyPrompt}
+          hostId={ssh.sessions.find((session) => session.id === ssh.hostKeyPrompt?.prompt.session_id)?.hostId}
+          hostName={ssh.sessions.find((session) => session.id === ssh.hostKeyPrompt?.prompt.session_id)?.title}
+          onRespond={(accept, remember) => void ssh.respondHostKey(accept, remember)}
+          onDismiss={ssh.clearHostKeyPrompt}
+        />
+      )}
 
       {drawerOpen && (
         <CategoryDrawer

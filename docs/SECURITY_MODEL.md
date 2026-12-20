@@ -360,8 +360,26 @@ every input to it is untrusted.
   sensitive on Android 13+ and cleared after 45 s, and no secret or form value in
   `logcat`.
 - **Locking.** The vault locks when the app goes to the background after a timeout
-  (default 1 minute, configurable), on screen lock and on sign-out. An unlock for
-  autofill follows the same timer.
+  (default 1 minute; right away, 1, 5 or 15 minutes, or never) and on sign-out. The
+  screen turning off always locks, whatever the setting says, and so does the 5 minute
+  idle timer. An unlock for autofill follows the same timer. Built: the plugin keeps time
+  from the activity's stop (`SystemClock.elapsedRealtime`, so it counts while the phone
+  sleeps) and a receiver sees `ACTION_SCREEN_OFF`; Rust polls once a second, decides
+  (`lifecycle.rs`) and locks. If the person returns after the limit and the vault is
+  still open, an opaque cover hides the webview until Rust has locked and the lock
+  screen has drawn. Tested on the emulator and by unit tests; not tested on a phone
+  with a real lock-screen timeout.
+
+### SSH on the phone
+
+The SSH tab (Phase 8, `docs/PHASE8_SSH_ANDROID_PLAN.md`) adds no trust boundary. It uses the
+desktop's commands: `ssh_connect` takes a host item id only, keys stay in Rust, a new host
+key needs the person's confirmation, a changed one is a hard block, and every session ends
+when the vault locks (idle, background or screen off). The extra-keys row only turns taps
+into bytes (Esc, Ctrl+key, arrows) and sends them down the same `terminal_write` path as
+typing. Paste reads the clipboard with the webview's own API after a tap; nothing is ever
+copied out of a terminal, because clipboard writes stay in Rust and no command copies
+terminal output.
 
 ### Threats
 
@@ -383,6 +401,8 @@ every input to it is untrusted.
 - Plugin: `autofill_fill` result never appears in the webview IPC, the log or the
   intent extras
 - Device: password absent from `logcat` and screenshots; backgrounding locks
+- SSH: a screen-off lock ends the session on the server side too; a changed host key
+  blocks with nothing sent (both run on the emulator against a throwaway `sshd`)
 
 ## Desktop updates
 

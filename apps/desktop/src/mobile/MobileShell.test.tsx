@@ -13,6 +13,16 @@ vi.mock("@tauri-apps/api/app", () => ({
   exit: (code: number) => exit(code),
 }));
 
+// The shell listens for SSH events; in a test there is no Tauri to listen to.
+const sshListeners = vi.hoisted(() =>
+  Object.fromEntries(
+    ["Output", "Connected", "Latency", "Closed", "HostKeyUnknown", "HostKeyMismatch"].map((name) => [
+      `onSsh${name}`,
+      vi.fn().mockResolvedValue(() => {}),
+    ]),
+  ),
+);
+
 vi.mock("../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/ipc")>();
   const { fakeApi } = await import("../test/fakeIpc");
@@ -21,6 +31,7 @@ vi.mock("../lib/ipc", async (importOriginal) => {
     api: fakeApi,
     onSyncCompleted: vi.fn().mockResolvedValue(() => {}),
     onSyncFailed: vi.fn().mockResolvedValue(() => {}),
+    ...sshListeners,
   };
 });
 
@@ -196,7 +207,7 @@ describe("MobileShell item", () => {
   it("copies a field through the Rust core and returns to the list after a delete", async () => {
     fakeApi.itemCopyField.mockResolvedValue(undefined);
     fakeApi.itemDelete.mockResolvedValue(undefined);
-    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true }} onLocked={() => {}} />);
+    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true, background_lock_secs: 60 }} onLocked={() => {}} />);
     await screen.findByText("All items (3)");
     fireEvent.click(rows()[0] as HTMLElement);
     await screen.findByText("ops@acme.dev", { selector: ".value-main *, .value-main" }).catch(() => null);
@@ -291,7 +302,7 @@ describe("MobileShell add and edit", () => {
 describe("MobileShell generator", () => {
   it("makes a password on open, copies it through Rust, and makes another on request", async () => {
     fakeApi.generatorCopy.mockResolvedValue(undefined);
-    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true }} onLocked={() => {}} />);
+    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true, background_lock_secs: 60 }} onLocked={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Generator" }));
 
     expect(await screen.findByText("Xk9#generated-Pw")).toBeInTheDocument();
@@ -327,7 +338,7 @@ describe("MobileShell generator", () => {
 });
 
 describe("MobileShell settings", () => {
-  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: true };
+  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: true, background_lock_secs: 60 };
 
   it("lists the sections and opens one with a back arrow", async () => {
     render(<MobileShell settings={settings} onLocked={() => {}} />);
@@ -399,7 +410,7 @@ describe("MobileShell settings", () => {
 });
 
 describe("MobileShell biometric switch", () => {
-  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: false };
+  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: false, background_lock_secs: 60 };
   const off = { supported: true, enabled: false, usable: false, denied: null };
 
   async function openSecurity() {

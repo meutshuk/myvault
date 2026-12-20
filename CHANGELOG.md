@@ -7,6 +7,19 @@ version).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+### Added
+
+- Android app: vault, item editor, generator, settings, biometric unlock, autofill in
+  browsers, an SSH tab with a terminal, and locking when the app leaves the screen or the
+  screen turns off. Releases attach a signed APK and AAB.
+
+### Fixed
+
+- Desktop: the Settings screen no longer shows a second scrollbar, and the top bar stays in
+  place while you scroll.
+
 ## [0.1.1] - 2026-12-20
 
 No user-visible changes. Published to check that an installed 0.1.0 finds this release and

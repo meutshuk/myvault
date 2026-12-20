@@ -7,22 +7,122 @@ operating it centrally does not expose user data.
 The sync backend is a FastAPI service backed by PostgreSQL. It stores ciphertext
 plus structural metadata and can never decrypt a vault.
 
-The repo ships only the API container. Point it at a PostgreSQL server you run (a
-Proxmox VM, another host, or a managed instance).
+The compose file runs three containers: the API, PostgreSQL (named volume, never
+published) and `cloudflared`, which publishes the API on your own domain without
+opening any port on your router. Each of `db` and `tunnel` is a compose profile, so
+you can swap in your own PostgreSQL or your own reverse proxy instead.
 
-## Quick start
+## Quick start (mini PC + Cloudflare Tunnel)
+
+1. In Cloudflare, with your domain's DNS on Cloudflare: **Zero Trust > Networks >
+   Tunnels > Create a tunnel > Cloudflared**. On "Public hostname" add
+   `sync.example.com` (a name you will keep forever, see below) with service
+   `HTTP` and URL `api:8000`. Copy the tunnel token.
+2. On the mini PC (Docker with the compose plugin installed):
 
 ```bash
+git clone <your repo> /opt/myvault && cd /opt/myvault
 cp .env.example .env
-# set DATABASE_URL to your PostgreSQL server and a random JWT_SECRET
-#   openssl rand -base64 32
+chmod 600 .env
+#   openssl rand -base64 32          -> JWT_SECRET
+#   openssl rand -base64 24 | tr -d '/+='   -> POSTGRES_PASSWORD
+# also paste CLOUDFLARE_TUNNEL_TOKEN, and set the SMTP_* lines (sign-up emails a code)
 docker compose up -d --build
 ```
 
-The API applies database migrations on start (`alembic upgrade head`), then serves
-on port 8000. Check it with `curl http://<host>:8000/health`.
+3. From a phone on cellular data: `curl https://sync.example.com/health`.
+
+The API applies database migrations on start (`alembic upgrade head`). The `api`
+container publishes `127.0.0.1:8000` only, for local checks; the tunnel reaches it
+over the compose network.
+
+## Quick start (existing server with Dockhand, NPM and shared PostgreSQL)
+
+If the server already runs a shared PostgreSQL, Nginx Proxy Manager (NPM) and a
+Cloudflare Tunnel that sends your hostnames to NPM, run only the API with
+`docker-compose.shared.yml`. It joins the existing Docker network (default `backend`),
+publishes no port, and is reached as `myvault-api:8000`.
+
+1. **Database.** On the shared PostgreSQL create a limited role and database (not the
+   superuser):
+
+   ```sql
+   CREATE ROLE myvault LOGIN PASSWORD '<random>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   CREATE DATABASE myvault OWNER myvault;
+   REVOKE CONNECT ON DATABASE myvault FROM PUBLIC;
+   ```
+
+2. **Dockhand.** Create a stack from Git (this repository), compose file
+   `docker-compose.shared.yml`, and set these variables (secret: the first three):
+
+   | Variable | Value |
+   | --- | --- |
+   | `JWT_SECRET` | `openssl rand -base64 32` |
+   | `MYVAULT_DB_PASSWORD` | the role's password |
+   | `SMTP_PASSWORD` | your mail provider's key |
+   | `PUBLIC_BASE_URL` | `https://sync.example.com` |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`, `SMTP_STARTTLS` | your provider |
+
+   Optional: `SHARED_NETWORK` (default `backend`), `DB_HOST` (default `postgres`).
+   No `.env` file is needed; every setting is listed in the compose file.
+
+3. **NPM.** Add a proxy host `sync.example.com` -> scheme `http`, host `myvault-api`,
+   port `8000`. Leave SSL off if Cloudflare terminates TLS. NPM allows large uploads by
+   default (`client_max_body_size 2000m;` in its nginx.conf; check yours with
+   `docker exec npm grep -rn client_max_body_size /etc/nginx/nginx.conf`), so 10 MiB
+   attachments pass; add `client_max_body_size 12m;` under Advanced only if yours is lower.
+   If your tunnel sends `*.example.com` to NPM already, no tunnel change is needed.
+4. **Cloudflare.** Keep Cloudflare Access off this hostname: the apps cannot sign in
+   through it, and make sure no wildcard Access rule covers it.
+5. **Check.** `curl https://sync.example.com/health` from outside your network.
+
+The API applies its migrations on start.
+
+**Backups on this setup.** Run `deploy/backup.sh` from the host with
+`BACKUP_PG_CONTAINER=postgres` (see the script header). A layout that survives Dockhand
+redeploys, because the Dockhand clone is not a stable place for scripts:
+
+```bash
+apt install age
+install -d -m 700 /opt/myvault-backup /var/backups/myvault
+age-keygen -o key.txt          # copy key.txt OFF the server, then shred it here
+install -m 755 deploy/backup.sh /opt/myvault-backup/backup.sh
+# /opt/myvault-backup/backup.env (chmod 600):
+#   BACKUP_AGE_RECIPIENT=age1...   BACKUP_DIR=/var/backups/myvault   BACKUP_KEEP=14
+#   BACKUP_PG_CONTAINER=postgres   BACKUP_PG_USER=myvault   BACKUP_PG_DB=myvault
+#   BACKUP_PG_PASSWORD_FILE=/root/myvault-db-password
+```
+
+Use the units in `deploy/` with `Environment=BACKUP_ENV_FILE=/opt/myvault-backup/backup.env`
+and `ExecStart=/opt/myvault-backup/backup.sh`. Backups on the same disk do not survive
+that disk failing: set `BACKUP_UPLOAD_CMD` to copy them off the machine. Restore the
+newest file into a scratch Postgres at least once to prove it works:
+
+```bash
+docker run -d --name restore-test -e POSTGRES_PASSWORD=x postgres:17
+age -d -i key.txt /var/backups/myvault/myvault-<date>.sql.gz.age | gunzip \
+  | docker exec -i restore-test psql -U postgres -q
+```
+
+## Why the sync URL is baked into the apps
+
+The desktop app, the Android app and the browser extension are built with one fixed
+server address (`MYVAULT_SYNC_URL`) and never let a person type a different one. That
+is deliberate: an editable server address is a phishing vector (a person could be
+talked into pointing their vault at an attacker's server).
+
+What is fixed is the **hostname**, not the machine. `sync.example.com` is a DNS name
+you control, so you can move the backend to a new mini PC or a VPS by moving the
+tunnel, and no client needs a new build. Only losing the domain would. So: pick the
+hostname once, renew the domain for several years with auto-renew on, and use that
+name only for the sync API.
 
 ## Database
+
+With the `db` profile (the default in `.env.example`) the database and role are
+created for you from `POSTGRES_PASSWORD`; there is nothing to do. The rest of this
+section is only for **your own PostgreSQL server** (remove `db` from
+`COMPOSE_PROFILES`).
 
 Create a database and role for MyVault on your PostgreSQL server:
 
@@ -64,38 +164,64 @@ pnpm build
   `MYVAULT_SYNC_URL=http://<host>:8000`. Traffic is encrypted payloads plus
   bearer tokens, but it is still plain HTTP; prefer TLS.
 
-## Cloudflare Tunnel (home server)
+## Cloudflare Tunnel details
 
-No port-forwarding and no certificate setup: Cloudflare terminates TLS with a
-publicly trusted certificate, so the desktop app validates it out of the box.
-Keep the API on localhost (the default `API_BIND=127.0.0.1`) and point a tunnel
-at it:
+Cloudflare terminates TLS with a publicly trusted certificate, so the apps validate it
+out of the box, and nothing is forwarded on your router. Cloudflare sees only what the
+server stores (ciphertext, tokens), never a vault in plaintext.
+
+- Keep SSL/TLS mode on **Full** (the hop to `cloudflared` is inside the compose network).
+- `TRUST_PROXY=true` (the `.env.example` default) makes rate limits use the real client
+  IP from `CF-Connecting-IP`. Turn it off if the API is ever reachable without the tunnel.
+- Do not put Cloudflare Access on the sync hostname: the apps cannot sign in to it.
+- Optional: a Cloudflare rate-limiting rule on `/api/v1/auth/*` as a second layer.
+- The free plan accepts uploads up to 100 MB, above the 10 MiB attachment limit.
+
+Using your own reverse proxy instead of the tunnel: remove `tunnel` from
+`COMPOSE_PROFILES`, point the proxy at `127.0.0.1:8000` and build the apps with your
+`https://` URL. A tunnel you manage by file (`config.yml`) rather than by token works
+too, running `cloudflared` outside compose.
+
+## Running it on a mini PC
+
+The weak points of a single home machine are power, disk and updates, not the URL:
+
+- **Boots on its own.** BIOS "restore on AC power loss: power on"; Docker enabled at
+  boot (`systemctl enable docker`); the compose services use `restart: unless-stopped`.
+  Test it once by pulling the plug.
+- **Power and network.** A small UPS, wired Ethernet, a static LAN address.
+- **Updates.** `unattended-upgrades` (or your distro's equivalent) for the OS; for the
+  stack: `git pull && docker compose pull cloudflared db && docker compose up -d --build`.
+- **Access.** SSH keys only, password login off, no inbound firewall rules needed.
+- **Monitoring.** An external check (UptimeRobot, Better Stack) on
+  `https://sync.example.com/health`, so you hear about an outage before users do.
+- **Backups.** Below. One machine means one disk failure away from losing the server
+  copy of everyone's synced data; the apps keep local vaults, but do not rely on that.
+
+## Backups and restore
+
+`deploy/backup.sh` dumps the database, compresses it, encrypts it with
+[age](https://github.com/FiloSottile/age) and prunes old files; set it up once:
 
 ```bash
-cloudflared tunnel create myvault
-cloudflared tunnel route dns myvault vault.example.com
+sudo apt install age                      # or: brew install age
+age-keygen -o ~/myvault-backup.key        # keep this file OFF the mini PC
+# put the printed "age1..." public key in .env:  BACKUP_AGE_RECIPIENT=age1...
+# optional off-machine copy, e.g.:  BACKUP_UPLOAD_CMD='rclone copy "$1" b2:myvault-backups/'
+./deploy/backup.sh                        # try it by hand first
+sudo cp deploy/myvault-backup.{service,timer} /etc/systemd/system/   # edit the path in the .service
+sudo systemctl enable --now myvault-backup.timer
 ```
 
-`~/.cloudflared/config.yml`:
-
-```yaml
-tunnel: myvault
-credentials-file: /root/.cloudflared/<tunnel-id>.json
-ingress:
-  - hostname: vault.example.com
-    service: http://127.0.0.1:8000
-  - service: http_status:404
-```
+Restore into a fresh database (this drops and recreates the tables in the dump):
 
 ```bash
-cloudflared tunnel run myvault
+age -d -i ~/myvault-backup.key backups/myvault-<date>.sql.gz.age \
+  | gunzip | docker compose exec -T db psql -U myvault -d myvault -q
 ```
 
-Set `TRUST_PROXY=true` in `.env` so rate limits key on the real client IP
-(`CF-Connecting-IP`), then build the desktop app with
-`MYVAULT_SYNC_URL=https://vault.example.com`. If `cloudflared` runs on a separate
-container or VM from the API, point the tunnel at the API's LAN address instead
-and firewall it to the tunnel connector.
+Do a restore into a scratch database before you need it, and check that the row counts
+in `users` and `items` match. Keep at least one copy off the mini PC.
 
 ## Building the browser extension for your server
 
@@ -135,8 +261,8 @@ If you can read a password, hostname, or key in DBeaver, that is a bug — file 
 
 ```bash
 docker compose logs -f api          # API logs (never contain secrets)
-pg_dump -U myvault myvault > backup.sql   # run on the PostgreSQL host
-docker compose pull && docker compose up -d --build   # update
+./deploy/backup.sh                  # encrypted dump (see Backups and restore)
+git pull && docker compose pull && docker compose up -d --build   # update
 ```
 
 ## Migrations
@@ -179,10 +305,13 @@ IP is read from `CF-Connecting-IP` / `X-Forwarded-For`. Tune the defaults with
 `RATE_LIMIT_WINDOW_SECONDS`, or disable with `RATE_LIMIT_ENABLED=false`. Counters
 are in-memory: they reset on restart and are not shared across replicas.
 
-## Email verification (optional)
+## Email verification
 
-Off by default. Turn it on to require users to confirm their email before an
-account is created, and to allow master-password hints:
+On by default (`REQUIRE_EMAIL_VERIFICATION=true`): users confirm their email before an
+account is created, and master-password hints are allowed. That needs SMTP. Without it
+the compose file does not print codes to the logs (`DEV_CONSOLE_MAILER=false`), so
+sign-up fails closed. For local development, set `DEV_CONSOLE_MAILER=true` to read
+codes in `docker compose logs api`, or `REQUIRE_EMAIL_VERIFICATION=false`.
 
 ```
 REQUIRE_EMAIL_VERIFICATION=true

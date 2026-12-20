@@ -33,6 +33,11 @@ vault: Touch ID was considered and dropped (see `docs/PHASE5_PLAN.md`). See
 `docs/ARCHITECTURE.md` for the roadmap and `docs/SELF_HOSTING.md` for operating
 the backend.
 
+## Android
+
+The same app runs on Android with biometric unlock and an autofill service that fills
+logins in other apps and browsers. Build and install steps: `docs/ANDROID_RELEASE.md`.
+
 ## Stack
 
 Tauri 2 desktop (React 19 + TypeScript UI, Rust core, SQLite) with a

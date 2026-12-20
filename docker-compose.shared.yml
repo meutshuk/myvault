@@ -1,0 +1,64 @@
+name: myvault
+
+# MyVault API for a server that already runs shared infrastructure, such as a
+# Dockhand-managed home server: PostgreSQL and Nginx Proxy Manager (NPM) on an
+# existing Docker network, with a Cloudflare Tunnel already sending your hostnames to NPM.
+#
+# Only the API runs here. It publishes no port to the network: NPM reaches it as
+# myvault-api:8000, and the database is the `myvault` database on the shared Postgres.
+# For a self-contained stack with its own database and tunnel, use docker-compose.yml.
+#
+# Variables (Dockhand stack variables; mark the ones in the first line as secret):
+#   JWT_SECRET, MYVAULT_DB_PASSWORD, SMTP_PASSWORD   secret
+#   PUBLIC_BASE_URL, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_FROM, SMTP_STARTTLS
+#   SHARED_NETWORK (default: backend), DB_HOST (default: postgres)
+# Everything else has the same default as the server (see .env.example).
+# No .env file is needed: every setting is listed here so it reaches the container
+# whichever way the variables are supplied.
+
+services:
+  myvault-api:
+    build: ./apps/server
+    image: myvault-api:local
+    container_name: myvault-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://myvault:${MYVAULT_DB_PASSWORD:?set MYVAULT_DB_PASSWORD}@${DB_HOST:-postgres}:5432/myvault
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      # Behind NPM and the Cloudflare Tunnel: read the client IP from CF-Connecting-IP.
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      # Never print sign-up codes to the logs. Without SMTP, sign-up fails closed.
+      DEV_CONSOLE_MAILER: ${DEV_CONSOLE_MAILER:-false}
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:8000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      MAX_ATTACHMENT_BYTES: ${MAX_ATTACHMENT_BYTES:-10485760}
+      ATTACHMENT_QUOTA_BYTES: ${ATTACHMENT_QUOTA_BYTES:-104857600}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      RATE_LIMIT_AUTH: ${RATE_LIMIT_AUTH:-15}
+      RATE_LIMIT_REFRESH: ${RATE_LIMIT_REFRESH:-120}
+      RATE_LIMIT_DEFAULT: ${RATE_LIMIT_DEFAULT:-1200}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    cpus: 1.0
+    mem_limit: 512m
+    networks: [shared]
+
+networks:
+  shared:
+    external: true
+    name: ${SHARED_NETWORK:-backend}
