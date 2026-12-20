@@ -7,6 +7,11 @@ version).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
+No user-visible changes. Published to check that an installed 0.1.0 finds this release and
+updates itself from inside the app.
+
 ## [0.1.0] - 2026-12-19
 
 First public release.
