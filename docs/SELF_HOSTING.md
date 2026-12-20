@@ -67,14 +67,42 @@ publishes no port, and is reached as `myvault-api:8000`.
    No `.env` file is needed; every setting is listed in the compose file.
 
 3. **NPM.** Add a proxy host `sync.example.com` -> scheme `http`, host `myvault-api`,
-   port `8000`. In Advanced add `client_max_body_size 12m;` so 10 MiB attachments pass.
+   port `8000`. Leave SSL off if Cloudflare terminates TLS. NPM allows large uploads by
+   default (`client_max_body_size 2000m;` in its nginx.conf; check yours with
+   `docker exec npm grep -rn client_max_body_size /etc/nginx/nginx.conf`), so 10 MiB
+   attachments pass; add `client_max_body_size 12m;` under Advanced only if yours is lower.
    If your tunnel sends `*.example.com` to NPM already, no tunnel change is needed.
 4. **Cloudflare.** Keep Cloudflare Access off this hostname: the apps cannot sign in
    through it, and make sure no wildcard Access rule covers it.
 5. **Check.** `curl https://sync.example.com/health` from outside your network.
 
-The API applies its migrations on start. Back up the shared database with
-`deploy/backup.sh` using `BACKUP_PG_CONTAINER=postgres` (see the script header).
+The API applies its migrations on start.
+
+**Backups on this setup.** Run `deploy/backup.sh` from the host with
+`BACKUP_PG_CONTAINER=postgres` (see the script header). A layout that survives Dockhand
+redeploys, because the Dockhand clone is not a stable place for scripts:
+
+```bash
+apt install age
+install -d -m 700 /opt/myvault-backup /var/backups/myvault
+age-keygen -o key.txt          # copy key.txt OFF the server, then shred it here
+install -m 755 deploy/backup.sh /opt/myvault-backup/backup.sh
+# /opt/myvault-backup/backup.env (chmod 600):
+#   BACKUP_AGE_RECIPIENT=age1...   BACKUP_DIR=/var/backups/myvault   BACKUP_KEEP=14
+#   BACKUP_PG_CONTAINER=postgres   BACKUP_PG_USER=myvault   BACKUP_PG_DB=myvault
+#   BACKUP_PG_PASSWORD_FILE=/root/myvault-db-password
+```
+
+Use the units in `deploy/` with `Environment=BACKUP_ENV_FILE=/opt/myvault-backup/backup.env`
+and `ExecStart=/opt/myvault-backup/backup.sh`. Backups on the same disk do not survive
+that disk failing: set `BACKUP_UPLOAD_CMD` to copy them off the machine. Restore the
+newest file into a scratch Postgres at least once to prove it works:
+
+```bash
+docker run -d --name restore-test -e POSTGRES_PASSWORD=x postgres:17
+age -d -i key.txt /var/backups/myvault/myvault-<date>.sql.gz.age | gunzip \
+  | docker exec -i restore-test psql -U postgres -q
+```
 
 ## Why the sync URL is baked into the apps
 
