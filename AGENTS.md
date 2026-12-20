@@ -77,6 +77,14 @@ stop and flag it; do not silently change architecture.
   and security invariants. Flag discrepancies instead of guessing.
 - Do not commit secrets or `.env` files; `.env.example` is the template.
 
+## SSH on Android (Phase 8)
+
+Plan of record: `docs/PHASE8_SSH_ANDROID_PLAN.md`. The SSH tab lists `ssh_host` items and
+opens the desktop terminal (`features/terminal`) in `mobile/SessionScreen.tsx` with an
+extra-keys row. Plain typing on the soft keyboard goes through `softKeyboard.ts`, because
+xterm.js alone doubles and drops letters with Gboard. No new Rust or Kotlin, no new
+invariants; the desktop ones apply.
+
 ## Android app (Phase 7, built)
 
 Plan of record: `docs/PHASE7_MOBILE_PLAN.md`; trust boundary: the "Android app" section

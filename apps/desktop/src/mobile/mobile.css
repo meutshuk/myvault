@@ -585,3 +585,104 @@
     calc(var(--page-margin-mobile) + var(--safe-left));
   overflow-y: auto;
 }
+
+/* SSH: the sessions list reuses the rows above; a session fills the screen */
+.m-session {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: #080e18;
+}
+
+.m-session[hidden] {
+  display: none;
+}
+
+.m-session-bar {
+  color: #dde2f1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) calc(var(--page-margin-mobile) + var(--safe-right)) var(--space-2)
+    calc(var(--page-margin-mobile) + var(--safe-left));
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.m-session-status {
+  flex: 1;
+  font: 500 var(--text-sm) / 18px var(--font-ui);
+}
+
+.m-session-term {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.m-session-term .terminal-host {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+}
+
+.m-session-ended {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: rgba(8, 14, 24, 0.86);
+  text-align: center;
+}
+
+.m-session-ended-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* The row above the keyboard */
+.m-extra-keys {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px calc(var(--page-margin-mobile) + var(--safe-right)) 6px
+    calc(var(--page-margin-mobile) + var(--safe-left));
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface-container, #111827);
+  scrollbar-width: none;
+}
+
+.m-extra-keys::-webkit-scrollbar {
+  display: none;
+}
+
+.m-extra-key {
+  flex: none;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: inherit;
+  font: 500 var(--text-sm) / 1 var(--font-mono, monospace);
+}
+
+.m-extra-key:active {
+  background: var(--surface-container-high, rgba(255, 255, 255, 0.08));
+}
+
+.m-extra-key:disabled {
+  opacity: 0.4;
+}
+
+.m-extra-key.is-armed {
+  background: var(--primary, #9acee3);
+  border-color: var(--primary, #9acee3);
+  color: var(--on-primary, #003543);
+}

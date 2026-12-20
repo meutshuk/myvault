@@ -18,7 +18,7 @@
 | 7.11 lock on background and screen off | `feature/android-background-lock` | built; awaiting phase review |
 
 Phase 6 is the browser extension, so the phone work is Phase 7. Later phases, only
-when the owner asks: **8** SSH tab on Android, **9** iOS.
+when the owner asks: **8** SSH tab on Android (`docs/PHASE8_SSH_ANDROID_PLAN.md`), **9** iOS.
 
 ## Context
 

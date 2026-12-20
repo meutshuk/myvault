@@ -4,12 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { TabBar } from "./TabBar";
 
 describe("TabBar", () => {
-  it("lists the three tabs and marks the active one", () => {
+  it("lists the four tabs and marks the active one", () => {
     render(<TabBar active="generator" onSelect={() => {}} />);
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generator" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Vault" })).not.toHaveAttribute("aria-current");
-    expect(screen.queryByRole("button", { name: "SSH" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "SSH" })).toBeInTheDocument();
   });
 
   it("reports the tab that was tapped", () => {

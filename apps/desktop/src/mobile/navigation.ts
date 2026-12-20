@@ -1,12 +1,13 @@
 import { useCallback, useReducer } from "react";
 
-/** The bottom tabs. The SSH tab joins them in Phase 8. */
-export type Tab = "vault" | "generator" | "settings";
+/** The bottom tabs. */
+export type Tab = "vault" | "ssh" | "generator" | "settings";
 
-export const TABS: readonly Tab[] = ["vault", "generator", "settings"];
+export const TABS: readonly Tab[] = ["vault", "ssh", "generator", "settings"];
 
 export const TAB_TITLES: Record<Tab, string> = {
   vault: "Vault",
+  ssh: "SSH",
   generator: "Generator",
   settings: "Settings",
 };
@@ -36,6 +37,18 @@ export function itemRoute(id: string, title: string): Route {
 /** The item a route shows, or null for any other screen. */
 export function itemIdOf(route: Route): string | null {
   return route.id.startsWith(ITEM_PREFIX) ? route.id.slice(ITEM_PREFIX.length) : null;
+}
+
+const SESSION_PREFIX = "session:";
+
+/** The terminal for one SSH session, opened from the SSH tab. */
+export function sessionRoute(id: string, title: string): Route {
+  return { id: `${SESSION_PREFIX}${id}`, title };
+}
+
+/** The session a route shows, or null for any other screen. */
+export function sessionIdOf(route: Route): string | null {
+  return route.id.startsWith(SESSION_PREFIX) ? route.id.slice(SESSION_PREFIX.length) : null;
 }
 
 export type SettingsSection = "security" | "account" | "transfer";
