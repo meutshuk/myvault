@@ -28,7 +28,12 @@ session, and so does the new background lock (`docs/SECURITY_MODEL.md`, "Locking
   symbols a phone keyboard hides (`| ~ / - _`). Ctrl and Alt are one-shot toggles that
   turn the next typed key into its control code. The mapping is a pure function with tests.
 - **Paste** from the clipboard goes through the terminal's own paste path (xterm
-  bracketed paste), a button in the row. Copy out of a terminal is long-press selection.
+  bracketed paste), a button in the row. **Copy out of a terminal is not built**: xterm.js
+  has no touch selection, and clipboard writes must stay in Rust, so it would need a new
+  command. Left for later if wanted.
+- **Soft-keyboard typing needs its own path** (`softKeyboard.ts`). Found on the emulator:
+  xterm.js alone doubled and dropped letters with Gboard (`ls /tmp` became `ls /tmmpmpp`).
+  Plain `insertText` is now sent directly; composition is left to xterm.
 - **No new Rust or Kotlin.** If the commands turn out not to work on the emulator, that is
   fixed in this phase, not worked around in JS.
 
@@ -38,8 +43,8 @@ session, and so does the new background lock (`docs/SECURITY_MODEL.md`, "Locking
 | --- | --- | --- |
 | 8.0 this plan | `docs/phase8-ssh-plan` | built |
 | 8.1 SSH tab: hosts, sessions, connect, host-key dialog | `feature/android-ssh-tab` | built |
-| 8.2 phone terminal: fit, keyboard resize, extra keys, paste | `feature/android-ssh-terminal` | |
-| 8.3 emulator check against a local sshd, docs, review | (with 8.2) | |
+| 8.2 phone terminal: extra keys, paste, soft-keyboard input | `feature/android-ssh-terminal` | built |
+| 8.3 emulator check against a local sshd, docs, review | (with 8.2) | done |
 
 Each branch is cut from the one before it until the owner merges them.
 
@@ -50,6 +55,16 @@ Emulator: a throwaway `sshd` on the Mac (high port, key login, throwaway user ke
 the test), an `ssh_host` item for it, connect from the phone, type commands, use the extra
 keys (Ctrl+C, Tab completion, arrows), check the unknown-host prompt and that a changed key
 blocks, then lock and confirm the session ended.
+
+## What was checked (8.3)
+
+On the emulator against a throwaway `sshd` (127.0.0.1:2222, key login, a key generated
+inside the app): the unknown-key prompt showed the server's real fingerprint; connect and
+sign-in by key; typing, Ctrl+C and the Up arrow with the on-screen keys; a screen-off lock
+ended the session on the server; a replaced host key blocked with nothing sent. Not checked:
+a docked (non-floating) keyboard, where the page should shrink (the activity already adds
+the keyboard inset), swipe and predictive typing, Tab completion and symbols by tapping,
+and paste. Real-phone typing is the main open risk.
 
 ## Not in this phase
 

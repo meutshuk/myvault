@@ -370,6 +370,17 @@ every input to it is untrusted.
   screen has drawn. Tested on the emulator and by unit tests; not tested on a phone
   with a real lock-screen timeout.
 
+### SSH on the phone
+
+The SSH tab (Phase 8, `docs/PHASE8_SSH_ANDROID_PLAN.md`) adds no trust boundary. It uses the
+desktop's commands: `ssh_connect` takes a host item id only, keys stay in Rust, a new host
+key needs the person's confirmation, a changed one is a hard block, and every session ends
+when the vault locks (idle, background or screen off). The extra-keys row only turns taps
+into bytes (Esc, Ctrl+key, arrows) and sends them down the same `terminal_write` path as
+typing. Paste reads the clipboard with the webview's own API after a tap; nothing is ever
+copied out of a terminal, because clipboard writes stay in Rust and no command copies
+terminal output.
+
 ### Threats
 
 | Adversary | Capability | What stops it |
@@ -390,6 +401,8 @@ every input to it is untrusted.
 - Plugin: `autofill_fill` result never appears in the webview IPC, the log or the
   intent extras
 - Device: password absent from `logcat` and screenshots; backgrounding locks
+- SSH: a screen-off lock ends the session on the server side too; a changed host key
+  blocks with nothing sent (both run on the emulator against a throwaway `sshd`)
 
 ## Desktop updates
 
