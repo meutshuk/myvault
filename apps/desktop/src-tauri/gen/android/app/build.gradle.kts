@@ -28,7 +28,9 @@ android {
     namespace = "com.myvault.desktop"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.myvault.desktop"
+        // The id phones know the app by. The code namespace above stays as it is, and so does
+        // the Tauri identifier, which also names the desktop data folder.
+        applicationId = "com.myvault.app"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
