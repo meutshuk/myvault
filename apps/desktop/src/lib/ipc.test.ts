@@ -69,9 +69,12 @@ describe("ipc boundary", () => {
     const off = await onVaultLocked(handler);
     expect(listen).toHaveBeenCalledWith("vault-locked", expect.any(Function));
 
-    const registered = listen.mock.calls[0][1] as () => void;
-    registered();
-    expect(handler).toHaveBeenCalled();
+    const registered = listen.mock.calls[0][1] as (event: { payload: string | null }) => void;
+    registered({ payload: "screen_off" });
+    expect(handler).toHaveBeenLastCalledWith("screen_off");
+    // An older core sends no reason: that is the idle timer.
+    registered({ payload: null });
+    expect(handler).toHaveBeenLastCalledWith("idle");
 
     off();
     expect(unlisten).toHaveBeenCalled();

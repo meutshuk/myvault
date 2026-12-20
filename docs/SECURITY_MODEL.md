@@ -360,8 +360,15 @@ every input to it is untrusted.
   sensitive on Android 13+ and cleared after 45 s, and no secret or form value in
   `logcat`.
 - **Locking.** The vault locks when the app goes to the background after a timeout
-  (default 1 minute, configurable), on screen lock and on sign-out. An unlock for
-  autofill follows the same timer.
+  (default 1 minute; right away, 1, 5 or 15 minutes, or never) and on sign-out. The
+  screen turning off always locks, whatever the setting says, and so does the 5 minute
+  idle timer. An unlock for autofill follows the same timer. Built: the plugin keeps time
+  from the activity's stop (`SystemClock.elapsedRealtime`, so it counts while the phone
+  sleeps) and a receiver sees `ACTION_SCREEN_OFF`; Rust polls once a second, decides
+  (`lifecycle.rs`) and locks. If the person returns after the limit and the vault is
+  still open, an opaque cover hides the webview until Rust has locked and the lock
+  screen has drawn. Tested on the emulator and by unit tests; not tested on a phone
+  with a real lock-screen timeout.
 
 ### Threats
 

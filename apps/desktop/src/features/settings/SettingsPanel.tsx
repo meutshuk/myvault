@@ -35,7 +35,15 @@ const AUTO_SYNC_CHOICES = [
   { value: 900, label: "Every 15 minutes" },
 ];
 
-type NumericKey = "auto_lock_secs" | "clipboard_clear_secs" | "auto_sync_secs";
+const BACKGROUND_LOCK_CHOICES = [
+  { value: 1, label: "Right away" },
+  { value: 60, label: "After 1 minute" },
+  { value: 300, label: "After 5 minutes" },
+  { value: 900, label: "After 15 minutes" },
+  { value: 0, label: "Never" },
+];
+
+type NumericKey = "auto_lock_secs" | "clipboard_clear_secs" | "auto_sync_secs" | "background_lock_secs";
 
 type Row = {
   key: NumericKey;
@@ -65,6 +73,14 @@ const ROWS: Row[] = [
   },
 ];
 
+/** Phone only: the screen turning off locks the vault whatever this says. */
+const BACKGROUND_ROW: Row = {
+  key: "background_lock_secs",
+  label: "Lock when you leave the app",
+  help: "Counts from when MyVault goes out of sight. The vault always locks when the screen turns off.",
+  choices: BACKGROUND_LOCK_CHOICES,
+};
+
 /** Security settings. Each change is saved as soon as it is made. */
 export function SettingsPanel({ settings, onSave }: Props) {
   const [values, setValues] = useState<Settings>(settings);
@@ -90,7 +106,7 @@ export function SettingsPanel({ settings, onSave }: Props) {
         Security
       </h2>
       <div className="settings-rows">
-        {ROWS.map((row) => (
+        {(isAndroid() ? [ROWS[0], BACKGROUND_ROW, ...ROWS.slice(1)] : ROWS).map((row) => (
           <div key={row.key} className="settings-row">
             <div>
               <label className="settings-label" htmlFor={`setting-${row.key}`}>

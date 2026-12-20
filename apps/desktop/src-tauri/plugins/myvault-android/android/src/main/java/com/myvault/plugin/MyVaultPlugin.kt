@@ -1,7 +1,14 @@
 package com.myvault.plugin
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.IntentFilter
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -26,6 +33,12 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+@InvokeArg
+class LifecycleArgs {
+  var limitMs: Long = -1
+  var unlocked: Boolean = false
+}
 
 @InvokeArg
 class DeliverArgs {
@@ -55,6 +68,103 @@ private enum class Outcome(val wire: String) {
  */
 @TauriPlugin
 class MyVaultPlugin(private val activity: Activity) : Plugin(activity) {
+
+  // ---- Locking when the app leaves the screen -------------------------------------------
+  //
+  // Rust decides and locks; this only keeps time and covers the screen. `stoppedAt` is when
+  // the activity stopped (0 while it is in view). `mustLock` is set when the screen turns
+  // off, or when the app comes back after the limit with the vault open. While it is set the
+  // webview is covered by an opaque view, so nothing from the vault shows before Rust has
+  // locked and the lock screen has drawn.
+  private var limitMs = -1L
+  private var vaultUnlocked = false
+  private var stoppedAt = 0L
+  private var mustLock: String? = null
+  private var veil: View? = null
+
+  private val screenOff = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      synchronized(this@MyVaultPlugin) {
+        if (mustLock == null) mustLock = "screen_off"
+      }
+    }
+  }
+
+  override fun load(webView: WebView) {
+    ContextCompat.registerReceiver(
+      activity, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
+  }
+
+  override fun onDestroy() {
+    try {
+      activity.unregisterReceiver(screenOff)
+    } catch (_: IllegalArgumentException) {
+      // Already gone.
+    }
+  }
+
+  @Synchronized
+  override fun onStop() {
+    stoppedAt = SystemClock.elapsedRealtime()
+  }
+
+  override fun onResume() {
+    val cover: Boolean
+    synchronized(this) {
+      val away = stoppedAt != 0L && limitMs >= 0 && SystemClock.elapsedRealtime() - stoppedAt >= limitMs
+      stoppedAt = 0
+      if (away && mustLock == null) mustLock = "background"
+      cover = mustLock != null && vaultUnlocked
+    }
+    if (cover) showVeil()
+  }
+
+  /** What Rust needs to decide: whether a lock is due and how long the app has been away. */
+  @Command
+  fun lifecycleState(invoke: Invoke) {
+    val args = invoke.parseArgs(LifecycleArgs::class.java)
+    val result = JSObject()
+    synchronized(this) {
+      limitMs = args.limitMs
+      vaultUnlocked = args.unlocked
+      val away = if (stoppedAt != 0L) SystemClock.elapsedRealtime() - stoppedAt else 0L
+      result.put("backgroundedMs", away)
+      mustLock?.let { result.put("mustLock", it) }
+    }
+    invoke.resolve(result)
+  }
+
+  /** Rust has locked: take the cover off once the lock screen has had time to draw. */
+  @Command
+  fun lifecycleLocked(invoke: Invoke) {
+    synchronized(this) { mustLock = null }
+    activity.runOnUiThread {
+      veil?.postDelayed({ hideVeil() }, 400)
+    }
+    invoke.resolve()
+  }
+
+  private fun showVeil() {
+    activity.runOnUiThread {
+      if (veil != null) return@runOnUiThread
+      val cover = View(activity)
+      val styled = activity.theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
+      cover.background = styled.getDrawable(0)
+      styled.recycle()
+      cover.isClickable = true
+      cover.isFocusable = true
+      (activity.window.decorView as ViewGroup).addView(
+        cover, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+      )
+      veil = cover
+    }
+  }
+
+  private fun hideVeil() {
+    veil?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    veil = null
+  }
 
   /** True when this phone supports autofill and MyVault is the service the person picked. */
   @Command

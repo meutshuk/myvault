@@ -14,7 +14,8 @@
 | 7.7 biometric unlock | `feature/android-biometric-unlock` | built and run on the emulator; awaiting review |
 | 7.8 autofill matching core | `feature/autofill-matching` | built and run on the emulator; awaiting review |
 | 7.9 Android AutofillService | `feature/android-autofill` | built and run on the emulator in Chrome; awaiting review |
-| 7.10 release build | `chore/android-release` | built; awaiting phase review |
+| 7.10 release build | `chore/android-release` | built and merged |
+| 7.11 lock on background and screen off | `feature/android-background-lock` | built; awaiting phase review |
 
 Phase 6 is the browser extension, so the phone work is Phase 7. Later phases, only
 when the owner asks: **8** SSH tab on Android, **9** iOS.
