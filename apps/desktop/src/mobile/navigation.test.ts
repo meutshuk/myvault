@@ -68,3 +68,26 @@ describe("navReducer", () => {
     expect(settingsSectionOf(rootOf("settings"))).toBeNull();
   });
 });
+
+describe("session routes", () => {
+  it("round-trips a session id and is not mistaken for other screens", async () => {
+    const { sessionIdOf, sessionRoute, itemIdOf, settingsSectionOf } = await import("./navigation");
+    const route = sessionRoute("abc-123", "prod-db");
+    expect(route.title).toBe("prod-db");
+    expect(sessionIdOf(route)).toBe("abc-123");
+    expect(itemIdOf(route)).toBeNull();
+    expect(settingsSectionOf(route)).toBeNull();
+    expect(sessionIdOf({ id: "item:abc", title: "" })).toBeNull();
+  });
+
+  it("starts the SSH tab fresh and back from it goes home", async () => {
+    const { initialNav, navReducer, rootOf, sessionRoute } = await import("./navigation");
+    let state = navReducer(initialNav(), { type: "select-tab", tab: "ssh" });
+    expect(state).toEqual({ tab: "ssh", stack: [rootOf("ssh")] });
+    state = navReducer(state, { type: "push", route: sessionRoute("s1", "box") });
+    state = navReducer(state, { type: "back" });
+    expect(state.stack).toEqual([rootOf("ssh")]);
+    state = navReducer(state, { type: "back" });
+    expect(state.tab).toBe("vault");
+  });
+});

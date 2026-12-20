@@ -585,3 +585,61 @@
     calc(var(--page-margin-mobile) + var(--safe-left));
   overflow-y: auto;
 }
+
+/* SSH: the sessions list reuses the rows above; a session fills the screen */
+.m-session {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: #080e18;
+}
+
+.m-session[hidden] {
+  display: none;
+}
+
+.m-session-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) calc(var(--page-margin-mobile) + var(--safe-right)) var(--space-2)
+    calc(var(--page-margin-mobile) + var(--safe-left));
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.m-session-status {
+  flex: 1;
+  font: 500 var(--text-sm) / 18px var(--font-ui);
+}
+
+.m-session-term {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.m-session-term .terminal-host {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+}
+
+.m-session-ended {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: rgba(8, 14, 24, 0.86);
+  text-align: center;
+}
+
+.m-session-ended-actions {
+  display: flex;
+  gap: var(--space-2);
+}

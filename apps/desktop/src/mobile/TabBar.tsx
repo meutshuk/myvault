@@ -4,6 +4,7 @@ import { TABS, TAB_TITLES, type Tab } from "./navigation";
 
 const TAB_ICONS: Record<Tab, IconName> = {
   vault: "all",
+  ssh: "terminal",
   generator: "generate",
   settings: "settings",
 };

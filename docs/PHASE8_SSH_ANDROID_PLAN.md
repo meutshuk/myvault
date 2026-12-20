@@ -37,7 +37,7 @@ session, and so does the new background lock (`docs/SECURITY_MODEL.md`, "Locking
 | Task | Branch | Status |
 | --- | --- | --- |
 | 8.0 this plan | `docs/phase8-ssh-plan` | built |
-| 8.1 SSH tab: hosts, sessions, connect, host-key dialog | `feature/android-ssh-tab` | |
+| 8.1 SSH tab: hosts, sessions, connect, host-key dialog | `feature/android-ssh-tab` | built |
 | 8.2 phone terminal: fit, keyboard resize, extra keys, paste | `feature/android-ssh-terminal` | |
 | 8.3 emulator check against a local sshd, docs, review | (with 8.2) | |
 

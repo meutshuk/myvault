@@ -13,6 +13,16 @@ vi.mock("@tauri-apps/api/app", () => ({
   exit: (code: number) => exit(code),
 }));
 
+// The shell listens for SSH events; in a test there is no Tauri to listen to.
+const sshListeners = vi.hoisted(() =>
+  Object.fromEntries(
+    ["Output", "Connected", "Latency", "Closed", "HostKeyUnknown", "HostKeyMismatch"].map((name) => [
+      `onSsh${name}`,
+      vi.fn().mockResolvedValue(() => {}),
+    ]),
+  ),
+);
+
 vi.mock("../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/ipc")>();
   const { fakeApi } = await import("../test/fakeIpc");
@@ -21,6 +31,7 @@ vi.mock("../lib/ipc", async (importOriginal) => {
     api: fakeApi,
     onSyncCompleted: vi.fn().mockResolvedValue(() => {}),
     onSyncFailed: vi.fn().mockResolvedValue(() => {}),
+    ...sshListeners,
   };
 });
 
