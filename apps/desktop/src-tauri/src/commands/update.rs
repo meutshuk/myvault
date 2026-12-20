@@ -19,6 +19,7 @@ pub struct UpdateInfo {
 }
 
 impl UpdateInfo {
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn new(version: &str, notes: Option<&str>) -> Self {
         let notes = notes
             .map(str::trim)

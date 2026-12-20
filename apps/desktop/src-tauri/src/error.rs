@@ -58,6 +58,7 @@ pub enum AppError {
     #[error("this account belongs to a different vault on this device")]
     VaultMismatch,
     #[error("could not check for updates")]
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     UpdateCheck,
     #[error("the update could not be installed")]
     UpdateInstall,

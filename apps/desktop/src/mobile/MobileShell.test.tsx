@@ -399,7 +399,7 @@ describe("MobileShell settings", () => {
 });
 
 describe("MobileShell biometric switch", () => {
-  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60 };
+  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: false };
   const off = { supported: true, enabled: false, usable: false, denied: null };
 
   async function openSecurity() {
