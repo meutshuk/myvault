@@ -262,8 +262,14 @@ If you can read a password, hostname, or key in DBeaver, that is a bug — file 
 ```bash
 docker compose logs -f api          # API logs (never contain secrets)
 ./deploy/backup.sh                  # encrypted dump (see Backups and restore)
-git pull && docker compose pull && docker compose up -d --build   # update
+git pull && docker compose pull --ignore-buildable && docker compose up -d --build   # update
+curl https://sync.example.com/health   # {"status":"ok","version":"0.3.0"}
 ```
+
+The version is also the tag of the API's image (`myvault-api:0.3.0`), so Dockhand and
+`docker ps` show it. If `/health` shows an older number, or none, after a sync, the old
+container is still running: check that the stack follows the right branch, then redeploy it
+with a build.
 
 ## Migrations
 

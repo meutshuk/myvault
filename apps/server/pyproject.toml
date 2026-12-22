@@ -1,6 +1,6 @@
 [project]
 name = "myvault-server"
-version = "0.0.0"
+version = "0.3.0"
 description = "MyVault sync server — zero-knowledge encrypted vault synchronization"
 requires-python = ">=3.12"
 dependencies = [

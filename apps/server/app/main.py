@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app import __version__
 from app.config import get_settings
 from app.deletion import lifespan
 from app.deletion_pages import router as deletion_pages_router
@@ -9,7 +10,7 @@ from app.routers import attachments, auth, deletion, devices, items
 
 app = FastAPI(
     title="MyVault Sync API",
-    version="0.0.0",
+    version=__version__,
     description="Zero-knowledge encrypted vault synchronization.",
     lifespan=lifespan,
 )
@@ -38,4 +39,4 @@ app.include_router(attachments.router)
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "ok", "version": __version__}
