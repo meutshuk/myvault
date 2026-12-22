@@ -1,6 +1,6 @@
 [package]
 name = "myvault-core"
-version = "0.2.1"
+version = "0.2.2"
 description = "MyVault core: the cryptography and item formats shared by the desktop app and the browser extension"
 edition = "2021"
 
