@@ -1,6 +1,8 @@
 from fastapi import FastAPI
 
 from app.config import get_settings
+from app.deletion import lifespan
+from app.deletion_pages import router as deletion_pages_router
 from app.pages import router as pages_router
 from app.ratelimit import RateLimitMiddleware
 from app.routers import attachments, auth, deletion, devices, items
@@ -9,6 +11,7 @@ app = FastAPI(
     title="MyVault Sync API",
     version="0.0.0",
     description="Zero-knowledge encrypted vault synchronization.",
+    lifespan=lifespan,
 )
 
 _settings = get_settings()
@@ -25,6 +28,7 @@ if _settings.cors_origins:
 app.add_middleware(RateLimitMiddleware)
 
 app.include_router(pages_router)
+app.include_router(deletion_pages_router)
 app.include_router(auth.router)
 app.include_router(deletion.router)
 app.include_router(devices.router)

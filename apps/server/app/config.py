@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     dev_console_mailer: bool = True
     public_base_url: str = "http://127.0.0.1:8000"
     registration_token_ttl_seconds: int = 10 * 60
+    deletion_token_ttl_seconds: int = 60 * 60
+    # How long a deletion asked for on the web page waits, so its owner can cancel it.
+    deletion_grace_days: int = 7
+    # Shown on the deletion page: how long encrypted backups keep deleted data.
+    backup_retention_days: int = 14
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

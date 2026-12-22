@@ -14,6 +14,11 @@ code { background: #f2f2f7; padding: 0.3rem 0.5rem; border-radius: 4px;
        word-break: break-all; display: inline-block; }
 """
 
+
+def page_style() -> str:
+    return _STYLE
+
+
 _REGISTER_PAGE = f"""<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>MyVault — create account</title>
