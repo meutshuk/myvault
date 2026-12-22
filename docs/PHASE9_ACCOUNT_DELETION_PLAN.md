@@ -1,6 +1,6 @@
 # Phase 9: Deleting an account (0.3.0)
 
-Status: **proposed, waiting for the owner's approval.** Nothing here is built.
+Status: approved by the owner on 2026-12-22 and built.
 
 A person can delete their account and everything the sync server holds for it, from the app
 or, without the app, from a web page. Google Play requires both for an app that lets people

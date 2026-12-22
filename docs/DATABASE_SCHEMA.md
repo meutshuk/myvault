@@ -82,10 +82,22 @@ CREATE TABLE users (
   recovery_auth_hash         TEXT,        -- argon2id of the Recovery Auth Key
   recovery_wrapped_vault_key BLOB,        -- the Vault Key under the Recovery Wrap Key
   recovery_wrapped_nonce     BLOB,
-  recovery_created_at        TIMESTAMPTZ
+  recovery_created_at        TIMESTAMPTZ,
+  -- Phase 9 (migration 0007): set when a deletion was confirmed on the web page.
+  -- The account is deleted at this time unless it is cancelled first.
+  deletion_due_at            TIMESTAMPTZ
 );
 -- The recovery key itself, and the key derived from it that wraps the Vault
 -- Key, are never stored. See SECURITY_MODEL.md, "Recovery key".
+
+-- Phase 9: emailed links that confirm or cancel a deletion. Removed once used.
+CREATE TABLE deletion_tokens (
+  id         UUID PRIMARY KEY,
+  user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose    TEXT NOT NULL,        -- 'confirm' or 'cancel'
+  token_hash TEXT NOT NULL,        -- sha256; the token itself is only in the email
+  expires_at TIMESTAMPTZ NOT NULL
+);
 
 CREATE TABLE devices (
   id                 UUID PRIMARY KEY,
