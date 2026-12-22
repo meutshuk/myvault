@@ -2,8 +2,8 @@
 
 *Draft for the owner to review and edit before it is published as the store privacy-policy URL.*
 
-MyVault is a zero-knowledge password manager. This describes the browser extension and the desktop
-app. Both talk only to the MyVault sync server the app or extension was built for, which is run by
+MyVault is a zero-knowledge password manager. This describes the browser extension, the desktop
+app and the Android app. Both talk only to the MyVault sync server the app or extension was built for, which is run by
 the operator named in the store listing.
 
 ## What stays on your device
@@ -46,3 +46,19 @@ account from the sync server; to have yours removed, contact the operator (below
 ## Contact
 
 Open an issue at https://github.com/meutshuk/myvault/issues.
+
+## Android app
+
+- **Autofill.** If you turn it on, MyVault is Android's autofill service. It sees the fields of
+  the app or website you are filling only to find a matching login. It puts a secret into a form
+  only after you unlock the vault and pick a login. Nothing it sees is sent anywhere.
+- **Fingerprint or face unlock.** This uses Android's Keystore and a strong biometric. Your
+  fingerprint or face never reaches MyVault, and nothing about it leaves the phone. The master
+  password is required again after a restart, after 7 days, after 5 failed attempts, and when
+  fingerprints change.
+- **On the phone.** The vault is stored encrypted. Android backup is off, and screenshots and the
+  recent-apps preview are blocked.
+- **SSH.** A connection goes from your phone straight to the host you saved. The sync server
+  never sees it.
+- **Permissions.** The app asks for internet access only. It has no updater, so it makes no
+  update checks. It collects no analytics, advertising identifiers or crash reports.
