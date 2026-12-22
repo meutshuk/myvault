@@ -135,4 +135,11 @@ describe("Settings", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(send).toHaveBeenCalledWith({ type: "sign_out" });
   });
+
+  it("links to the page that deletes the account", async () => {
+    render(<Settings status={status} onChange={() => {}} />);
+    const link = await screen.findByRole("link", { name: "Delete account" });
+    expect(link).toHaveAttribute("href", "http://127.0.0.1:8000/delete-account");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
 });

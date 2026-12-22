@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { browser } from "wxt/browser";
 
+import { SYNC_URL } from "../../background/config";
 import { Button } from "../../ui";
 import { send, type Settings as SettingsData, type Status, type SyncReport } from "../ipc";
 
@@ -155,6 +156,9 @@ export function Settings({ status, onChange }: { status: Status; onChange: () =>
             Sign out
           </Button>
         )}
+        <a className="mv-link-inline" href={`${SYNC_URL}/delete-account`} target="_blank" rel="noreferrer">
+          Delete account
+        </a>
       </section>
 
       <p className="mv-note">MyVault extension {browser.runtime.getManifest().version}</p>
