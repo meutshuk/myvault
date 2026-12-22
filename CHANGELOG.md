@@ -7,6 +7,10 @@ version).
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: Settings no longer says autofill suggestions arrive in a later update. They already work.
+
 ## [0.2.2] - 2026-12-22
 
 ### Changed
