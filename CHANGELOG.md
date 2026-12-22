@@ -7,6 +7,12 @@ version).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-22
+
+### Changed
+
+- The privacy policy now covers the Android app. No changes to the apps themselves.
+
 ## [0.2.1] - 2026-12-20
 
 ### Fixed
