@@ -10,6 +10,10 @@ name: myvault
 services:
   api:
     build: ./apps/server
+    # The tag is the server's version, so the container list shows what is running.
+    image: myvault-api:0.3.0
+    # Build on every deploy. Otherwise an image that already has this name is reused.
+    pull_policy: build
     restart: unless-stopped
     # Everything in .env (SMTP, TRUST_PROXY, rate limits, ...) reaches the app, not just
     # the variables listed below. `environment` wins over `env_file` on a clash.

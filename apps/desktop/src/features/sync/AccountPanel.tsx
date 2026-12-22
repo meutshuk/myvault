@@ -7,6 +7,7 @@ import { Tag } from "../../components/Tag";
 import { TextField } from "../../components/Field";
 import { formatDate, formatRelative } from "../../lib/format";
 import { api, toMessage, type SyncDevice, type SyncStatus } from "../../lib/ipc";
+import { DeleteAccountConfirm } from "./DeleteAccountConfirm";
 import { SignOutConfirm } from "./SignOutConfirm";
 
 type Props = {
@@ -26,6 +27,7 @@ export function AccountPanel({ onChanged }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -136,22 +138,26 @@ export function AccountPanel({ onChanged }: Props) {
     setConfirmingSignOut(true);
   }
 
+  function accountGone() {
+    setStatus({
+      configured: false,
+      server_url: null,
+      email: null,
+      device_id: null,
+      pending_changes: 0,
+      pending_uploads: 0,
+    });
+    setDevices([]);
+    onChanged?.();
+  }
+
   async function logout() {
     setError(null);
     setMessage(null);
     setSigningOut(true);
     try {
       await api.accountLogout();
-      setStatus({
-        configured: false,
-        server_url: null,
-        email: null,
-        device_id: null,
-        pending_changes: 0,
-        pending_uploads: 0,
-      });
-      setDevices([]);
-      onChanged?.();
+      accountGone();
     } catch (err) {
       setError(toMessage(err));
     } finally {
@@ -240,6 +246,18 @@ export function AccountPanel({ onChanged }: Props) {
               );
             })}
           </ul>
+
+          <div className="settings-subsection">
+            <h3 className="settings-subsection-title">Delete account</h3>
+            <p className="settings-help">
+              Deletes your account and everything the server holds for it. This can’t be undone.
+            </p>
+            <div className="form-actions">
+              <Button variant="danger" onClick={() => setConfirmingDelete(true)}>
+                Delete account
+              </Button>
+            </div>
+          </div>
         </>
       ) : (
         <form
@@ -315,6 +333,16 @@ export function AccountPanel({ onChanged }: Props) {
           busy={signingOut}
           onConfirm={() => void logout()}
           onCancel={() => setConfirmingSignOut(false)}
+        />
+      )}
+      {confirmingDelete && (
+        <DeleteAccountConfirm
+          email={status?.email ?? ""}
+          onDeleted={() => {
+            setConfirmingDelete(false);
+            accountGone();
+          }}
+          onCancel={() => setConfirmingDelete(false)}
         />
       )}
     </section>

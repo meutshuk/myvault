@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/ipc", async (importOriginal) => {
@@ -184,5 +184,28 @@ describe("AccountPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /^sign out and remove$/i }));
     await vi.waitFor(() => expect(fakeApi.accountLogout).toHaveBeenCalled());
     expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
+  });
+
+  it("deletes the account after asking, and returns to the form", async () => {
+    fakeApi.syncStatus.mockResolvedValue(configured);
+    fakeApi.accountDelete.mockResolvedValue(undefined);
+    const onChanged = vi.fn();
+    render(<AccountPanel onChanged={onChanged} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete account" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(fakeApi.accountDelete).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText("Master password"), { target: { value: "correct horse" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete account" }));
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(fakeApi.accountDelete).toHaveBeenCalledWith("correct horse");
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("offers no deletion without an account", async () => {
+    render(<AccountPanel />);
+    await screen.findByLabelText(/email/i);
+    expect(screen.queryByRole("button", { name: "Delete account" })).not.toBeInTheDocument();
   });
 });

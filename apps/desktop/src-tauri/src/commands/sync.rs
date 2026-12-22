@@ -383,21 +383,26 @@ pub async fn account_logout(state: State<'_, AppState>, app: AppHandle) -> Resul
         let _ = auth.client.logout(&auth.access_token).await;
     }
 
+    wipe_device(state.inner(), email_to_remember.as_deref())?;
+
+    let _ = app.emit("vault-logged-out", &email_to_remember);
+    let _ = app.emit("vault-locked", ());
+    Ok(())
+}
+
+/// Locks, ends SSH sessions and removes this device's copy of the vault and its account.
+/// `remember` is the email the sign-in screen offers next time; `None` leaves the last one.
+pub(super) fn wipe_device(state: &AppState, remember: Option<&str>) -> Result<()> {
     state.vault().lock();
     state.ssh().disconnect_all();
     state.sync().access_token = None;
 
-    {
-        let conn = state.db();
-        storage::reset(&conn)?;
-        sync::clear_account(&conn)?;
-        if let Some(ref email) = email_to_remember {
-            let _ = storage::set_meta(&conn, "last_email", email);
-        }
+    let conn = state.db();
+    storage::reset(&conn)?;
+    sync::clear_account(&conn)?;
+    if let Some(email) = remember {
+        let _ = storage::set_meta(&conn, "last_email", email);
     }
-
-    let _ = app.emit("vault-logged-out", &email_to_remember);
-    let _ = app.emit("vault-locked", ());
     Ok(())
 }
 

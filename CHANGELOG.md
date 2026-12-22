@@ -7,6 +7,23 @@ version).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-22
+
+### Added
+
+- Delete your account and everything the server holds for it, from Settings on desktop and Android.
+  Without the app, ask at `/delete-account` on the sync server; it is deleted 7 days after you
+  confirm by email, and you can cancel until then. Update the sync server before the apps.
+- Browser extension: Settings links to the account deletion page.
+- Sync server: `/health` and the image name show the server's version.
+
+### Fixed
+
+- Sync server: redeploying the stack always builds the new code instead of reusing the old image.
+- Android: Settings no longer says autofill suggestions arrive in a later update. They already work.
+- Dialogs no longer run off the side of a phone screen when they hold a password field or a long
+  email address.
+
 ## [0.2.2] - 2026-12-22
 
 ### Changed

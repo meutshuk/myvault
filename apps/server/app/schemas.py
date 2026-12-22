@@ -94,6 +94,22 @@ class RecoverCompleteRequest(BaseModel):
     device_name: str = Field(default="device", max_length=120)
 
 
+class DeleteAccountRequest(BaseModel):
+    current_auth_key: str = Field(min_length=16, max_length=512)
+
+
+class DeletionRequest(BaseModel):
+    email: EmailStr
+
+
+class DeletionTokenRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=128)
+
+
+class DeletionScheduled(BaseModel):
+    due_at: datetime
+
+
 class PreloginResponse(BaseModel):
     kdf_params: dict[str, Any] | None = None
 

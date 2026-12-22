@@ -49,6 +49,7 @@ export const fakeApi = {
   accountVerifyOtp: vi.fn(),
   accountRequestHint: vi.fn(),
   accountLogout: vi.fn(),
+  accountDelete: vi.fn(),
   syncNow: vi.fn().mockResolvedValue({ pushed: 0, pulled: 0, conflicts: 0, attachments_blocked: 0, attachments_missing: 0 }),
   syncDevices: vi.fn(),
   syncRevokeDevice: vi.fn(),
