@@ -171,6 +171,9 @@ Phase 9 is built (`docs/PHASE9_ACCOUNT_DELETION_PLAN.md`): deleting an account, 
 app or 7 days after an emailed confirmation on the web. A new server table that holds account data
 must be added to `delete_account` in `apps/server/app/deletion.py`.
 
+The sync server has its own version: raise `__version__` in `apps/server/app/__init__.py`, with
+`pyproject.toml` and the image names in both compose files, for each change that gets deployed.
+
 Operating the backend: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
 The server stores ciphertext only; refresh tokens are wrapped under the vault key
 on the client.

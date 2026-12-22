@@ -19,7 +19,10 @@ name: myvault
 services:
   myvault-api:
     build: ./apps/server
-    image: myvault-api:local
+    # The tag is the server's version, so the container list shows what is running.
+    image: myvault-api:0.3.0
+    # Build on every deploy. Otherwise an image that already has this name is reused.
+    pull_policy: build
     container_name: myvault-api
     restart: unless-stopped
     environment:
