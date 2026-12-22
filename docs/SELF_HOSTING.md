@@ -330,5 +330,20 @@ Gmail app password works for low volume. The API emails a 6-digit code (valid fo
 desktop app, which is where the master password and optional hint are set — the
 web page never sees them.
 
+## Deleting accounts
+
+People delete their own account in the app, at once, or at `/delete-account`, where an emailed
+link confirms it and the account goes 7 days later. The API checks for due accounts when it starts
+and every hour. This needs working SMTP and a correct `PUBLIC_BASE_URL`, which the links are
+built from.
+
+```
+DELETION_GRACE_DAYS=7
+BACKUP_RETENTION_DAYS=14    # only the number the page shows; keep it true to your backups
+```
+
+A restored backup brings back accounts that were deleted after it was made. Delete them again:
+the notices in the sent mail say which.
+
 There is no password reset: with zero-knowledge storage the server cannot recover
 a vault. `POST /api/v1/auth/hint` emails the stored hint, if one was set.

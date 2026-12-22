@@ -3,10 +3,18 @@
   inset: 0;
   z-index: 20;
   display: grid;
+  /* Let the dialog shrink to a phone's width, whatever is inside it. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: var(--space-6);
   overflow-y: auto;
   background: var(--scrim);
+}
+
+.dialog,
+.dialog > .form-stack,
+.dialog .field {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .dialog {
@@ -30,6 +38,8 @@
 }
 
 .dialog-title {
+  /* A long email address breaks instead of widening the dialog. */
+  overflow-wrap: anywhere;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);

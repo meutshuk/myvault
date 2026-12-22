@@ -46,8 +46,13 @@ choose to fill it.
 
 ## Your data
 
-You can export your vault from the desktop app (Settings). The app has no way yet to delete an
-account from the sync server; to have yours removed, contact the operator (below).
+You can export your vault from the app (Settings, Import and export).
+
+You can delete your account in the desktop and Android apps (Settings, Account and devices, Delete
+account), which removes everything the sync server holds for it at once. Without the app, use
+https://sync.utsh.uk/delete-account: we email you a link to confirm, and the account is deleted 7
+days later unless you cancel. Encrypted server backups keep a copy for about 14 days. Devices you
+signed in on keep their own encrypted copy until you sign out on them.
 
 ## Contact
 

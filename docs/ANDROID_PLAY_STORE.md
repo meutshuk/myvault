@@ -55,8 +55,9 @@ builds block screenshots (`FLAG_SECURE`), so take them from a debug build.
 
 - **Data safety:** collected: email address, user IDs (account), and app content, which is
   encrypted before it leaves the device. Purpose: app functionality and account management.
-  Encrypted in transit: yes. Users can request deletion: say how (sign-out and account
-  deletion, or an email). Shared with third parties: no. No analytics or ads.
+  Encrypted in transit: yes. Users can delete their account in the app (Settings,
+  Account and devices) or at `https://sync.utsh.uk/delete-account`, which is the data deletion
+  link the form asks for. Shared with third parties: no. No analytics or ads.
 - **App access:** the app needs an account. Create a demo account and give the reviewers its
   email and master password under "All or some functionality is restricted".
 - **Autofill:** declare that the app provides an autofill service, and state the single

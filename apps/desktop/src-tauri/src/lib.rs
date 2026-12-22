@@ -199,6 +199,7 @@ pub fn run() {
         commands::reset_password::recovery_complete,
         commands::reset_password::recovery_cancel,
         commands::sync::account_logout,
+        commands::delete_account::account_delete,
         commands::sync::sync_now,
         commands::sync::sync_devices,
         commands::sync::sync_revoke_device,

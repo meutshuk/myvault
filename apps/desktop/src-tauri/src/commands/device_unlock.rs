@@ -105,7 +105,7 @@ mod imp {
             .unwrap_or_default())
     }
 
-    fn delete_key(app: &AppHandle) {
+    pub fn delete_key(app: &AppHandle) {
         let _ = app.myvault_android().biometric_delete_key();
     }
 

@@ -223,6 +223,22 @@ is not a key rotation. A full re-key is a different feature.
   password, KDF, and Vault Key wrapping all stay in the desktop client, and the
   web page never receives them.
 
+## Deleting an account (Phase 9)
+
+- **In the app** it takes a signed-in device and the master password, sent as the derived auth
+  key, as for a password change. The server deletes every row in one transaction, and only then
+  does the device clear its own copy.
+- **On the web** it takes the mailbox only, because the page is for people who lost the app or
+  the password. The page never asks for the master password. Links are random, hashed at rest
+  and work once; their token follows the `#`, so it is not in access logs; and opening one does
+  nothing until its button is pressed.
+- **Accepted risk:** someone who controls the mailbox can start a deletion and hide the notice.
+  The 7-day wait and the cancel link limit this but do not remove it. They never get any vault
+  data, and devices keep their local copy.
+- **Other devices are not wiped** when the server says the account is gone. If they were, a
+  hostile server could erase vaults. The browser extension does drop its copy when its session
+  is refused, as it did before.
+
 ## Browser extension (Phase 6)
 
 The extension is a second client, next to the desktop app. It signs in to the same

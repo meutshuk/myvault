@@ -60,12 +60,12 @@ function AppContent() {
   useEffect(() => {
     const unlisten = onVaultLoggedOut((email) => {
       setStatus({ exists: false, unlocked: false });
-      if (email) {
-        try {
-          localStorage.setItem("myvault:last_email", email);
-        } catch {
-          // ignore
-        }
+      try {
+        if (email) localStorage.setItem("myvault:last_email", email);
+        // No email means there is no account to come back to, as after deleting it.
+        else localStorage.removeItem("myvault:last_email");
+      } catch {
+        // ignore
       }
     });
     return () => {
