@@ -1,7 +1,5 @@
 # Privacy policy: MyVault
 
-*Draft for the owner to review and edit before it is published as the store privacy-policy URL.*
-
 MyVault is a zero-knowledge password manager. This describes the browser extension, the desktop
 app and the Android app. Both talk only to the MyVault sync server the app or extension was built for, which is run by
 the operator named in the store listing.
@@ -18,12 +16,20 @@ when you lock, sign out or close the browser.
 - your **account email**;
 - a **key derived from your master password** (not the password itself) used to sign you in;
 - your vault items, **encrypted on your device** before they are sent. The server cannot read
-  them. It also stores their version numbers and timestamps.
+  them. It also stores each item's type (such as login or card), version number, size and
+  timestamps;
+- the **name and IP address of each device** you sign in on, and when it was last used, so you can
+  see your devices and sign one out;
+- your **password hint**, if you set one. It is not encrypted, because the server emails it to you
+  when you ask for it, so never put the password itself in it.
+
+The server sends sign-up codes, hints and security notices through an email provider, which
+handles your email address and the text of those messages.
 
 ## What nobody receives
 
-No analytics, telemetry, advertising identifiers or crash reports are collected. Nothing is sent to
-the extension's author or to any third party, and your data is not sold or used for anything other
+No analytics, telemetry, advertising identifiers or crash reports are collected. Apart from
+the email provider above and the update check below, nothing is sent to third parties. Your data is not sold or used for anything other
 than keeping your own vault in sync.
 
 ## Updates
