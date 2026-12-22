@@ -55,6 +55,8 @@ pub enum AppError {
     VerificationInvalid,
     #[error("email delivery is not configured on the server")]
     EmailNotConfigured,
+    #[error("this sync server cannot delete accounts yet")]
+    DeletionUnavailable,
     #[error("this account belongs to a different vault on this device")]
     VaultMismatch,
     #[error("could not check for updates")]

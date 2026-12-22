@@ -12,6 +12,7 @@ use crate::vault::{self, FolderEntry, ItemIndexEntry, ItemPayload, VaultStatus};
 
 pub mod attachments;
 pub mod autofill;
+pub mod delete_account;
 pub mod device_unlock;
 pub mod impex;
 pub mod password;

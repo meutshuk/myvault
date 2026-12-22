@@ -76,6 +76,11 @@ pub struct ChangePasswordBody {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DeleteAccountBody {
+    pub current_auth_key: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct SetRecoveryBody {
     pub current_auth_key: String,
     pub recovery_auth_key: String,
@@ -458,6 +463,23 @@ impl SyncClient {
             .send()
             .await
             .map_err(|_| AppError::Network)?;
+        ensure_success(response).await.map(|_| ())
+    }
+
+    /// Deletes the account and everything the server holds for it. The server checks the
+    /// current auth key. A server from before this existed answers 404.
+    pub async fn delete_account(&self, access_token: &str, body: &DeleteAccountBody) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/auth/delete", self.base))
+            .bearer_auth(access_token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| AppError::Network)?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Err(AppError::DeletionUnavailable);
+        }
         ensure_success(response).await.map(|_| ())
     }
 

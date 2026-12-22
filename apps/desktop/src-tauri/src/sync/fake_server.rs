@@ -72,6 +72,7 @@ struct Inner {
     max_file: usize,
     quota: usize,
     broken: HashSet<String>,
+    no_deletion: bool,
 }
 
 pub struct FakeServer {
@@ -98,6 +99,7 @@ impl FakeServer {
             max_file: 10 * 1024 * 1024,
             quota: 100 * 1024 * 1024,
             broken: HashSet::new(),
+            no_deletion: false,
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let handle = {
@@ -173,6 +175,11 @@ impl FakeServer {
     /// Every request for this id fails with a 500.
     pub fn break_id(&self, id: &str) {
         self.lock().broken.insert(id.to_string());
+    }
+
+    /// Answers like a server from before accounts could be deleted.
+    pub fn without_deletion(&self) {
+        self.lock().no_deletion = true;
     }
 
     pub fn requests(&self) -> Vec<Recorded> {
@@ -462,6 +469,20 @@ fn auth_route(state: &mut Inner, request: &Recorded, rest: &str, body: &[u8]) ->
             account.kdf_params = value["kdf_params"].clone();
             account.wrapped_vault_key = text("wrapped_vault_key");
             account.wrapped_nonce = text("wrapped_nonce");
+            (204, "No Content", "application/json", Vec::new())
+        }
+        ("POST", "delete") if !state.no_deletion => {
+            if !signed_in(request) {
+                return detail(401, "Unauthorized", "invalid token");
+            }
+            match &state.account {
+                Some(account) if account.auth_key == text("current_auth_key") => {}
+                _ => return wrong(),
+            }
+            state.account = None;
+            state.refresh_tokens.clear();
+            state.items.clear();
+            state.blobs.clear();
             (204, "No Content", "application/json", Vec::new())
         }
         ("POST", "recover/start") => {
