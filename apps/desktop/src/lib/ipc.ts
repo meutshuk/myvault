@@ -433,6 +433,8 @@ export const api = {
   /** Forgets a recovery key that was checked, for when the person backs out. */
   recoveryCancel: () => invoke<void>("recovery_cancel"),
   accountLogout: () => invoke<void>("account_logout"),
+  /** Deletes the account on the server for good, then this device's copy of the vault. */
+  accountDelete: (password: string) => invoke<void>("account_delete", { password }),
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),
   syncRevokeDevice: (deviceId: string) => invoke<void>("sync_revoke_device", { deviceId }),
