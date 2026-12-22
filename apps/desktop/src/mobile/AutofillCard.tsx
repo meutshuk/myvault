@@ -60,8 +60,7 @@ export function AutofillCard() {
         Fill logins in other apps and browsers. You unlock MyVault and pick the login each time.
         {status?.enabled
           ? " MyVault is your autofill service."
-          : " Choose MyVault as your autofill service to turn it on."}{" "}
-        Suggestions start with a later update of this build.
+          : " Choose MyVault as your autofill service to turn it on."}
       </p>
       {failed && (
         <p className="m-note" role="alert">

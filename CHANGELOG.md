@@ -13,6 +13,12 @@ version).
   Without the app, ask at `/delete-account` on the sync server; it is deleted 7 days after you
   confirm by email, and you can cancel until then. Update the sync server before the apps.
 
+### Fixed
+
+- Android: Settings no longer says autofill suggestions arrive in a later update. They already work.
+- Dialogs no longer run off the side of a phone screen when they hold a password field or a long
+  email address.
+
 ## [0.2.2] - 2026-12-22
 
 ### Changed
