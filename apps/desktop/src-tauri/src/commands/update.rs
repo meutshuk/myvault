@@ -134,6 +134,45 @@ mod tests {
         assert!(updater["pubkey"].as_str().is_some_and(|k| k.len() > 40));
     }
 
+    /// The beta and dev builds run beside the real app. A shared identifier would make them open
+    /// the real vault, and the wrong feed would replace one app with the other.
+    #[test]
+    fn beta_and_dev_builds_have_their_own_vault_and_feed() {
+        let parse = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let app = parse(include_str!("../../tauri.conf.json"));
+        let beta = parse(include_str!("../../tauri.beta.conf.json"));
+        let dev = parse(include_str!("../../tauri.dev.conf.json"));
+
+        assert_eq!(app["identifier"], "com.myvault.desktop");
+        assert_eq!(beta["identifier"], "com.myvault.beta");
+        assert_eq!(dev["identifier"], "com.myvault.dev");
+        assert_eq!(beta["productName"], "MyVault Beta");
+        assert_eq!(dev["productName"], "MyVault Dev");
+
+        assert_eq!(
+            beta["plugins"]["updater"]["endpoints"],
+            serde_json::json!([
+                "https://github.com/meutshuk/myvault/releases/download/beta/latest.json"
+            ])
+        );
+        assert_eq!(
+            dev["plugins"]["updater"]["endpoints"],
+            serde_json::json!([])
+        );
+        // Both keep the key of the main config: an update must always be signed with it.
+        assert!(beta["plugins"]["updater"].get("pubkey").is_none());
+    }
+
+    /// `pnpm dev` must never open the real vault.
+    #[test]
+    fn the_dev_script_uses_the_dev_config() {
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../package.json")).unwrap();
+        assert!(package["scripts"]["dev"]
+            .as_str()
+            .is_some_and(|script| script.contains("tauri.dev.conf.json")));
+    }
+
     /// No webview capability may expose the updater plugin's own commands.
     #[test]
     fn no_capability_grants_updater_commands() {

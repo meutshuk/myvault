@@ -1,0 +1,9 @@
+{
+  "productName": "MyVault Dev",
+  "identifier": "com.myvault.dev",
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
+}
