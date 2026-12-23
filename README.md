@@ -51,7 +51,7 @@ Docker (to run the backend).
 ```bash
 pnpm install
 
-# Desktop app (compiles the Rust core, opens the app window)
+# Desktop app (compiles the Rust core, opens MyVault Dev with its own empty vault)
 pnpm dev
 
 # Frontend checks
