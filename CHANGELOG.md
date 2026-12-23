@@ -7,6 +7,15 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- MyVault Beta: a separate Mac app, Android app and browser extension built from `develop`, with its
+  own data, sync server and updates, so unreleased changes can be tried beside the real app.
+
+### Fixed
+
+- `pnpm dev` no longer opens the installed app's vault. It has its own.
+
 ## [0.2.3] - 2026-12-22
 
 ### Added

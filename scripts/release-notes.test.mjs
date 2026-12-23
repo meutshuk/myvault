@@ -1,7 +1,7 @@
 // Run with: node --test scripts/release-notes.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isPrerelease, notesFor, section } from "./release-notes.mjs";
+import { betaNotes, isPrerelease, notesFor, section } from "./release-notes.mjs";
 
 const changelog = `# Changelog
 
@@ -55,4 +55,9 @@ test("a pre-release falls back to Unreleased, but an empty one is refused", () =
 test("isPrerelease", () => {
   assert.ok(isPrerelease("1.0.0-rc.1"));
   assert.ok(!isPrerelease("1.0.0"));
+});
+
+test("a beta lists Unreleased, and says so when that is empty", () => {
+  assert.equal(betaNotes(changelog), "Next things.");
+  assert.match(betaNotes("## [Unreleased]\n\n## [0.1.0]\n- x"), /No changes listed/);
 });

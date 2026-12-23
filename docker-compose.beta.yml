@@ -1,0 +1,26 @@
+name: myvault-beta
+
+# The sync server for MyVault Beta, beside the real one from docker-compose.shared.yml. Deploy it
+# as a second Dockhand stack that follows `develop`; the real stack follows `main`.
+#
+# Everything that could mix the two is different here: the project, service, container and image
+# names, and the database and its role. The service name matters most. Both stacks share one
+# Docker network, where it is a host name, so a shared one would send real traffic to the beta.
+#
+# Variables: the same as docker-compose.shared.yml, with new values for JWT_SECRET and
+# MYVAULT_DB_PASSWORD, and PUBLIC_BASE_URL set to the beta address.
+
+services:
+  myvault-api-beta:
+    extends:
+      file: docker-compose.shared.yml
+      service: myvault-api
+    image: myvault-api-beta:0.3.0
+    container_name: myvault-api-beta
+    environment:
+      DATABASE_URL: postgresql+asyncpg://myvault_beta:${MYVAULT_DB_PASSWORD:?set MYVAULT_DB_PASSWORD}@${DB_HOST:-postgres}:5432/myvault_beta
+
+networks:
+  shared:
+    external: true
+    name: ${SHARED_NETWORK:-backend}

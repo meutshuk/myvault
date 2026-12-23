@@ -438,6 +438,10 @@ the download host:
 - Installing locks the vault and ends SSH sessions before the restart (fail closed).
 - A check sends GitHub the device's IP address and the app's version, nothing from the vault.
   `auto_update_check` (Settings, on by default) controls the check at launch.
+- MyVault Beta has its own identifier, vault, sync server and feed
+  (`.../releases/download/beta/latest.json`). It is signed with the same key, so the feeds are kept
+  apart by the URL fixed in each build, not by the key. `pnpm dev` also has its own identifier and
+  never opens the real vault.
 - Android has no updater: the commands answer "nothing to install" there.
 
 ## React boundary

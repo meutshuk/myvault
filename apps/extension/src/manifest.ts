@@ -4,6 +4,8 @@ type Options = {
   browser: string;
   /** Origin of the sync server this build talks to, e.g. `https://vault.example.com`. */
   syncUrl: string;
+  /** `beta` makes a separate extension that installs beside the real one. */
+  channel?: string;
 };
 
 /** The origin pattern the extension may call: `https://host/*`. */
@@ -12,14 +14,18 @@ export function syncHostPattern(syncUrl: string): string {
   return `${url.protocol}//${url.host}/*`;
 }
 
-export function buildManifest({ browser, syncUrl }: Options): UserManifest {
+const ICON_SIZES = [16, 32, 48, 128];
+
+export function buildManifest({ browser, syncUrl, channel }: Options): UserManifest {
+  const beta = channel === "beta";
+  const name = beta ? "MyVault Beta" : "MyVault";
   const manifest: UserManifest = {
-    name: "MyVault",
+    name,
     description: "Zero-knowledge password manager: autofill and save logins, cards and notes.",
     permissions: ["storage", "alarms", "idle", "scripting", "activeTab", "contextMenus"],
     // Only the sync server. Pages are reached by the content script, not by fetch.
     host_permissions: [syncHostPattern(syncUrl)],
-    action: { default_title: "MyVault" },
+    action: { default_title: name },
     commands: {
       "fill-login": {
         suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" },
@@ -35,10 +41,13 @@ export function buildManifest({ browser, syncUrl }: Options): UserManifest {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
     },
   };
+  if (beta) {
+    manifest.icons = Object.fromEntries(ICON_SIZES.map((size) => [size, `icon-beta/${size}.png`]));
+  }
   if (browser === "firefox") {
     manifest.browser_specific_settings = {
       gecko: {
-        id: "myvault-extension@myvault.local",
+        id: beta ? "myvault-extension-beta@myvault.local" : "myvault-extension@myvault.local",
         // data_collection_permissions needs Firefox 140, and 142 on Android.
         strict_min_version: "142.0",
         // What leaves the browser: the email, a key derived from the master password (not the

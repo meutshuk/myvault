@@ -49,4 +49,18 @@ describe("manifest", () => {
     expect(buildManifest({ browser: "firefox", ...opts }).browser_specific_settings?.gecko?.id).toBeTruthy();
     expect(buildManifest({ browser: "chrome", ...opts }).browser_specific_settings).toBeUndefined();
   });
+
+  it("makes the beta a separate extension with the same permissions", () => {
+    const opts = { browser: "firefox", syncUrl: "https://sync-beta.example.com" };
+    const real = buildManifest(opts);
+    const beta = buildManifest({ ...opts, channel: "beta" });
+    expect(real.name).toBe("MyVault");
+    expect(real.icons).toBeUndefined();
+    expect(beta.name).toBe("MyVault Beta");
+    expect(beta.icons).toHaveProperty("128", "icon-beta/128.png");
+    expect(beta.browser_specific_settings?.gecko?.id).not.toBe(real.browser_specific_settings?.gecko?.id);
+    expect(beta.permissions).toEqual(real.permissions);
+    expect(beta.host_permissions).toEqual(["https://sync-beta.example.com/*"]);
+    expect(beta.content_security_policy).toEqual(real.content_security_policy);
+  });
 });

@@ -4,6 +4,10 @@
 // overwrite each other's entries, so the publish job builds it once, after all of them.
 //
 //   node scripts/updater-feed.mjs <tag> <owner/repo> <assets-dir> [notes-file] > latest.json
+//   node scripts/updater-feed.mjs beta <owner/repo> <assets-dir> <notes-file> <version>
+//
+// The second form is MyVault Beta's feed. Its release always has the tag `beta`, so the version
+// is given separately, and it is built for Apple silicon Macs only.
 //
 // Each platform needs its update file and the `.sig` beside it (made with the updater key);
 // a missing one is an error, so an incomplete release can never be published as "latest".
@@ -19,13 +23,27 @@ export const PLATFORMS = {
   "windows-x86_64": /^MyVault_.+_x64-setup\.exe$/,
 };
 
+export const BETA_PLATFORMS = {
+  "darwin-aarch64": /^MyVault-Beta-.+-aarch64\.app\.tar\.gz$/,
+};
+
 /**
  * @param {{ tag: string, repo: string, names: string[], readSig: (name: string) => string,
- *           notes?: string, pubDate?: string }} input
+ *           notes?: string, pubDate?: string, version?: string,
+ *           wanted?: Record<string, RegExp> }} input
  */
-export function buildFeed({ tag, repo, names, readSig, notes = "", pubDate = new Date().toISOString() }) {
+export function buildFeed({
+  tag,
+  repo,
+  names,
+  readSig,
+  notes = "",
+  pubDate = new Date().toISOString(),
+  version = tag.replace(/^v/, ""),
+  wanted = PLATFORMS,
+}) {
   const platforms = {};
-  for (const [platform, pattern] of Object.entries(PLATFORMS)) {
+  for (const [platform, pattern] of Object.entries(wanted)) {
     const matches = names.filter((n) => pattern.test(n));
     if (matches.length !== 1) {
       throw new Error(
@@ -43,13 +61,15 @@ export function buildFeed({ tag, repo, names, readSig, notes = "", pubDate = new
       url: `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(file)}`,
     };
   }
-  return { version: tag.replace(/^v/, ""), notes: notes.trim(), pub_date: pubDate, platforms };
+  return { version, notes: notes.trim(), pub_date: pubDate, platforms };
 }
 
 function main(argv) {
-  const [tag, repo, dir, notesFile] = argv;
-  if (!tag || !repo || !dir) {
+  const [tag, repo, dir, notesFile, version] = argv;
+  const beta = tag === "beta";
+  if (!tag || !repo || !dir || (beta && !version)) {
     console.error("usage: updater-feed.mjs <tag> <owner/repo> <assets-dir> [notes-file]");
+    console.error("       updater-feed.mjs beta <owner/repo> <assets-dir> <notes-file> <version>");
     process.exit(2);
   }
   const feed = buildFeed({
@@ -58,6 +78,7 @@ function main(argv) {
     names: readdirSync(dir),
     readSig: (name) => readFileSync(join(dir, name), "utf8"),
     notes: notesFile ? readFileSync(notesFile, "utf8") : "",
+    ...(beta && { version, wanted: BETA_PLATFORMS }),
   });
   process.stdout.write(`${JSON.stringify(feed, null, 2)}\n`);
 }

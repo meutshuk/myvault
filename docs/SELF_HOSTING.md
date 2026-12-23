@@ -78,6 +78,24 @@ publishes no port, and is reached as `myvault-api:8000`.
 
 The API applies its migrations on start.
 
+**A second stack for MyVault Beta.** The beta app (`docs/RELEASING.md`) needs a server of its own, so
+unreleased server code never reaches real vaults. Keep the real stack on the `main` branch.
+
+1. On the shared PostgreSQL:
+
+   ```sql
+   CREATE ROLE myvault_beta LOGIN PASSWORD '<random>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   CREATE DATABASE myvault_beta OWNER myvault_beta;
+   REVOKE CONNECT ON DATABASE myvault_beta FROM PUBLIC;
+   ```
+
+2. In Dockhand, create a stack from Git on the `develop` branch with compose file
+   `docker-compose.beta.yml`. Set the same variables as above, with a **new** `JWT_SECRET`, the new
+   role's `MYVAULT_DB_PASSWORD`, and `PUBLIC_BASE_URL` as the beta address.
+3. In NPM, add a proxy host such as `sync-beta.example.com` -> `http`, `myvault-api-beta`, `8000`.
+4. Check `https://sync-beta.example.com/health`, then set the repository variable
+   `MYVAULT_BETA_SYNC_URL` to that address.
+
 **Backups on this setup.** Run `deploy/backup.sh` from the host with
 `BACKUP_PG_CONTAINER=postgres` (see the script header). A layout that survives Dockhand
 redeploys, because the Dockhand clone is not a stable place for scripts:

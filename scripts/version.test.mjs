@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { FILES, findMismatches, isSemver, readVersionFile, setVersion } from "./version.mjs";
+import { betaVersion, FILES, findMismatches, isSemver, readVersionFile, setVersion } from "./version.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -67,4 +67,21 @@ test("findMismatches names the file that drifted", () => {
   writeFileSync(p, readFileSync(p, "utf8").replace(/"version": "[^"]+"/, '"version": "0.0.9"'));
   const bad = findMismatches(root, readVersionFile(root));
   assert.deepEqual(bad.map((b) => b.file), ["apps/extension/package.json"]);
+});
+
+test("a beta sits between the last release and the next one", () => {
+  assert.equal(betaVersion("0.2.3", "41"), "0.2.4-beta.41");
+  assert.equal(betaVersion("1.9.9", "1"), "1.9.10-beta.1");
+  assert.equal(betaVersion("0.3.0-rc.1", "7"), "0.3.0-beta.7");
+});
+
+test("a beta needs a plain build number", () => {
+  for (const bad of ["0", "01", "-1", "1.2", "x", ""]) assert.throws(() => betaVersion("0.2.3", bad), bad);
+});
+
+test("a beta version fits every file", () => {
+  const root = scratch();
+  const version = betaVersion(readVersionFile(root), "12");
+  setVersion(root, version);
+  assert.deepEqual(findMismatches(root, version), []);
 });

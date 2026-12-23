@@ -1,0 +1,297 @@
+name: Beta
+
+# Every push to `develop` builds MyVault Beta and publishes it as the rolling pre-release `beta`.
+# It is a separate app from MyVault: its own id, data, sync server and update feed, so testing it
+# never touches the real vault. Details: "Beta builds" in docs/RELEASING.md.
+#
+# Nothing is published unless every test in ci.yml passes. Uses the signing secrets that
+# release.yml lists, and:
+#   variable MYVAULT_BETA_SYNC_URL   the beta sync server. It must not be the real one.
+on:
+  push:
+    branches: [develop]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One beta at a time. While one builds, only the newest push waits; those between are skipped.
+concurrency:
+  group: beta
+  cancel-in-progress: false
+
+env:
+  MYVAULT_SYNC_URL: ${{ vars.MYVAULT_BETA_SYNC_URL }}
+  WXT_MYVAULT_SYNC_URL: ${{ vars.MYVAULT_BETA_SYNC_URL }}
+  MYVAULT_CHANNEL: beta
+  WXT_MYVAULT_CHANNEL: beta
+
+jobs:
+  prepare:
+    name: Check the beta settings
+    # A run started by hand could come from any branch, but beta always means develop.
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The beta has its own sync server
+        env:
+          REAL_SYNC_URL: ${{ vars.MYVAULT_SYNC_URL }}
+        run: |
+          if [ -z "$MYVAULT_SYNC_URL" ]; then
+            echo "::error::Set the repository variable MYVAULT_BETA_SYNC_URL (Settings > Secrets and variables > Actions > Variables)."
+            exit 1
+          fi
+          if [ "${MYVAULT_SYNC_URL%/}" = "${REAL_SYNC_URL%/}" ]; then
+            echo "::error::MYVAULT_BETA_SYNC_URL is the real sync server. The beta needs one of its own."
+            exit 1
+          fi
+          node scripts/sync-url.mjs "$MYVAULT_SYNC_URL"
+
+      - name: Work out the version
+        id: version
+        run: echo "version=$(node scripts/version.mjs beta "$GITHUB_RUN_NUMBER")" >> "$GITHUB_OUTPUT"
+
+  tests:
+    name: Tests
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+
+  desktop:
+    name: Desktop (macOS, Apple silicon)
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/version.mjs beta "$GITHUB_RUN_NUMBER"
+
+      - name: Build
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          pnpm tauri build --target aarch64-apple-darwin --bundles app,dmg \
+            --config src-tauri/tauri.release.conf.json --config src-tauri/tauri.beta.conf.json
+
+      - name: Check it is the beta, and name the files
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          bundle=target/aarch64-apple-darwin/release/bundle
+          plist="$bundle/macos/MyVault Beta.app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.myvault.beta
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
+          mkdir out
+          cp "$bundle/macos/MyVault Beta.app.tar.gz" "out/MyVault-Beta-$VERSION-aarch64.app.tar.gz"
+          cp "$bundle/macos/MyVault Beta.app.tar.gz.sig" "out/MyVault-Beta-$VERSION-aarch64.app.tar.gz.sig"
+          cp "$bundle"/dmg/*.dmg "out/MyVault-Beta-$VERSION-aarch64.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta-desktop
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android (signed APK)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The runner already ships the SDK; v3 would try to install the retired "tools" package.
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install the NDK
+        run: |
+          sdkmanager "ndk;28.2.13676358"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/version.mjs beta "$GITHUB_RUN_NUMBER"
+
+      # As in release.yml: the build reads keystore.properties (git-ignored), and both files go
+      # away with the runner.
+      - name: Write the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS || 'myvault' }}
+        run: |
+          dir=apps/desktop/src-tauri/gen/android
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/myvault-release.jks"
+          umask 077
+          {
+            echo "storeFile=$RUNNER_TEMP/myvault-release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > "$dir/keystore.properties"
+
+      # MYVAULT_CHANNEL (workflow env) makes it the beta app: see gen/android/app/build.gradle.kts.
+      # The version code is the build number, because Tauri's own ignores the -beta.N part.
+      - name: Build
+        working-directory: apps/desktop
+        run: |
+          pnpm tauri android build --apk --target aarch64 \
+            --config "{\"bundle\":{\"android\":{\"versionCode\":$GITHUB_RUN_NUMBER}}}"
+
+      - name: Check it is signed and is the beta, and name the file
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          apk=$(ls apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk)
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          grep "^package: name='com.myvault.app.beta' versionCode='$GITHUB_RUN_NUMBER'" badging.txt
+          mkdir out
+          cp "$apk" "out/myvault-beta-$VERSION-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta-android
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  extension:
+    name: Browser extension (Chrome and Firefox zips)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/version.mjs beta "$GITHUB_RUN_NUMBER"
+      - run: pnpm --filter @myvault/extension zip
+      - run: pnpm --filter @myvault/extension zip:firefox
+
+      - name: Check it is the beta, and name the files
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir out
+          for browser in chrome firefox; do
+            zip=$(ls apps/extension/.output/*-$browser.zip)
+            unzip -p "$zip" manifest.json | jq -e '.name == "MyVault Beta"'
+            cp "$zip" "out/myvault-beta-$VERSION-$browser.zip"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta-extension
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the beta
+    needs: [prepare, tests, desktop, android, extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: beta-*
+          path: assets
+          merge-multiple: true
+
+      # Fails if the Mac update file or its signature is missing.
+      - name: Write the notes and the update feed
+        run: |
+          node scripts/release-notes.mjs beta > changes.md
+          node scripts/updater-feed.mjs beta "$GITHUB_REPOSITORY" assets changes.md "$VERSION" > latest.json
+          cat latest.json
+          {
+            echo "**Test build $VERSION**, from commit $GITHUB_SHA on \`develop\`. It is a separate app that installs beside MyVault and has its own account and data. For the real app, use the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest)."
+            echo
+            cat changes.md
+          } > notes.md
+
+      # The files carry the version in their names, so the old feed keeps working until the new
+      # one replaces it, and the old files go last.
+      - name: Publish
+        run: |
+          if ! gh release view beta > /dev/null 2>&1; then
+            gh release create beta --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "MyVault Beta" --notes "The first beta is uploading."
+          fi
+          gh release upload beta assets/* --clobber
+          gh release upload beta latest.json --clobber
+          gh release edit beta --title "MyVault Beta $VERSION" --notes-file notes.md --prerelease --latest=false
+          gh release view beta --json assets --jq '.assets[].name' | while read -r name; do
+            if [ "$name" != latest.json ] && [ ! -e "assets/$name" ]; then
+              gh release delete-asset beta "$name" --yes
+            fi
+          done

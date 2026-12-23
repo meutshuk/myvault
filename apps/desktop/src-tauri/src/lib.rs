@@ -27,21 +27,28 @@ use crate::state::AppState;
 
 #[derive(Debug, Serialize)]
 struct AppInfo {
-    name: &'static str,
+    name: String,
     version: &'static str,
 }
 
-#[tauri::command]
-fn app_info() -> AppInfo {
-    AppInfo {
-        name: "MyVault",
-        version: env!("CARGO_PKG_VERSION"),
+impl AppInfo {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            version: env!("CARGO_PKG_VERSION"),
+        }
     }
+}
+
+/// The name is the build's `productName`: MyVault, MyVault Beta or MyVault Dev.
+#[tauri::command]
+fn app_info(app: tauri::AppHandle) -> AppInfo {
+    AppInfo::new(&app.package_info().name)
 }
 
 #[cfg(desktop)]
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let app_menu = SubmenuBuilder::new(app, "MyVault")
+    let app_menu = SubmenuBuilder::new(app, &app.package_info().name)
         .item(&PredefinedMenuItem::about(app, None, None)?)
         .separator()
         .item(
@@ -234,6 +241,10 @@ pub fn run() {
             {
                 let menu = build_menu(app.handle())?;
                 app.set_menu(menu)?;
+                // The beta and dev builds run beside the real app, so the window says which it is.
+                if let Some(window) = app.get_webview_window("main") {
+                    window.set_title(&app.package_info().name)?;
+                }
                 app.on_menu_event(|app, event| {
                     logging::event("menu");
                     let _ = app.emit("menu", event.id().as_ref().to_string());
@@ -353,8 +364,8 @@ mod tests {
 
     #[test]
     fn app_info_reports_name_and_version() {
-        let info = app_info();
-        assert_eq!(info.name, "MyVault");
+        let info = AppInfo::new("MyVault Beta");
+        assert_eq!(info.name, "MyVault Beta");
         assert!(!info.version.is_empty());
     }
 }

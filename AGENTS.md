@@ -36,6 +36,9 @@ uv run ruff check . && uv run mypy . && uv run pytest -q
 pnpm dev                                   # tauri dev (compiles Rust, opens window)
 ```
 
+`pnpm dev` runs as MyVault Dev, with its own empty vault (`tauri.dev.conf.json`). Never start it
+without that config: it would open the owner's real vault.
+
 **macOS toolchain quirk:** if linking fails with "You have not agreed to the Xcode
 license agreements", either run `sudo xcodebuild -license accept` once, or prefix
 cargo commands with `DEVELOPER_DIR=/Library/Developer/CommandLineTools` (works
@@ -172,7 +175,11 @@ app or 7 days after an emailed confirmation on the web. A new server table that 
 must be added to `delete_account` in `apps/server/app/deletion.py`.
 
 The sync server has its own version: raise `__version__` in `apps/server/app/__init__.py`, with
-`pyproject.toml` and the image names in both compose files, for each change that gets deployed.
+`pyproject.toml` and the image names in the three compose files, for each change that gets deployed.
+
+Each push to `develop` publishes MyVault Beta (`.github/workflows/beta.yml`, "Beta builds" in
+`docs/RELEASING.md`), a separate app with its own id, data, server (`docker-compose.beta.yml`) and
+update feed. Keep those separate from the real ones; the server version is in that file too.
 
 Operating the backend: see `docs/SELF_HOSTING.md` (`docker compose up -d --build`).
 The server stores ciphertext only; refresh tokens are wrapped under the vault key

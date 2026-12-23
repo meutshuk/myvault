@@ -41,11 +41,47 @@ Pushing `vX.Y.Z` runs `.github/workflows/release.yml`:
 If any job fails the release stays a draft. Delete the draft and the tag, fix the cause and
 tag again.
 
+## Beta builds
+
+MyVault Beta is for trying `develop` before a release. It is a separate app: it installs beside
+MyVault and has its own data, account and sync server.
+
+| | MyVault | MyVault Beta | MyVault Dev |
+| --- | --- | --- | --- |
+| Comes from | a `vX.Y.Z` tag on `main` | every push to `develop` | `pnpm dev` |
+| Desktop id | `com.myvault.desktop` | `com.myvault.beta` | `com.myvault.dev` |
+| Android id | `com.myvault.app` | `com.myvault.app.beta` | - |
+| Sync server | `MYVAULT_SYNC_URL` | `MYVAULT_BETA_SYNC_URL` | `.env` |
+| Updates from | the latest release | the `beta` pre-release | nothing |
+
+Pushing to `develop` runs `.github/workflows/beta.yml`, except when only Markdown files or `docs/`
+changed. It runs every test in `ci.yml` and builds for macOS (Apple silicon), Android and the
+browser extension. If all of that passes, it replaces the files of one rolling pre-release:
+<https://github.com/meutshuk/myvault/releases/tag/beta>. To build again without a push, use
+Actions > Beta > Run workflow on `develop`.
+
+- **Version:** after 0.2.3, beta build 41 is `0.2.4-beta.41` (`scripts/version.mjs beta 41`). It is
+  set during the build and never committed.
+- **Mac:** open the `.dmg` once. macOS blocks the first launch: System Settings > Privacy &
+  Security > Open Anyway. After that it updates itself.
+- **Android:** install each new APK over the last one. Its launcher icon is the same as MyVault's;
+  the name says Beta.
+- **Extension:** unzip and load it by hand each time (`apps/extension/README.md`).
+- **Server:** the beta stack in `docs/SELF_HOSTING.md`. The workflow stops if its address is unset or
+  is the real server's.
+- **"The job was not acquired by Runner":** GitHub had no free Mac. The last beta stays up; use
+  "Re-run failed jobs".
+
+The repository is public, so anyone can download a beta. Use a test account in it, not your vault.
+
+## Repository settings
+
 One-time repository setup (Settings > Secrets and variables > Actions > Variables):
 
 | Name | Kind | Value |
 | --- | --- | --- |
 | `MYVAULT_SYNC_URL` | variable | the sync server URL, scheme and host only (`https://vault.example.com`). Builds bake it in. The workflow stops if it is unset, or is `http://` for anything but a private-network host (`localhost`, `10.x`, `192.168.x`, `172.16-31.x`, `*.local`); such a build only works on that network and the run prints a warning. |
+| `MYVAULT_BETA_SYNC_URL` | variable | the beta's sync server, with the same rules. Only `beta.yml` uses it. |
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | the updater private key (the file's contents, or its path in a local build). |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | its password. |
 

@@ -1,7 +1,7 @@
 // Run with: node --test scripts/updater-feed.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildFeed, PLATFORMS } from "./updater-feed.mjs";
+import { BETA_PLATFORMS, buildFeed, PLATFORMS } from "./updater-feed.mjs";
 
 const files = [
   "MyVault_aarch64.app.tar.gz",
@@ -59,4 +59,27 @@ test("the installers that are not update files are ignored", () => {
   const feed = buildFeed(base);
   const urls = Object.values(feed.platforms).map((p) => p.url).join("\n");
   assert.ok(!/\.dmg|\.deb|\.zip/.test(urls));
+});
+
+const beta = {
+  ...base,
+  tag: "beta",
+  version: "0.2.4-beta.41",
+  wanted: BETA_PLATFORMS,
+  names: ["MyVault-Beta-0.2.4-beta.41-aarch64.app.tar.gz", "MyVault-Beta-0.2.4-beta.41-aarch64.app.tar.gz.sig"],
+};
+
+test("the beta feed has its own version, tag and only the Mac build", () => {
+  const feed = buildFeed(beta);
+  assert.equal(feed.version, "0.2.4-beta.41");
+  assert.deepEqual(Object.keys(feed.platforms), ["darwin-aarch64"]);
+  assert.equal(
+    feed.platforms["darwin-aarch64"].url,
+    "https://github.com/owner/repo/releases/download/beta/MyVault-Beta-0.2.4-beta.41-aarch64.app.tar.gz",
+  );
+});
+
+test("the beta feed never takes the real app's file, nor the real feed the beta's", () => {
+  assert.throws(() => buildFeed({ ...beta, names }), /No update file for darwin-aarch64/);
+  assert.throws(() => buildFeed({ ...base, names: beta.names }), /No update file/);
 });

@@ -23,6 +23,11 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// Set by .github/workflows/beta.yml. The beta is a separate app beside the real one, with its own
+// data. Only the id phones see changes: the Tauri identifier must stay, because the Kotlin
+// namespace and this project's layout follow it.
+val isBeta = providers.environmentVariable("MYVAULT_CHANNEL").orNull == "beta"
+
 android {
     compileSdk = 36
     namespace = "com.myvault.desktop"
@@ -31,6 +36,10 @@ android {
         // The id phones know the app by. The code namespace above stays as it is, and so does
         // the Tauri identifier, which also names the desktop data folder.
         applicationId = "com.myvault.app"
+        if (isBeta) applicationIdSuffix = ".beta"
+        manifestPlaceholders["appLabel"] = if (isBeta) "MyVault Beta" else "@string/app_name"
+        manifestPlaceholders["autofillLabel"] =
+            if (isBeta) "MyVault Beta Autofill" else "@string/autofill_service_label"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

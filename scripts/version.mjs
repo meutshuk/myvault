@@ -3,6 +3,8 @@
 //
 //   node scripts/version.mjs check          every file below matches VERSION
 //   node scripts/version.mjs set 0.2.0      write VERSION and every file below
+//   node scripts/version.mjs beta 41        the same, with the version of beta build 41
+//                                           (CI only: .github/workflows/beta.yml; never commit it)
 //
 // Android needs nothing extra: Tauri derives versionName/versionCode from
 // tauri.conf.json when it generates the Gradle project. The sync server
@@ -83,6 +85,18 @@ export function setVersion(root, version) {
   writeFileSync(join(root, "VERSION"), `${version}\n`);
 }
 
+/**
+ * The version of a beta build: after the last release, before the next one, and higher for
+ * each build. `0.2.3` and build 41 give `0.2.4-beta.41`.
+ */
+export function betaVersion(version, build) {
+  if (!isSemver(version)) throw new Error(`"${version}" is not a SemVer version (x.y.z)`);
+  if (!/^[1-9]\d*$/.test(build)) throw new Error(`"${build}" is not a build number`);
+  const [release, suffix] = version.split(/-(.*)/s);
+  const [major, minor, patch] = release.split(".").map(Number);
+  return `${major}.${minor}.${suffix ? patch : patch + 1}-beta.${build}`;
+}
+
 function main(argv) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const [cmd, arg] = argv;
@@ -99,8 +113,12 @@ function main(argv) {
   } else if (cmd === "set" && arg) {
     setVersion(root, arg);
     console.log(`Version set to ${arg}. Review the diff, then update CHANGELOG.md.`);
+  } else if (cmd === "beta" && arg) {
+    const version = betaVersion(readVersionFile(root), arg);
+    setVersion(root, version);
+    console.log(version);
   } else {
-    console.error("usage: version.mjs check | set <x.y.z>");
+    console.error("usage: version.mjs check | set <x.y.z> | beta <build-number>");
     process.exit(2);
   }
 }
