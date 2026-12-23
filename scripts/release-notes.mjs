@@ -2,6 +2,7 @@
 // Release plumbing for the tag-triggered workflow (.github/workflows/release.yml).
 //
 //   node scripts/release-notes.mjs vX.Y.Z [CHANGELOG.md]
+//   node scripts/release-notes.mjs beta [CHANGELOG.md]     what a beta build has: [Unreleased]
 //
 // Checks the tag against VERSION and prints the matching CHANGELOG section (without its
 // heading) to stdout. Exits 1 with a reason when the tag is not releasable:
@@ -43,6 +44,11 @@ export function notesFor({ tag, versionFile, changelog }) {
   return body;
 }
 
+/** A beta may come right after a release, when nothing is listed yet. */
+export function betaNotes(changelog) {
+  return section(changelog, "Unreleased") || "No changes listed since the last release.";
+}
+
 function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const [tag, changelogPath] = process.argv.slice(2);
@@ -51,6 +57,10 @@ function main() {
     process.exit(2);
   }
   const changelog = readFileSync(changelogPath ?? join(root, "CHANGELOG.md"), "utf8");
+  if (tag === "beta") {
+    process.stdout.write(`${betaNotes(changelog)}\n`);
+    return;
+  }
   process.stdout.write(`${notesFor({ tag, versionFile: readVersionFile(root), changelog })}\n`);
 }
 

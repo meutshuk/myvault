@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # beta.yml runs these same jobs before it publishes a beta.
+  workflow_call:
 
 jobs:
   versions:
