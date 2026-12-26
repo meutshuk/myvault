@@ -13,9 +13,7 @@ pub fn should_clear(current: &str, copied: &str) -> bool {
 #[cfg(not(target_os = "android"))]
 pub fn copy_secret(_app: &tauri::AppHandle, text: &str, clear_after: Duration) -> Result<()> {
     let mut clipboard = arboard::Clipboard::new().map_err(|_| AppError::Clipboard)?;
-    clipboard
-        .set_text(text.to_string())
-        .map_err(|_| AppError::Clipboard)?;
+    put_secret(&mut clipboard, text)?;
 
     let copied = Zeroizing::new(text.to_string());
     std::thread::spawn(move || {
@@ -29,6 +27,23 @@ pub fn copy_secret(_app: &tauri::AppHandle, text: &str, clear_after: Duration) -
         }
     });
     Ok(())
+}
+
+/// Puts a secret on the clipboard, marked so that clipboard history apps leave it out. Each
+/// system has its own mark; following it is up to the history app.
+#[cfg(not(target_os = "android"))]
+fn put_secret(clipboard: &mut arboard::Clipboard, text: &str) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    use arboard::SetExtApple;
+    #[cfg(target_os = "linux")]
+    use arboard::SetExtLinux;
+    #[cfg(windows)]
+    use arboard::SetExtWindows;
+
+    let set = clipboard.set().exclude_from_history();
+    #[cfg(windows)]
+    let set = set.exclude_from_cloud().exclude_from_monitoring();
+    set.text(text.to_string()).map_err(|_| AppError::Clipboard)
 }
 
 /// Android has no `arboard`, so this goes through the Tauri clipboard plugin from Rust.

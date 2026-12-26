@@ -254,11 +254,28 @@ pub fn count_dirty_items(conn: &Connection) -> Result<usize> {
     Ok(usize::try_from(count).unwrap_or(0))
 }
 
-pub fn mark_synced(conn: &Connection, id: &str, version: i64, updated_at: &str) -> Result<()> {
-    conn.execute(
-        "UPDATE items SET dirty = 0, version = ?2, synced_version = ?2, updated_at = ?3 WHERE id = ?1",
-        params![id, version, updated_at],
-    )?;
+/// The server took `sent` and gave it this version. If the item was changed again while it
+/// was on its way, that newer change stays queued, now on top of the version just stored.
+pub fn mark_synced(
+    conn: &Connection,
+    sent: &ItemRecord,
+    version: i64,
+    updated_at: &str,
+) -> Result<()> {
+    // Every save encrypts with a new nonce, and a delete only sets the flag.
+    let unchanged = get_item(conn, &sent.id)?
+        .is_some_and(|now| now.nonce == sent.nonce && now.deleted == sent.deleted);
+    if unchanged {
+        conn.execute(
+            "UPDATE items SET dirty = 0, version = ?2, synced_version = ?2, updated_at = ?3 WHERE id = ?1",
+            params![sent.id, version, updated_at],
+        )?;
+    } else {
+        conn.execute(
+            "UPDATE items SET synced_version = ?2 WHERE id = ?1",
+            params![sent.id, version],
+        )?;
+    }
     Ok(())
 }
 
@@ -460,7 +477,7 @@ mod tests {
         assert_eq!(dirty[0].id, "id-1");
         assert_eq!(count_dirty_items(&conn).unwrap(), 1);
 
-        mark_synced(&conn, "id-1", 4, "2026-02-02T00:00:00.000Z").unwrap();
+        mark_synced(&conn, &pending, 4, "2026-02-02T00:00:00.000Z").unwrap();
         assert!(list_dirty_items(&conn).unwrap().is_empty());
         assert_eq!(count_dirty_items(&conn).unwrap(), 0);
 
@@ -468,6 +485,30 @@ mod tests {
         assert_eq!(synced.version, 4);
         assert_eq!(synced.updated_at, "2026-02-02T00:00:00.000Z");
         assert!(!synced.dirty);
+    }
+
+    #[test]
+    fn a_change_made_while_the_item_was_being_sent_stays_queued() {
+        for deleted in [false, true] {
+            let conn = open_in_memory().unwrap();
+            let mut sent = record("id-1", "login", 1);
+            sent.dirty = true;
+            upsert_item(&conn, &sent).unwrap();
+            let mut newer = sent.clone();
+            newer.version = 2;
+            newer.deleted = deleted;
+            if !deleted {
+                newer.nonce = vec![9; 12];
+            }
+            upsert_item(&conn, &newer).unwrap();
+
+            mark_synced(&conn, &sent, 1, "2026-02-02T00:00:00.000Z").unwrap();
+
+            let stored = get_item(&conn, "id-1").unwrap().unwrap();
+            assert!(stored.dirty, "the newer change still has to go up");
+            assert_eq!(stored.deleted, deleted);
+            assert_eq!(stored.synced_version, 1, "based on what the server has");
+        }
     }
 
     #[test]

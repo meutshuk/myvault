@@ -221,17 +221,6 @@ pub struct PushRequest {
     pub deleted: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct PushResponse {
-    pub id: String,
-    pub item_type: String,
-    pub ciphertext: String,
-    pub nonce: String,
-    pub version: i64,
-    pub updated_at: String,
-    pub deleted: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalSummary {
     pub version: i64,
@@ -663,7 +652,7 @@ impl SyncClient {
         access_token: &str,
         item_id: &str,
         body: &PushRequest,
-    ) -> Result<std::result::Result<PushResponse, PushResponse>> {
+    ) -> Result<std::result::Result<RemoteItem, RemoteItem>> {
         let response = self
             .http
             .put(format!("{}/api/v1/items/{item_id}", self.base))
@@ -685,14 +674,13 @@ impl SyncClient {
             if current.is_null() {
                 return Err(AppError::Server);
             }
-            let item: PushResponse =
-                serde_json::from_value(current).map_err(|_| AppError::Server)?;
+            let item: RemoteItem = serde_json::from_value(current).map_err(|_| AppError::Server)?;
             return Ok(Err(item));
         }
         if !status.is_success() {
             return Err(AppError::Server);
         }
-        let item: PushResponse = response.json().await.map_err(|_| AppError::Server)?;
+        let item: RemoteItem = response.json().await.map_err(|_| AppError::Server)?;
         Ok(Ok(item))
     }
 }
