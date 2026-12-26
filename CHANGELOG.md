@@ -19,6 +19,7 @@ version).
   edited item comes back instead.
 - Desktop and Android: editing an item keeps fields added by a newer version of MyVault.
 - Desktop and Android: a change made while a sync is running now reaches your other devices.
+- Desktop: copied passwords are marked as secret, so clipboard history apps can skip them.
 
 ## [0.2.3] - 2026-12-22
 

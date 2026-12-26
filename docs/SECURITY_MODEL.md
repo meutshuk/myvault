@@ -79,7 +79,7 @@ document. Encrypted payload formats are never changed casually.
 | Policy | Default |
 |---|---|
 | Auto-lock | On idle (5 min), on system sleep/lock. Lock zeroizes keys **and terminates all SSH sessions** (fail closed). |
-| Clipboard | Secrets copied in Rust, never through the webview; auto-clear after 45 s where the platform allows |
+| Clipboard | Secrets copied in Rust, never through the webview, and marked so clipboard history apps that follow the convention (`org.nspasteboard.ConcealedType` on macOS) skip them; auto-clear after 45 s where the platform allows |
 | Account recovery | The only recovery path is the user-held **recovery key** (below). The server cannot reset a master password on its own: it holds a copy of the Vault Key wrapped under a key derived from the recovery key, and cannot open it. Without the master password **and** without the recovery key, the vault is lost. An optional plaintext hint (opt-in) may be stored and emailed on request. |
 | Changing the master password | Needs the current password. Re-wraps the same Vault Key under the new password (items are not re-encrypted), signs out every other device, and clears the hint. |
 | Email verification | Optional (`REQUIRE_EMAIL_VERIFICATION`). The code is a 6-digit OTP, single-use, expiring (10 min), stored only as a SHA-256 hash, and invalidated after five wrong attempts. Verification happens on a static web page that never sees the master password. |
