@@ -769,14 +769,14 @@ mod tests {
         let (conn, session, id) = setup();
         let reference = add_bytes(&conn, &session, &id, "shared.txt", b"shared").unwrap();
         // A conflict copy is a new item with the same references.
-        let original = vault::get_item(&conn, &session, &id).unwrap();
-        let copy_id = vault::save_item(
-            &conn,
-            &session,
-            None,
-            &original.with_name_suffix(" (conflict copy)"),
-        )
-        .unwrap();
+        let original = storage::get_item(&conn, &id).unwrap().unwrap();
+        vault::save_copy(&conn, &session, &original, " (conflict copy)").unwrap();
+        let copy_id = storage::list_items(&conn, false)
+            .unwrap()
+            .into_iter()
+            .find(|record| record.id != id)
+            .unwrap()
+            .id;
         assert_eq!(refs(&conn, &session, &copy_id), vec![reference.clone()]);
 
         remove(&conn, &session, &id, &reference.id).unwrap();

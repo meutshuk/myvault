@@ -341,21 +341,6 @@ impl ItemPayload {
             .ok_or(CoreError::InvalidInput)
     }
 
-    pub fn with_name_suffix(&self, suffix: &str) -> ItemPayload {
-        let mut payload = self.clone();
-        match &mut payload {
-            ItemPayload::Login { name, .. }
-            | ItemPayload::Note { name, .. }
-            | ItemPayload::SshKey { name, .. }
-            | ItemPayload::SshHost { name, .. }
-            | ItemPayload::Card { name, .. }
-            | ItemPayload::Folder { name, .. } => {
-                *name = format!("{name}{suffix}");
-            }
-        }
-        payload
-    }
-
     pub fn subtitle(&self) -> Option<String> {
         match self {
             ItemPayload::Login { username, .. } => {

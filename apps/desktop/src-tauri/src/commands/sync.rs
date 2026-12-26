@@ -455,23 +455,9 @@ pub(super) async fn run_with(state: &AppState, auth: &Authenticated) -> Result<S
                 report.pushed += 1;
             }
             Err(remote) => {
-                let conn = state.db();
-                let session = state.vault();
-                let local = vault::get_item(&conn, &session, &record.id)?;
-                let copy = local.with_name_suffix(" (conflict copy)");
-                vault::save_item(&conn, &session, None, &copy)?;
-                attachments::mark_for_reupload(&conn, &copy)?;
-                store_remote(
-                    &conn,
-                    &remote.id,
-                    &remote.item_type,
-                    &remote.ciphertext,
-                    &remote.nonce,
-                    remote.version,
-                    remote.deleted,
-                    &remote.updated_at,
-                )?;
-                report.conflicts += 1;
+                if settle_conflict(state, &remote)? {
+                    report.conflicts += 1;
+                }
             }
         }
     }
@@ -497,18 +483,13 @@ pub(super) async fn run_with(state: &AppState, auth: &Authenticated) -> Result<S
             PullAction::Skip => {}
             PullAction::ApplyRemote => {
                 let conn = state.db();
-                store_remote_from(remote, &conn)?;
+                store_remote(&conn, remote)?;
                 report.pulled += 1;
             }
             PullAction::KeepLocalConflict => {
-                let conn = state.db();
-                let session = state.vault();
-                let payload = vault::get_item(&conn, &session, &remote.id)?;
-                let copy = payload.with_name_suffix(" (conflict copy)");
-                vault::save_item(&conn, &session, None, &copy)?;
-                attachments::mark_for_reupload(&conn, &copy)?;
-                store_remote_from(remote, &conn)?;
-                report.conflicts += 1;
+                if settle_conflict(state, remote)? {
+                    report.conflicts += 1;
+                }
             }
         }
     }
@@ -519,6 +500,46 @@ pub(super) async fn run_with(state: &AppState, auth: &Authenticated) -> Result<S
     report.attachments_missing =
         tolerate(sync_attachments::download_and_clean_up(state, auth).await)?;
     Ok(report)
+}
+
+/// Settles an item that changed both here and on the server. The server's version always
+/// wins; a local edit is first saved as a copy, so nothing the person typed is lost. A
+/// local delete has nothing to save, so it just gives way (`resolveConflict` in the browser
+/// extension does the same). Returns whether a copy was made.
+///
+/// It must not fail over what the item holds: the item would stay queued, and the same
+/// error would end every later sync before anything else could be sent or received.
+fn settle_conflict(state: &AppState, remote: &RemoteItem) -> Result<bool> {
+    let conn = state.db();
+    let session = state.vault();
+    let transaction = conn.unchecked_transaction()?;
+    // Read again: the person may have edited it while the server was answering.
+    let edit = storage::get_item(&conn, &remote.id)?.filter(|record| !record.deleted);
+    let copied = match edit
+        .map(|record| vault::save_copy(&conn, &session, &record, " (conflict copy)"))
+        .transpose()
+    {
+        Ok(Some(copy)) => {
+            attachments::mark_for_reupload(&conn, &copy)?;
+            true
+        }
+        Ok(None) => false,
+        // Damaged on this device: there is nothing left to save.
+        Err(AppError::Decryption) => {
+            crate::logging::event("conflict-unreadable");
+            false
+        }
+        // Readable, but written by a newer version of the app. It stays queued as it is
+        // until that version runs here again.
+        Err(AppError::InvalidInput | AppError::Serde(_)) => {
+            crate::logging::event("conflict-skipped");
+            return Ok(false);
+        }
+        Err(other) => return Err(other),
+    };
+    store_remote(&conn, remote)?;
+    transaction.commit()?;
+    Ok(copied)
 }
 
 pub(crate) fn emit_sync(app: &AppHandle, report: &SyncReport) {
@@ -582,45 +603,202 @@ pub(super) async fn authenticated(state: &AppState) -> Result<Authenticated> {
     })
 }
 
-fn store_remote_from(remote: &RemoteItem, conn: &Connection) -> Result<()> {
-    store_remote(
-        conn,
-        &remote.id,
-        &remote.item_type,
-        &remote.ciphertext,
-        &remote.nonce,
-        remote.version,
-        remote.deleted,
-        &remote.updated_at,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn store_remote(
-    conn: &Connection,
-    id: &str,
-    item_type: &str,
-    ciphertext: &str,
-    nonce: &str,
-    version: i64,
-    deleted: bool,
-    updated_at: &str,
-) -> Result<()> {
-    let existing = storage::get_item(conn, id)?;
-    let created_at = existing
+fn store_remote(conn: &Connection, remote: &RemoteItem) -> Result<()> {
+    let created_at = storage::get_item(conn, &remote.id)?
         .map(|record| record.created_at)
-        .unwrap_or_else(|| updated_at.to_string());
+        .unwrap_or_else(|| remote.updated_at.clone());
     let record = ItemRecord {
-        id: id.to_string(),
-        item_type: item_type.to_string(),
-        ciphertext: b64decode(ciphertext)?,
-        nonce: b64decode(nonce)?,
-        version,
-        deleted,
+        id: remote.id.clone(),
+        item_type: remote.item_type.clone(),
+        ciphertext: b64decode(&remote.ciphertext)?,
+        nonce: b64decode(&remote.nonce)?,
+        version: remote.version,
+        deleted: remote.deleted,
         dirty: false,
-        synced_version: version,
+        synced_version: remote.version,
         created_at,
-        updated_at: updated_at.to_string(),
+        updated_at: remote.updated_at.clone(),
     };
     storage::upsert_item(conn, &record)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::test_support::{login_item, new_device, save, second_device};
+    use crate::sync::fake_server::{FakeServer, TOKEN};
+
+    fn signed_in(server: &FakeServer) -> Authenticated {
+        Authenticated {
+            client: SyncClient::new(&server.url).unwrap(),
+            access_token: TOKEN.to_string(),
+        }
+    }
+
+    fn names(state: &AppState) -> Vec<String> {
+        let mut names: Vec<String> = vault::list_items(&state.db(), &state.vault())
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn rename(state: &AppState, id: &str, name: &str) {
+        let payload = login_item(name);
+        vault::save_item(&state.db(), &state.vault(), Some(id.to_string()), &payload).unwrap();
+    }
+
+    fn delete(state: &AppState, id: &str) {
+        vault::delete_item(&state.db(), &state.vault(), id).unwrap();
+    }
+
+    fn pending(state: &AppState) -> usize {
+        storage::list_dirty_items(&state.db()).unwrap().len()
+    }
+
+    /// Two devices that both hold one synced login.
+    async fn two_devices(server: &FakeServer) -> (AppState, AppState, String) {
+        let a = new_device();
+        let b = second_device(&a);
+        let id = save(&a, "GitHub");
+        run_with(&a, &signed_in(server)).await.unwrap();
+        run_with(&b, &signed_in(server)).await.unwrap();
+        (a, b, id)
+    }
+
+    #[tokio::test]
+    async fn a_delete_gives_way_to_a_newer_edit_and_does_not_block_sync() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+
+        rename(&a, &id, "GitHub, edited on A");
+        run_with(&a, &auth).await.unwrap();
+        delete(&b, &id);
+        save(&b, "Made on B");
+
+        let report = run_with(&b, &auth).await.unwrap();
+
+        assert_eq!(report.conflicts, 0, "nothing was copied");
+        assert_eq!(names(&b), ["GitHub, edited on A", "Made on B"]);
+        assert_eq!(pending(&b), 0, "nothing is stuck waiting");
+        run_with(&a, &auth).await.unwrap();
+        assert_eq!(names(&a), ["GitHub, edited on A", "Made on B"]);
+    }
+
+    #[tokio::test]
+    async fn deleting_the_same_item_on_two_devices_does_not_block_sync() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+
+        delete(&a, &id);
+        run_with(&a, &auth).await.unwrap();
+        delete(&b, &id);
+
+        let report = run_with(&b, &auth).await.unwrap();
+
+        assert_eq!(report.conflicts, 0);
+        assert!(names(&b).is_empty());
+        assert_eq!(pending(&b), 0);
+    }
+
+    #[tokio::test]
+    async fn an_edit_survives_a_delete_made_elsewhere() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+
+        delete(&a, &id);
+        run_with(&a, &auth).await.unwrap();
+        rename(&b, &id, "GitHub, edited on B");
+
+        assert_eq!(run_with(&b, &auth).await.unwrap().conflicts, 1);
+        assert_eq!(names(&b), ["GitHub, edited on B (conflict copy)"]);
+        run_with(&b, &auth).await.unwrap();
+        run_with(&a, &auth).await.unwrap();
+        assert_eq!(names(&a), ["GitHub, edited on B (conflict copy)"]);
+    }
+
+    #[tokio::test]
+    async fn a_conflict_copy_keeps_fields_this_version_does_not_know() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+        add_unknown_field(&b, &id);
+
+        rename(&a, &id, "GitHub, edited on A");
+        run_with(&a, &auth).await.unwrap();
+        assert_eq!(run_with(&b, &auth).await.unwrap().conflicts, 1);
+
+        let copy = vault::list_items(&b.db(), &b.vault())
+            .unwrap()
+            .into_iter()
+            .find(|entry| entry.name.contains("conflict copy"))
+            .expect("the edit made on B is kept");
+        assert_eq!(stored_json(&b, &copy.id)["from_a_newer_app"], "kept");
+    }
+
+    #[tokio::test]
+    async fn an_item_that_cannot_be_read_does_not_block_sync() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+        rename(&a, &id, "GitHub, edited on A");
+        run_with(&a, &auth).await.unwrap();
+
+        rename(&b, &id, "GitHub, edited on B");
+        let mut record = storage::get_item(&b.db(), &id).unwrap().unwrap();
+        record.ciphertext[0] ^= 1;
+        storage::upsert_item(&b.db(), &record).unwrap();
+
+        run_with(&b, &auth).await.unwrap();
+        assert_eq!(names(&b), ["GitHub, edited on A"]);
+        assert_eq!(pending(&b), 0);
+    }
+
+    #[tokio::test]
+    async fn a_locked_vault_keeps_the_local_edit_for_the_next_sync() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+        rename(&a, &id, "GitHub, edited on A");
+        run_with(&a, &auth).await.unwrap();
+        rename(&b, &id, "GitHub, edited on B");
+        let before = storage::get_item(&b.db(), &id).unwrap().unwrap();
+        b.vault().lock();
+
+        assert!(matches!(run_with(&b, &auth).await, Err(AppError::Locked)));
+        let after = storage::get_item(&b.db(), &id).unwrap().unwrap();
+        assert_eq!(after.ciphertext, before.ciphertext);
+        assert!(after.dirty);
+    }
+
+    fn stored_json(state: &AppState, id: &str) -> serde_json::Value {
+        let record = storage::get_item(&state.db(), id).unwrap().unwrap();
+        let session = state.vault();
+        let plain = vault::decrypt_plaintext(session.vault_key().unwrap(), &record).unwrap();
+        serde_json::from_slice(&plain).unwrap()
+    }
+
+    /// Edits the item the way a newer version of the app would: with one more field.
+    fn add_unknown_field(state: &AppState, id: &str) {
+        let mut json = stored_json(state, id);
+        json["from_a_newer_app"] = "kept".into();
+        let mut record = storage::get_item(&state.db(), id).unwrap().unwrap();
+        let session = state.vault();
+        let aad = crypto::item_aad(id, &record.item_type, crypto::SCHEMA_VERSION);
+        let sealed = crypto::encrypt(
+            session.vault_key().unwrap(),
+            json.to_string().as_bytes(),
+            &aad,
+        )
+        .unwrap();
+        record.ciphertext = sealed.ciphertext;
+        record.nonce = sealed.nonce;
+        record.dirty = true;
+        storage::upsert_item(&state.db(), &record).unwrap();
+    }
 }

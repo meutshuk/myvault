@@ -15,6 +15,8 @@ version).
 ### Fixed
 
 - `pnpm dev` no longer opens the installed app's vault. It has its own.
+- Desktop and Android: deleting an item that was edited on another device no longer stops sync. The
+  edited item comes back instead.
 - Desktop and Android: editing an item keeps fields added by a newer version of MyVault.
 
 ## [0.2.3] - 2026-12-22

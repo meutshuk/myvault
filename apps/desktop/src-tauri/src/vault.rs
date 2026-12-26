@@ -579,6 +579,25 @@ pub fn save_item(
     }
 }
 
+/// Saves a stored record again as a new item with `suffix` added to its name, for a sync
+/// conflict. Every field is kept, including ones this version does not know.
+pub(crate) fn save_copy(
+    conn: &Connection,
+    session: &VaultSession,
+    record: &ItemRecord,
+    suffix: &str,
+) -> Result<ItemPayload> {
+    let key = session.key()?;
+    let plaintext = Zeroizing::new(item::copy_item_json(
+        &decrypt_plaintext(key, record)?,
+        suffix,
+    )?);
+    let copy = serde_json::from_slice(&plaintext)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    write_item(conn, key, id, &record.item_type, &plaintext, None)?;
+    Ok(copy)
+}
+
 /// Encrypts an item's plaintext and stores it as a local change, on top of the version
 /// that is `stored` now (none, for a new item).
 fn write_item(
@@ -1719,7 +1738,6 @@ mod tests {
         let stored = get_item(&conn, &session, &id).unwrap();
         assert!(stored.meta().favorite);
         assert_eq!(stored.meta().folder_id.as_deref(), Some(folder.as_str()));
-        assert_eq!(stored.with_name_suffix(" (copy)").name(), "Visa (copy)");
     }
 
     #[test]

@@ -152,7 +152,10 @@ xterm.js ◀─ terminal-output events ── session task
 - Each item has a monotonic `version`. Clients push with `base_version`; the
   server rejects mismatches with `409` and returns its current copy.
 - On conflict the client keeps both: server version wins and the local edit is
-  saved as an explicit conflict-copy item. Nothing is silently lost.
+  saved as an explicit conflict-copy item. Nothing is silently lost. A local delete
+  is not an edit: it gives way to the newer server version, and the item comes back.
+  A local version that cannot be decrypted is replaced by the server's, so one
+  damaged item cannot stop the rest from syncing.
 - Saving an item keeps payload fields the app does not know, so an older app never
   drops what a newer one added.
 - Deletes are tombstones (`deleted=true` + newer version) so they propagate.
