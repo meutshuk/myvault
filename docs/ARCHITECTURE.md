@@ -153,6 +153,8 @@ xterm.js ◀─ terminal-output events ── session task
   server rejects mismatches with `409` and returns its current copy.
 - On conflict the client keeps both: server version wins and the local edit is
   saved as an explicit conflict-copy item. Nothing is silently lost.
+- Saving an item keeps payload fields the app does not know, so an older app never
+  drops what a newer one added.
 - Deletes are tombstones (`deleted=true` + newer version) so they propagate.
 - Pull is cursor-based (`GET /items?since=…`); the cursor lives in local `meta`.
 - The server enforces per-user isolation, blob size limits, and rate limits.

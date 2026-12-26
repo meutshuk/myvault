@@ -15,6 +15,7 @@ pub const META_KDF_PARAMS: &str = "kdf_params";
 pub const META_WRAPPED_VAULT_KEY: &str = "wrapped_vault_key";
 pub(crate) const MIN_PASSWORD_LEN: usize = 8;
 
+use myvault_core::item;
 pub use myvault_core::item::{ItemMeta, ItemPayload, SshAuth, SshHostKey, ITEM_TYPE_FOLDER};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -560,35 +561,47 @@ pub fn save_item(
     payload.normalize();
     payload.validate()?;
 
-    let (id, version, created_at, synced_version) = match id {
-        Some(existing_id) => {
-            let record = storage::get_item(conn, &existing_id)?.ok_or(AppError::ItemNotFound)?;
-            (
-                existing_id,
-                record.version + 1,
-                record.created_at,
-                record.synced_version,
-            )
+    match id {
+        Some(id) => {
+            let stored = storage::get_item(conn, &id)?.ok_or(AppError::ItemNotFound)?;
+            // Fields a newer app added are not in `payload`; they are carried over here.
+            let plaintext = Zeroizing::new(item::resave_item_json(
+                &decrypt_plaintext(key, &stored)?,
+                &payload,
+            )?);
+            write_item(conn, key, id, payload.type_str(), &plaintext, Some(&stored))
         }
-        None => (uuid::Uuid::new_v4().to_string(), 1, storage::now(conn)?, 0),
-    };
+        None => {
+            let plaintext = Zeroizing::new(serde_json::to_vec(&payload)?);
+            let id = uuid::Uuid::new_v4().to_string();
+            write_item(conn, key, id, payload.type_str(), &plaintext, None)
+        }
+    }
+}
 
-    let item_type = payload.type_str();
+/// Encrypts an item's plaintext and stores it as a local change, on top of the version
+/// that is `stored` now (none, for a new item).
+fn write_item(
+    conn: &Connection,
+    key: &Key,
+    id: String,
+    item_type: &str,
+    plaintext: &[u8],
+    stored: Option<&ItemRecord>,
+) -> Result<String> {
     let aad = crypto::item_aad(&id, item_type, SCHEMA_VERSION);
-    let plaintext = Zeroizing::new(serde_json::to_vec(&payload)?);
-    let envelope = crypto::encrypt(key, &plaintext, &aad)?;
+    let envelope = crypto::encrypt(key, plaintext, &aad)?;
     let now = storage::now(conn)?;
-
     let record = ItemRecord {
         id: id.clone(),
         item_type: item_type.to_string(),
         ciphertext: envelope.ciphertext,
         nonce: envelope.nonce,
-        version,
+        version: stored.map_or(1, |record| record.version + 1),
         deleted: false,
         dirty: true,
-        synced_version,
-        created_at,
+        synced_version: stored.map_or(0, |record| record.synced_version),
+        created_at: stored.map_or_else(|| now.clone(), |record| record.created_at.clone()),
         updated_at: now,
     };
     storage::upsert_item(conn, &record)?;
@@ -1657,6 +1670,40 @@ mod tests {
         assert_eq!(payload.field("cardholder_name"), Some("Alex Doe"));
         assert_eq!(payload.field("notes"), None);
         assert_eq!(payload.field("password"), None);
+    }
+
+    #[test]
+    fn saving_an_item_keeps_fields_a_newer_version_added() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        let key = session.key().unwrap();
+        let stored = storage::get_item(&conn, &id).unwrap().unwrap();
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&decrypt_plaintext(key, &stored).unwrap()).unwrap();
+        json["from_a_newer_app"] = "kept".into();
+        write_item(
+            &conn,
+            key,
+            id.clone(),
+            "login",
+            json.to_string().as_bytes(),
+            Some(&stored),
+        )
+        .unwrap();
+
+        // Every way an item is saved again: the editor, starring and filing it.
+        save_edited_item(&conn, &session, Some(id.clone()), &login("GitHub work")).unwrap();
+        set_favorite(&conn, &session, &id, true).unwrap();
+        let folder = save_folder(&conn, &session, None, "Work").unwrap();
+        set_folder(&conn, &session, &id, Some(folder)).unwrap();
+
+        let stored = storage::get_item(&conn, &id).unwrap().unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&decrypt_plaintext(key, &stored).unwrap()).unwrap();
+        assert_eq!(json["from_a_newer_app"], "kept");
+        assert_eq!(json["name"], "GitHub work");
+        assert_eq!(json["favorite"], true);
     }
 
     #[test]

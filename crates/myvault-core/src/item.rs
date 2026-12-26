@@ -548,6 +548,32 @@ pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
     serde_json::to_vec(&Value::Object(merged)).map_err(|_| CoreError::Internal)
 }
 
+/// The plaintext of a stored item saved again as `payload`.
+///
+/// `payload` replaces every field this version knows, so a field it leaves out is cleared.
+/// The stored fields it does not know (a newer app may have added some) stay as they were:
+/// a typed payload has nowhere to put them, so without this every save would drop them.
+pub fn resave_item_json(current: &[u8], payload: &ItemPayload) -> Result<Vec<u8>> {
+    let Value::Object(mut saved) =
+        serde_json::to_value(payload).map_err(|_| CoreError::Internal)?
+    else {
+        return Err(CoreError::Internal);
+    };
+    let stored = parse_payload(current)?;
+    // What this version would have written for the stored item: anything else is unknown.
+    let typed: ItemPayload =
+        serde_json::from_value(stored.clone()).map_err(|_| CoreError::InvalidInput)?;
+    let known = serde_json::to_value(&typed).map_err(|_| CoreError::Internal)?;
+    if let (Value::Object(stored), true) = (stored, typed.type_str() == payload.type_str()) {
+        for (key, value) in stored {
+            if known.get(&key).is_none() {
+                saved.entry(key).or_insert(value);
+            }
+        }
+    }
+    serde_json::to_vec(&Value::Object(saved)).map_err(|_| CoreError::Internal)
+}
+
 /// The plaintext of a copy of an item, for a sync conflict: the same fields with `suffix`
 /// added to the name. Every field is kept, including ones this version does not know.
 pub fn copy_item_json(current: &[u8], suffix: &str) -> Result<Vec<u8>> {
@@ -718,6 +744,42 @@ mod tests {
 
         assert!(new_item_json(&json!({"type": "login", "name": "", "username": "", "password": "", "urls": [], "notes": ""})).is_err());
         assert!(new_item_json(&json!({"type": "unknown"})).is_err());
+    }
+
+    #[test]
+    fn saving_again_keeps_unknown_fields_and_clears_known_ones() {
+        let mut payload: ItemPayload = serde_json::from_slice(&login_json()).unwrap();
+        if let ItemPayload::Login { password, meta, .. } = &mut payload {
+            *password = "new-pass".into();
+            meta.attachments.clear();
+            meta.folder_id = None;
+        }
+        let saved = resave_item_json(&login_json(), &payload).unwrap();
+        let value: Value = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(value["password"], "new-pass");
+        assert_eq!(value["from_a_newer_app"], json!({"keep": [1, 2, 3]}));
+        assert_eq!(value["folder_id"], Value::Null);
+        assert!(
+            value.get("attachments").is_none(),
+            "removed files stay gone"
+        );
+        assert_eq!(
+            serde_json::from_slice::<ItemPayload>(&saved).unwrap(),
+            payload
+        );
+    }
+
+    #[test]
+    fn saving_again_as_another_type_brings_nothing_along() {
+        let note: ItemPayload = serde_json::from_value(json!({
+            "type": "note", "schema_version": 1, "name": "N", "content": "c"
+        }))
+        .unwrap();
+        let saved = resave_item_json(&login_json(), &note).unwrap();
+        let value: Value = serde_json::from_slice(&saved).unwrap();
+        assert!(value.get("password").is_none());
+        assert!(value.get("from_a_newer_app").is_none());
+        assert!(resave_item_json(b"not json", &note).is_err());
     }
 
     #[test]
