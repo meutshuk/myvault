@@ -105,7 +105,7 @@ export class SyncEngine {
   }
 
   private async push(report: SyncReport): Promise<void> {
-    const { session, api, store, index } = this.deps;
+    const { session, api, store } = this.deps;
     for (const record of await store.dirty()) {
       try {
         const saved = await session.authorized((token) =>
@@ -117,8 +117,7 @@ export class SyncEngine {
             deleted: record.deleted,
           }),
         );
-        await store.put(clean(saved));
-        index.apply(clean(saved), session.unlocked());
+        await this.accepted(record, clean(saved));
         report.pushed += 1;
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
@@ -131,10 +130,28 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * The server took `sent` and holds it as `saved`. If the person changed the item again while
+   * it was on its way, that change stays queued, now on top of the version just saved.
+   */
+  private async accepted(sent: ItemRecord, saved: ItemRecord): Promise<void> {
+    const { session, store, index } = this.deps;
+    if (session.status().state === "signed_out") return; // the store was emptied meanwhile
+    const kept = await store.change(sent.id, (now) => {
+      // A new item removed here before the server's answer: the server has to be told.
+      if (!now) return { ...saved, deleted: true, dirty: 1 };
+      if (now.nonce !== sent.nonce || now.deleted !== sent.deleted) return { ...now, version: saved.version };
+      return saved;
+    });
+    if (kept) index.apply(kept, session.unlocked());
+  }
+
   /** The server's copy wins. The local edit is saved as a new item so it is not lost. */
-  private async resolveConflict(local: ItemRecord, detail: unknown, report: SyncReport): Promise<void> {
+  private async resolveConflict(sent: ItemRecord, detail: unknown, report: SyncReport): Promise<void> {
     const { session, store, index } = this.deps;
     const vault = session.unlocked();
+    // Read again: the person may have edited it while the server was answering.
+    const local = (await store.get(sent.id)) ?? sent;
     const current = (detail as { current?: RawItem | null } | null)?.current ?? null;
 
     if (!current) {
@@ -178,11 +195,13 @@ export class SyncEngine {
       if (page.items.length === 0) break;
       const vault = session.unlocked();
       for (const item of page.items) {
-        const local = await store.get(item.id);
-        if (local?.dirty) continue; // a change of ours is waiting; the next push settles it
-        if (local && local.version >= item.version) continue;
-        await store.put(clean(item));
-        index.apply(clean(item), vault);
+        const applied = await store.change(item.id, (local) => {
+          if (local?.dirty) return undefined; // a change of ours is waiting; the next push settles it
+          if (local && local.version >= item.version) return undefined;
+          return clean(item);
+        });
+        if (!applied) continue;
+        index.apply(applied, vault);
         report.pulled += 1;
       }
       if (page.cursor === cursor) break; // no progress; do not loop forever

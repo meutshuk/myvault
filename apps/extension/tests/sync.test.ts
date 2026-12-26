@@ -24,6 +24,11 @@ function seedFixture(): void {
   for (const item of FIXTURE_ITEMS) server.seed(item);
 }
 
+/** Waits until the server has got a request, well before it answers a slow one. */
+function sent(call: string): Promise<void> {
+  return vi.waitFor(() => expect(server.calls).toContain(call), { interval: 2 });
+}
+
 describe("pulling", () => {
   it("reads every page, not just the first, and remembers where it got to", async () => {
     seedFixture();
@@ -113,6 +118,71 @@ describe("pushing", () => {
     expect(shown.totp).toBe("JBSWY3DPEHPK3PXP");
     expect(shown.favorite).toBe(true);
     expect(shown.from_a_newer_app).toEqual({ keep: true });
+  });
+
+  it("keeps a change made while the item's last version is on its way to the server", async () => {
+    seedFixture();
+    await signedIn();
+    await stack.sync.syncNow();
+
+    server.putDelayMs = 50;
+    await stack.items.update(LOGIN.id, { password: "first-change" });
+    const sending = stack.sync.syncNow();
+    await sent(`PUT /items/${LOGIN.id}`);
+    await stack.items.update(LOGIN.id, { password: "second-change" });
+    await sending;
+
+    expect((await stack.items.view(LOGIN.id)).password).toBe("second-change");
+    expect((await stack.sync.status()).pending).toBe(1);
+    await stack.sync.syncNow();
+    const onServer = server.items.get(LOGIN.id)!;
+    const shown = JSON.parse(stack.session.unlocked().view(LOGIN.id, "login", onServer.ciphertext, onServer.nonce));
+    expect(shown.password).toBe("second-change");
+    expect(stack.items.list()).toHaveLength(3); // and no conflict copy
+  });
+
+  it("a new item removed while it is on its way does not come back", async () => {
+    await signedIn();
+    server.putDelayMs = 50;
+    const id = await stack.items.create({ type: "note", name: "scratch", content: "x" });
+    const sending = stack.sync.syncNow();
+    await sent(`PUT /items/${id}`);
+    await stack.items.remove(id);
+    await sending;
+
+    expect(stack.items.list()).toHaveLength(0);
+    await stack.sync.syncNow();
+    expect(server.items.get(id)?.deleted).toBe(true);
+    expect(stack.items.list()).toHaveLength(0);
+  });
+
+  it("the copy made for a conflict holds the change made while the server was answering", async () => {
+    seedFixture();
+    await signedIn();
+    await stack.sync.syncNow();
+    server.seed(LOGIN); // another device saved a newer version
+
+    server.putDelayMs = 50;
+    server.calls.length = 0;
+    await stack.items.update(LOGIN.id, { password: "first-change" });
+    const sending = stack.sync.syncNow();
+    await sent(`PUT /items/${LOGIN.id}`);
+    await stack.items.update(LOGIN.id, { password: "second-change" });
+    await sending;
+
+    const copy = stack.items.list().find((entry) => entry.name.endsWith(CONFLICT_SUFFIX))!;
+    expect((await stack.items.view(copy.id)).password).toBe("second-change");
+  });
+
+  it("signing out while an item is on its way leaves nothing behind", async () => {
+    await signedIn();
+    server.putDelayMs = 50;
+    const id = await stack.items.create({ type: "note", name: "scratch", content: "x" });
+    const sending = stack.sync.syncNow().catch(() => {});
+    await sent(`PUT /items/${id}`);
+    await stack.session.signOut();
+    await sending;
+    expect(await stack.store.all()).toHaveLength(0);
   });
 
   it("refuses an invalid item before anything is stored", async () => {

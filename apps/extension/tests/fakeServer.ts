@@ -22,6 +22,8 @@ export class FakeServer {
   readonly calls: string[] = [];
   /** Items per page for GET /items, like the server's max_items_per_request. */
   pageSize = 500;
+  /** How long a PUT takes to be answered. */
+  putDelayMs = 0;
   /** When set, every request fails as if the server could not be reached. */
   offline = false;
   private devices: Device[] = [];
@@ -72,6 +74,7 @@ export class FakeServer {
     const put = /^\/items\/([^/]+)$/.exec(path);
     if (method === "PUT" && put) {
       const id = put[1] ?? "";
+      if (this.putDelayMs) await new Promise((done) => setTimeout(done, this.putDelayMs));
       const existing = this.items.get(id);
       if (!existing) {
         if (body.base_version) return fail(409, { reason: "version_conflict", current: null });

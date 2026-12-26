@@ -85,14 +85,14 @@ export class ItemsService {
   async update(id: string, edit: Record<string, unknown>): Promise<void> {
     const { session, store, index } = this.deps;
     const vault = session.unlocked();
-    const record = await store.get(id);
-    if (!record || record.deleted) throw new ItemNotFoundError();
-    const sealed = JSON.parse(
-      vault.encrypt_patch(id, record.item_type, record.ciphertext, record.nonce, JSON.stringify(edit)),
-    ) as { ciphertext: string; nonce: string };
-    const next = { ...record, ciphertext: sealed.ciphertext, nonce: sealed.nonce, updated_at: this.iso(), dirty: 1 as const };
-    await store.put(next);
-    index.apply(next, vault);
+    const saved = await store.change(id, (record) => {
+      if (!record || record.deleted) throw new ItemNotFoundError();
+      const sealed = JSON.parse(
+        vault.encrypt_patch(id, record.item_type, record.ciphertext, record.nonce, JSON.stringify(edit)),
+      ) as { ciphertext: string; nonce: string };
+      return { ...record, ciphertext: sealed.ciphertext, nonce: sealed.nonce, updated_at: this.iso(), dirty: 1 };
+    });
+    if (saved) index.apply(saved, vault);
     this.kickSync();
   }
 
@@ -100,13 +100,10 @@ export class ItemsService {
   async remove(id: string): Promise<void> {
     const { store, index } = this.deps;
     this.deps.session.unlocked();
-    const record = await store.get(id);
-    if (!record || record.deleted) throw new ItemNotFoundError();
-    if (record.version === 0) {
-      await store.delete(id);
-    } else {
-      await store.put({ ...record, deleted: true, updated_at: this.iso(), dirty: 1 });
-    }
+    await store.change(id, (record) => {
+      if (!record || record.deleted) throw new ItemNotFoundError();
+      return record.version === 0 ? null : { ...record, deleted: true, updated_at: this.iso(), dirty: 1 };
+    });
     index.remove(id);
     this.kickSync();
   }
