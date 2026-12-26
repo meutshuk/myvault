@@ -158,6 +158,17 @@ xterm.js ◀─ terminal-output events ── session task
   damaged item cannot stop the rest from syncing.
 - Saving an item keeps payload fields the app does not know, so an older app never
   drops what a newer one added.
+- **Trash**: a trashed item is an ordinary edit that sets `trashed_at` inside the
+  encrypted payload, so it syncs like one and the server cannot tell. It leaves every
+  list, search, autofill and SSH connection; its files stay and still count toward the
+  quota. Moving an item to the trash gives way to a newer edit, as a delete does. After
+  30 days an app replaces it with a tombstone. The age runs from the item's `updated_at`,
+  which the server stamps, to the time the server put in this sync's access token
+  (`iat`), so a device with a wrong clock cannot empty the trash early. Only items the
+  server already holds are removed this way. A vault without an account has only the
+  device's clock, and does this on unlock. The rule lives in `myvault_core::trash`.
+- **Old passwords**: when a login's password changes, the core adds the replaced one to
+  `password_history` (last 10, newest first), whichever app made the change.
 - Deletes are tombstones (`deleted=true` + newer version) so they propagate.
 - Pull is cursor-based (`GET /items?since=…`); the cursor lives in local `meta`.
 - The server enforces per-user isolation, blob size limits, and rate limits.

@@ -5,7 +5,7 @@
 //! is never bumped (it is bound into every item's AAD), so older payloads still decode.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
 use crate::crypto::SCHEMA_VERSION;
 use crate::error::{CoreError, Result};
@@ -52,10 +52,23 @@ const ICON_PREFIX: &str = "data:image/png;base64,";
 /// The first bytes of any PNG (`\x89PNG\r\n\x1a\n`), in base64.
 const PNG_SIGNATURE_B64: &str = "iVBORw0KGgo";
 
+/// How many old passwords a login keeps.
+pub const MAX_OLD_PASSWORDS: usize = 10;
+
+/// A password a login used to have.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OldPassword {
+    pub password: String,
+    /// When it was replaced, in Unix seconds. No two in one login are the same, so this
+    /// also names the entry.
+    pub changed_at: u64,
+}
+
 /// Data every item carries besides its own fields: where it is filed, which files it
-/// holds and a small picture of its site. It is flattened into the payload JSON, so
-/// `favorite`, `folder_id`, `attachments` and `icon` sit next to `name`, and payloads
-/// written before these existed still decode (each falls back to its default).
+/// holds, a small picture of its site, whether it is in the trash and the passwords it
+/// used to have. It is flattened into the payload JSON, so `favorite`, `folder_id` and the
+/// rest sit next to `name`, and payloads written before these existed still decode (each
+/// falls back to its default).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ItemMeta {
     #[serde(default)]
@@ -70,6 +83,15 @@ pub struct ItemMeta {
     /// asked for it. It is only for show: nothing matches or fills by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// When the item went to the trash, in Unix seconds, or `None` for an item in use. It is
+    /// this device's clock, so it is only for show: when a trashed item is due to go is
+    /// worked out from the time the server stamped on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trashed_at: Option<u64>,
+    /// The passwords a login had before this one, newest first. Only saving a login here in
+    /// the core adds to it; nothing an editor sends can. Always empty for other types.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub password_history: Vec<OldPassword>,
 }
 
 /// Whether `icon` is a small PNG in a `data:` URL, and nothing else. The apps show it in an
@@ -177,6 +199,8 @@ static NO_META: ItemMeta = ItemMeta {
     folder_id: None,
     attachments: Vec::new(),
     icon: None,
+    trashed_at: None,
+    password_history: Vec::new(),
 };
 
 fn default_schema_version() -> u32 {
@@ -468,24 +492,67 @@ impl ItemPayload {
     }
 }
 
-/// Keys an edit may never change: what kind of item it is, its payload version, and the
-/// files it holds (only the attachment commands on desktop touch those).
-const PROTECTED_KEYS: [&str; 3] = ["type", "schema_version", "attachments"];
+const TRASHED_AT: &str = "trashed_at";
+const PASSWORD_HISTORY: &str = "password_history";
+
+/// Keys an edit may never change: what kind of item it is, its payload version, the files it
+/// holds (only the attachment commands on desktop touch those), whether it is in the trash
+/// and its old passwords.
+const PROTECTED_KEYS: [&str; 5] = [
+    "type",
+    "schema_version",
+    "attachments",
+    TRASHED_AT,
+    PASSWORD_HISTORY,
+];
 
 /// Keys that hold secrets which must never be shown by a client that cannot keep them
 /// in its own memory: they stay in the encrypted payload and are removed from views.
 const SECRET_KEYS_SSH_KEY: [&str; 2] = ["private_key", "passphrase"];
 
-fn parse_payload(plaintext: &[u8]) -> Result<Value> {
+fn parse_object(plaintext: &[u8]) -> Result<Map<String, Value>> {
     serde_json::from_slice(plaintext).map_err(|_| CoreError::InvalidInput)
+}
+
+fn write_object(object: Map<String, Value>) -> Result<Vec<u8>> {
+    serde_json::to_vec(&Value::Object(object)).map_err(|_| CoreError::Internal)
+}
+
+/// Carries the old passwords of the `stored` login over to the one replacing it, and adds
+/// the password it had if that has changed. The list in `saved` does not count.
+fn keep_old_passwords(stored: &ItemPayload, saved: &mut ItemPayload, now: u64) {
+    let mut history = Vec::new();
+    if let (ItemPayload::Login { password: old, .. }, ItemPayload::Login { password: new, .. }) =
+        (stored, &*saved)
+    {
+        history.clone_from(&stored.meta().password_history);
+        if !old.is_empty() && old != new {
+            let newest = history.iter().map(|entry| entry.changed_at).max();
+            history.retain(|entry| entry.password != *old);
+            history.insert(
+                0,
+                OldPassword {
+                    password: old.clone(),
+                    changed_at: newest.map_or(now, |newest| now.max(newest.saturating_add(1))),
+                },
+            );
+            history.truncate(MAX_OLD_PASSWORDS);
+        }
+    }
+    if let Some(meta) = saved.meta_mut() {
+        meta.password_history = history;
+    }
 }
 
 /// Makes the plaintext of a new item from the fields a client gives. The fields are read
 /// as an `ItemPayload` (so desktop and extension write the same shape), cleaned up and
-/// checked, then written out. `attachments` cannot be set on a new item.
+/// checked, then written out. A new item has no files, no old passwords and is not in the
+/// trash, whatever the fields say.
 pub fn new_item_json(fields: &Value) -> Result<(&'static str, Vec<u8>)> {
     let mut object = fields.as_object().cloned().ok_or(CoreError::InvalidInput)?;
-    object.remove("attachments");
+    for key in ["attachments", TRASHED_AT, PASSWORD_HISTORY] {
+        object.remove(key);
+    }
     let mut payload: ItemPayload =
         serde_json::from_value(Value::Object(object)).map_err(|_| CoreError::InvalidInput)?;
     payload.normalize();
@@ -500,7 +567,10 @@ pub fn new_item_json(fields: &Value) -> Result<(&'static str, Vec<u8>)> {
 /// was, including fields this version does not know about (a newer desktop app may have
 /// added some), so editing here can never drop them. The item's type, payload version
 /// and attachments cannot be changed. The result must still be a valid item.
-pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
+///
+/// A login's replaced password goes to its history, dated `now` (Unix seconds). Editing an
+/// item that has gone to the trash meanwhile brings it back.
+pub fn patch_item_json(current: &[u8], edit: &Value, now: u64) -> Result<Vec<u8>> {
     let edit = edit.as_object().ok_or(CoreError::InvalidInput)?;
     if edit
         .keys()
@@ -508,9 +578,9 @@ pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
     {
         return Err(CoreError::InvalidInput);
     }
-    let Value::Object(mut merged) = parse_payload(current)? else {
-        return Err(CoreError::InvalidInput);
-    };
+    let mut merged = parse_object(current)?;
+    let stored: ItemPayload =
+        serde_json::from_slice(current).map_err(|_| CoreError::InvalidInput)?;
     for (key, value) in edit {
         merged.insert(key.clone(), value.clone());
     }
@@ -521,7 +591,9 @@ pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
         .map_err(|_| CoreError::InvalidInput)?;
     payload.normalize();
     payload.validate()?;
-    let Value::Object(cleaned) = serde_json::to_value(&payload).map_err(|_| CoreError::Internal)?
+    keep_old_passwords(&stored, &mut payload, now);
+    let Value::Object(mut cleaned) =
+        serde_json::to_value(&payload).map_err(|_| CoreError::Internal)?
     else {
         return Err(CoreError::Internal);
     };
@@ -530,7 +602,11 @@ pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
             merged.insert(key.clone(), value.clone());
         }
     }
-    serde_json::to_vec(&Value::Object(merged)).map_err(|_| CoreError::Internal)
+    merged.remove(TRASHED_AT);
+    if let Some(history) = cleaned.remove(PASSWORD_HISTORY) {
+        merged.insert(PASSWORD_HISTORY.into(), history);
+    }
+    write_object(merged)
 }
 
 /// The plaintext of a stored item saved again as `payload`.
@@ -538,33 +614,85 @@ pub fn patch_item_json(current: &[u8], edit: &Value) -> Result<Vec<u8>> {
 /// `payload` replaces every field this version knows, so a field it leaves out is cleared.
 /// The stored fields it does not know (a newer app may have added some) stay as they were:
 /// a typed payload has nowhere to put them, so without this every save would drop them.
-pub fn resave_item_json(current: &[u8], payload: &ItemPayload) -> Result<Vec<u8>> {
+/// Old passwords are always the stored ones, plus the one this save replaces (dated `now`,
+/// in Unix seconds).
+pub fn resave_item_json(current: &[u8], payload: &ItemPayload, now: u64) -> Result<Vec<u8>> {
+    let stored = parse_object(current)?;
+    // What this version would have written for the stored item: anything else is unknown.
+    let typed: ItemPayload =
+        serde_json::from_slice(current).map_err(|_| CoreError::InvalidInput)?;
+    let known = serde_json::to_value(&typed).map_err(|_| CoreError::Internal)?;
+    let mut payload = payload.clone();
+    keep_old_passwords(&typed, &mut payload, now);
     let Value::Object(mut saved) =
-        serde_json::to_value(payload).map_err(|_| CoreError::Internal)?
+        serde_json::to_value(&payload).map_err(|_| CoreError::Internal)?
     else {
         return Err(CoreError::Internal);
     };
-    let stored = parse_payload(current)?;
-    // What this version would have written for the stored item: anything else is unknown.
-    let typed: ItemPayload =
-        serde_json::from_value(stored.clone()).map_err(|_| CoreError::InvalidInput)?;
-    let known = serde_json::to_value(&typed).map_err(|_| CoreError::Internal)?;
-    if let (Value::Object(stored), true) = (stored, typed.type_str() == payload.type_str()) {
+    if typed.type_str() == payload.type_str() {
         for (key, value) in stored {
             if known.get(&key).is_none() {
                 saved.entry(key).or_insert(value);
             }
         }
     }
-    serde_json::to_vec(&Value::Object(saved)).map_err(|_| CoreError::Internal)
+    write_object(saved)
+}
+
+/// The plaintext of an item moved to the trash at `now` (Unix seconds). One that is there
+/// already keeps its date. A folder cannot go to the trash.
+pub fn trash_item_json(current: &[u8], now: u64) -> Result<Vec<u8>> {
+    let mut object = parse_object(current)?;
+    if object.get("type").and_then(Value::as_str) == Some(ITEM_TYPE_FOLDER) {
+        return Err(CoreError::InvalidInput);
+    }
+    if !in_trash(&object) {
+        object.insert(TRASHED_AT.into(), Value::from(now));
+    }
+    write_object(object)
+}
+
+/// The plaintext of an item taken back out of the trash.
+pub fn restore_item_json(current: &[u8]) -> Result<Vec<u8>> {
+    let mut object = parse_object(current)?;
+    object.remove(TRASHED_AT);
+    write_object(object)
+}
+
+/// The plaintext of a login with its old passwords forgotten.
+pub fn clear_old_passwords_json(current: &[u8]) -> Result<Vec<u8>> {
+    let mut object = parse_object(current)?;
+    object.remove(PASSWORD_HISTORY);
+    write_object(object)
+}
+
+fn in_trash(object: &Map<String, Value>) -> bool {
+    object.get(TRASHED_AT).is_some_and(|value| !value.is_null())
+}
+
+/// Whether an item is in the trash. Read from the JSON, so it also answers for an item of a
+/// type this version does not know.
+pub fn is_trashed(plaintext: &[u8]) -> Result<bool> {
+    Ok(in_trash(&parse_object(plaintext)?))
+}
+
+/// The old password that was replaced at `changed_at`.
+pub fn old_password(plaintext: &[u8], changed_at: u64) -> Result<String> {
+    let payload: ItemPayload =
+        serde_json::from_slice(plaintext).map_err(|_| CoreError::InvalidInput)?;
+    payload
+        .meta()
+        .password_history
+        .iter()
+        .find(|entry| entry.changed_at == changed_at)
+        .map(|entry| entry.password.clone())
+        .ok_or(CoreError::InvalidInput)
 }
 
 /// The plaintext of a copy of an item, for a sync conflict: the same fields with `suffix`
 /// added to the name. Every field is kept, including ones this version does not know.
 pub fn copy_item_json(current: &[u8], suffix: &str) -> Result<Vec<u8>> {
-    let Value::Object(mut object) = parse_payload(current)? else {
-        return Err(CoreError::InvalidInput);
-    };
+    let mut object = parse_object(current)?;
     let name = object
         .get("name")
         .and_then(Value::as_str)
@@ -578,11 +706,20 @@ pub fn copy_item_json(current: &[u8], suffix: &str) -> Result<Vec<u8>> {
 }
 
 /// The item as a client may show it in detail: all its fields, except SSH private keys and
-/// passphrases, which are removed. Those are only ever used by the desktop app.
+/// passphrases, which are removed (only the desktop app ever uses those), and a login's old
+/// passwords, of which only the dates are left (`old_password` returns one at a time).
 pub fn redacted_view(plaintext: &[u8]) -> Result<Value> {
-    let Value::Object(mut object) = parse_payload(plaintext)? else {
-        return Err(CoreError::InvalidInput);
-    };
+    let mut object = parse_object(plaintext)?;
+    if let Some(history) = object.remove(PASSWORD_HISTORY) {
+        let dates = history
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.get("changed_at")?.as_u64())
+            .map(|changed_at| json!({ "changed_at": changed_at }))
+            .collect();
+        object.insert(PASSWORD_HISTORY.into(), Value::Array(dates));
+    }
     if object.get("type").and_then(Value::as_str) == Some(ITEM_TYPE_SSH_KEY) {
         for key in SECRET_KEYS_SSH_KEY {
             object.remove(key);
@@ -608,6 +745,8 @@ pub struct ListEntry {
     pub expiry: Option<String>,
     /// The site's small picture (a `data:` URL), if the login has one. Not a secret.
     pub icon: Option<String>,
+    /// When it went to the trash. A client must leave these out of everything but its trash.
+    pub trashed_at: Option<u64>,
 }
 
 pub fn list_entry(plaintext: &[u8]) -> Result<ListEntry> {
@@ -637,13 +776,15 @@ pub fn list_entry(plaintext: &[u8]) -> Result<ListEntry> {
         has_totp,
         expiry,
         icon: payload.meta().icon.clone(),
+        trashed_at: payload.meta().trashed_at,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
+    const NOW: u64 = 1_800_000_000;
 
     fn login_json() -> Vec<u8> {
         serde_json::to_vec(&json!({
@@ -658,7 +799,8 @@ mod tests {
 
     #[test]
     fn a_patch_changes_only_the_edited_fields() {
-        let patched = patch_item_json(&login_json(), &json!({"password": "new-pass"})).unwrap();
+        let patched =
+            patch_item_json(&login_json(), &json!({"password": "new-pass"}), NOW).unwrap();
         let value: Value = serde_json::from_slice(&patched).unwrap();
         assert_eq!(value["password"], "new-pass");
         assert_eq!(value["username"], "ops");
@@ -678,12 +820,12 @@ mod tests {
             json!({"attachments": []}),
         ] {
             assert_eq!(
-                patch_item_json(&login_json(), &edit),
+                patch_item_json(&login_json(), &edit, NOW),
                 Err(CoreError::InvalidInput)
             );
         }
         assert_eq!(
-            patch_item_json(&login_json(), &json!("password")),
+            patch_item_json(&login_json(), &json!("password"), NOW),
             Err(CoreError::InvalidInput)
         );
     }
@@ -691,15 +833,15 @@ mod tests {
     #[test]
     fn a_patch_that_would_break_the_item_is_refused() {
         assert_eq!(
-            patch_item_json(&login_json(), &json!({"name": "  "})),
+            patch_item_json(&login_json(), &json!({"name": "  "}), NOW),
             Err(CoreError::InvalidInput)
         );
         assert_eq!(
-            patch_item_json(&login_json(), &json!({"totp": "not base32 !!"})),
+            patch_item_json(&login_json(), &json!({"totp": "not base32 !!"}), NOW),
             Err(CoreError::InvalidTotp)
         );
         assert_eq!(
-            patch_item_json(&login_json(), &json!({"password": 5})),
+            patch_item_json(&login_json(), &json!({"password": 5}), NOW),
             Err(CoreError::InvalidInput)
         );
     }
@@ -707,7 +849,7 @@ mod tests {
     #[test]
     fn a_patch_stores_cleaned_values_for_the_fields_it_edits() {
         let patched =
-            patch_item_json(&login_json(), &json!({"totp": "jbsw y3dp-ehpk 3pxp"})).unwrap();
+            patch_item_json(&login_json(), &json!({"totp": "jbsw y3dp-ehpk 3pxp"}), NOW).unwrap();
         let value: Value = serde_json::from_slice(&patched).unwrap();
         assert_eq!(value["totp"], "JBSWY3DPEHPK3PXP");
     }
@@ -739,7 +881,7 @@ mod tests {
             meta.attachments.clear();
             meta.folder_id = None;
         }
-        let saved = resave_item_json(&login_json(), &payload).unwrap();
+        let saved = resave_item_json(&login_json(), &payload, NOW).unwrap();
         let value: Value = serde_json::from_slice(&saved).unwrap();
         assert_eq!(value["password"], "new-pass");
         assert_eq!(value["from_a_newer_app"], json!({"keep": [1, 2, 3]}));
@@ -748,6 +890,10 @@ mod tests {
             value.get("attachments").is_none(),
             "removed files stay gone"
         );
+        payload.meta_mut().unwrap().password_history = vec![OldPassword {
+            password: "old-pass".into(),
+            changed_at: NOW,
+        }];
         assert_eq!(
             serde_json::from_slice::<ItemPayload>(&saved).unwrap(),
             payload
@@ -760,11 +906,11 @@ mod tests {
             "type": "note", "schema_version": 1, "name": "N", "content": "c"
         }))
         .unwrap();
-        let saved = resave_item_json(&login_json(), &note).unwrap();
+        let saved = resave_item_json(&login_json(), &note, NOW).unwrap();
         let value: Value = serde_json::from_slice(&saved).unwrap();
         assert!(value.get("password").is_none());
         assert!(value.get("from_a_newer_app").is_none());
-        assert!(resave_item_json(b"not json", &note).is_err());
+        assert!(resave_item_json(b"not json", &note, NOW).is_err());
     }
 
     #[test]
@@ -886,7 +1032,7 @@ mod tests {
 
     #[test]
     fn a_patch_can_set_and_clear_the_icon_and_touches_nothing_else() {
-        let with_icon = patch_item_json(&login_json(), &json!({"icon": PNG_ICON})).unwrap();
+        let with_icon = patch_item_json(&login_json(), &json!({"icon": PNG_ICON}), NOW).unwrap();
         let value: Value = serde_json::from_slice(&with_icon).unwrap();
         assert_eq!(value["icon"], PNG_ICON);
         assert_eq!(value["password"], "old-pass");
@@ -894,16 +1040,16 @@ mod tests {
         assert_eq!(value["from_a_newer_app"], json!({"keep": [1, 2, 3]}));
 
         // Editing something else leaves the icon alone.
-        let later = patch_item_json(&with_icon, &json!({"password": "newer"})).unwrap();
+        let later = patch_item_json(&with_icon, &json!({"password": "newer"}), NOW).unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&later).unwrap()["icon"],
             PNG_ICON
         );
 
         // Clearing it works, and a bad one is refused without changing the item.
-        let cleared = patch_item_json(&with_icon, &json!({"icon": null})).unwrap();
+        let cleared = patch_item_json(&with_icon, &json!({"icon": null}), NOW).unwrap();
         assert_eq!(list_entry(&cleared).unwrap().icon, None);
-        assert!(patch_item_json(&with_icon, &json!({"icon": "http://x/y.png"})).is_err());
+        assert!(patch_item_json(&with_icon, &json!({"icon": "http://x/y.png"}), NOW).is_err());
     }
 
     #[test]
@@ -911,5 +1057,148 @@ mod tests {
         let (_, plain) = new_item_json(&login_fields(json!({"icon": PNG_ICON}))).unwrap();
         let copy = copy_item_json(&plain, " (conflict)").unwrap();
         assert_eq!(list_entry(&copy).unwrap().icon.as_deref(), Some(PNG_ICON));
+    }
+
+    fn json_of(plaintext: &[u8]) -> Value {
+        serde_json::from_slice(plaintext).unwrap()
+    }
+
+    fn with_password(current: &[u8], password: &str, now: u64) -> Vec<u8> {
+        patch_item_json(current, &json!({ "password": password }), now).unwrap()
+    }
+
+    #[test]
+    fn a_changed_password_is_kept_with_its_date_whichever_app_changed_it() {
+        let patched = with_password(&login_json(), "second", NOW);
+        let expected = json!([{"password": "old-pass", "changed_at": NOW}]);
+        assert_eq!(json_of(&patched)["password_history"], expected);
+
+        let mut payload: ItemPayload = serde_json::from_slice(&login_json()).unwrap();
+        if let ItemPayload::Login { password, .. } = &mut payload {
+            *password = "second".into();
+        }
+        let resaved = resave_item_json(&login_json(), &payload, NOW).unwrap();
+        assert_eq!(json_of(&resaved)["password_history"], expected);
+
+        assert_eq!(old_password(&patched, NOW).unwrap(), "old-pass");
+        assert!(old_password(&patched, NOW + 1).is_err());
+    }
+
+    #[test]
+    fn an_edit_that_leaves_the_password_alone_adds_no_history() {
+        let patched = patch_item_json(&login_json(), &json!({"username": "me"}), NOW).unwrap();
+        assert!(json_of(&patched).get("password_history").is_none());
+        let same = with_password(&login_json(), "old-pass", NOW);
+        assert!(json_of(&same).get("password_history").is_none());
+
+        // An empty password was never one.
+        let empty = with_password(&login_json(), "", NOW);
+        let filled = with_password(&empty, "third", NOW + 5);
+        assert_eq!(
+            json_of(&filled)["password_history"],
+            json!([{"password": "old-pass", "changed_at": NOW}])
+        );
+    }
+
+    #[test]
+    fn history_keeps_the_last_ten_passwords_once_each_newest_first() {
+        let mut current = login_json();
+        for n in 0..14 {
+            // A clock that stands still, or goes back, still gives every entry its own date.
+            current = with_password(&current, &format!("p{n}"), NOW - n);
+        }
+        let payload: ItemPayload = serde_json::from_slice(&current).unwrap();
+        let history = &payload.meta().password_history;
+        let kept: Vec<&str> = history.iter().map(|old| old.password.as_str()).collect();
+        assert_eq!(
+            kept,
+            ["p12", "p11", "p10", "p9", "p8", "p7", "p6", "p5", "p4", "p3"]
+        );
+        assert!(history
+            .windows(2)
+            .all(|pair| pair[0].changed_at > pair[1].changed_at));
+
+        // Going back to an old password and away again does not list it twice.
+        let back = with_password(&with_password(&current, "p12", NOW), "last", NOW);
+        let payload: ItemPayload = serde_json::from_slice(&back).unwrap();
+        let history = &payload.meta().password_history;
+        assert_eq!(history[0].password, "p12");
+        assert_eq!(history.iter().filter(|o| o.password == "p12").count(), 1);
+    }
+
+    #[test]
+    fn an_editor_cannot_write_history_or_the_trash() {
+        for edit in [json!({"password_history": []}), json!({"trashed_at": NOW})] {
+            assert_eq!(
+                patch_item_json(&login_json(), &edit, NOW),
+                Err(CoreError::InvalidInput)
+            );
+        }
+        let changed = with_password(&login_json(), "second", NOW);
+        let mut payload: ItemPayload = serde_json::from_slice(&changed).unwrap();
+        payload.meta_mut().unwrap().password_history = vec![OldPassword {
+            password: "made up".into(),
+            changed_at: 1,
+        }];
+        let saved = resave_item_json(&changed, &payload, NOW).unwrap();
+        assert_eq!(
+            json_of(&saved)["password_history"],
+            json_of(&changed)["password_history"]
+        );
+
+        let (_, plain) = new_item_json(&login_fields(json!({
+            "trashed_at": NOW, "password_history": [{"password": "x", "changed_at": 1}]
+        })))
+        .unwrap();
+        assert!(json_of(&plain).get("trashed_at").is_none());
+        assert!(json_of(&plain).get("password_history").is_none());
+    }
+
+    #[test]
+    fn clearing_the_history_leaves_the_rest_of_the_login() {
+        let changed = with_password(&login_json(), "second", NOW);
+        let cleared = json_of(&clear_old_passwords_json(&changed).unwrap());
+        let mut expected = json_of(&changed);
+        expected.as_object_mut().unwrap().remove("password_history");
+        assert_eq!(cleared, expected);
+    }
+
+    #[test]
+    fn views_and_list_rows_show_no_old_password() {
+        let changed = with_password(&login_json(), "second", NOW);
+        let view = redacted_view(&changed).unwrap();
+        assert_eq!(view["password_history"], json!([{"changed_at": NOW}]));
+        assert!(!view.to_string().contains("old-pass"));
+        assert!(!format!("{:?}", list_entry(&changed).unwrap()).contains("old-pass"));
+    }
+
+    #[test]
+    fn an_item_goes_to_the_trash_and_comes_back_unchanged() {
+        let trashed = trash_item_json(&login_json(), NOW).unwrap();
+        assert!(is_trashed(&trashed).unwrap());
+        assert_eq!(list_entry(&trashed).unwrap().trashed_at, Some(NOW));
+        // Trashing it again keeps the first date.
+        assert_eq!(trash_item_json(&trashed, NOW + 9).unwrap(), trashed);
+
+        let restored = restore_item_json(&trashed).unwrap();
+        assert!(!is_trashed(&restored).unwrap());
+        assert_eq!(json_of(&restored), json_of(&login_json()));
+
+        // Works on a type this version does not know, but not on a folder.
+        let unknown = br#"{"type":"passkey","name":"x"}"#;
+        assert!(is_trashed(&trash_item_json(unknown, NOW).unwrap()).unwrap());
+        let folder = br#"{"type":"folder","name":"Work"}"#;
+        assert!(trash_item_json(folder, NOW).is_err());
+    }
+
+    #[test]
+    fn editing_an_item_that_went_to_the_trash_brings_it_back() {
+        let trashed = trash_item_json(&login_json(), NOW).unwrap();
+        let edited = with_password(&trashed, "second", NOW);
+        assert!(!is_trashed(&edited).unwrap());
+        assert_eq!(
+            json_of(&edited)["from_a_newer_app"],
+            json!({"keep": [1, 2, 3]})
+        );
     }
 }

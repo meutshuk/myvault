@@ -74,6 +74,14 @@ describe("who may talk to the vault", () => {
       { type: "create", fields: { type: "note", name: "x", content: "y" } },
       { type: "update", id: LOGIN.id, edit: { password: "x" } },
       { type: "remove", id: LOGIN.id },
+      { type: "trash_list" },
+      { type: "trash", id: LOGIN.id },
+      { type: "restore", id: LOGIN.id },
+      { type: "remove_forever", id: LOGIN.id },
+      { type: "trash_empty" },
+      { type: "used_by", id: LOGIN.id },
+      { type: "old_password", id: LOGIN.id, changedAt: 1 },
+      { type: "old_passwords_clear", id: LOGIN.id },
       { type: "unlock", password: "x" },
       { type: "lock" },
       { type: "sign_out" },
@@ -260,6 +268,23 @@ describe("the inline menu and filling", () => {
     expect(await request(ssh, page("https://anything.test/"), SSH.id)).toEqual({ ok: false, error: "forbidden" });
     const asLogin = await pick({ itemId: CARD.id, kind: "login" });
     expect(await request(asLogin, page(loginUrl), CARD.id)).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("a login moved to the trash is no longer offered, and a click made just before fills nothing", async () => {
+    await ask({ type: "open_menu", kind: "login", rect }, page(loginUrl));
+    await ask({ type: "menu_pick", itemId: LOGIN.id }, inlineMenu());
+    const token = (deliver.mock.calls.at(-1)![2] as { token: string }).token;
+    expect(await ask({ type: "trash", id: LOGIN.id }, popup)).toEqual({ ok: true, data: null });
+
+    expect(await ask({ type: "fill_request", itemId: LOGIN.id, token }, page(loginUrl))).toEqual({ ok: false, error: "forbidden" });
+    expect(await ask({ type: "menu_state" }, inlineMenu())).toMatchObject({ ok: true, data: { items: [] } });
+    expect(await ask({ type: "menu_pick", itemId: LOGIN.id }, inlineMenu())).toEqual({ ok: false, error: "forbidden" });
+    expect(await ask({ type: "frame_context" }, page(loginUrl))).toMatchObject({ data: { matches: 0 } });
+    expect(await ask({ type: "matches", url: loginUrl }, popup)).toEqual({ ok: true, data: [] });
+    expect(await router.autofillBest(7, loginUrl)).toBe("none");
+
+    await ask({ type: "restore", id: LOGIN.id }, popup);
+    expect(await ask({ type: "frame_context" }, page(loginUrl))).toMatchObject({ data: { matches: 1 } });
   });
 
   it("does not fill once locked", async () => {

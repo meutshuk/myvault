@@ -15,6 +15,7 @@ pub mod autofill;
 pub mod delete_account;
 pub mod device_unlock;
 pub mod impex;
+pub mod old_passwords;
 pub mod password;
 pub mod recovery;
 pub mod reset_password;
@@ -22,7 +23,8 @@ pub mod ssh;
 pub mod sync;
 mod sync_attachments;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
+pub mod trash;
 pub mod update;
 
 #[tauri::command]
@@ -55,6 +57,12 @@ pub fn vault_unlock(app: tauri::AppHandle, state: State<AppState>, password: Str
         crate::device_unlock::now_secs(),
         device_unlock::boot_count(&app),
     )?;
+    // A vault with an account does this after a sync, by the server's clock.
+    if matches!(crate::sync::load_account(&conn), Ok(None))
+        && crate::trash::purge_local(&conn, &session, crate::device_unlock::now_secs()).is_err()
+    {
+        crate::logging::event("trash-purge-skipped");
+    }
     state.touch();
     Ok(())
 }
@@ -74,12 +82,11 @@ pub fn item_list(state: State<AppState>) -> Result<Vec<ItemIndexEntry>> {
     vault::list_items(&conn, &session)
 }
 
+/// One item in full, except a login's old passwords (`old_password_dates` lists those).
 #[tauri::command]
 pub fn item_get(state: State<AppState>, id: String) -> Result<ItemPayload> {
     state.touch();
-    let conn = state.db();
-    let session = state.vault();
-    vault::get_item(&conn, &session, &id)
+    vault::item_for_display(&state.db(), &state.vault(), &id)
 }
 
 #[tauri::command]

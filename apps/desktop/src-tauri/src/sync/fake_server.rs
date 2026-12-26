@@ -16,6 +16,17 @@ use crate::crypto::ATTACHMENT_OVERHEAD;
 
 pub const TOKEN: &str = "test-access-token";
 
+/// `EPOCH`, which the fake stamps on every item, in Unix seconds.
+pub const SERVER_TIME: u64 = 1_767_225_600;
+
+/// An access token that says when it was issued, as the real server's do.
+pub fn token_at(issued: u64) -> String {
+    use base64::Engine;
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(format!(r#"{{"sub":"device-1","iat":{issued}}}"#));
+    format!("{TOKEN}.{claims}.signature")
+}
+
 /// One request the server saw.
 #[derive(Debug, Clone)]
 pub struct Recorded {
@@ -157,6 +168,11 @@ impl FakeServer {
     /// The version the server holds of an item.
     pub fn item_version(&self, id: &str) -> Option<i64> {
         self.lock().items.get(id).map(|item| item.version)
+    }
+
+    /// Whether the server was told that an item is deleted.
+    pub fn item_deleted(&self, id: &str) -> bool {
+        self.lock().items.get(id).is_some_and(|item| item.deleted)
     }
 
     pub fn blob(&self, id: &str) -> Option<Vec<u8>> {
@@ -393,7 +409,10 @@ fn issue_refresh_token(state: &mut Inner) -> String {
 }
 
 fn signed_in(request: &Recorded) -> bool {
-    request.header("authorization") == Some(&format!("Bearer {TOKEN}"))
+    request
+        .header("authorization")
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .is_some_and(|token| token.split('.').next() == Some(TOKEN))
 }
 
 /// The answer for an unknown email, an account with no recovery key and a wrong key alike.

@@ -91,6 +91,9 @@ document. Encrypted payload formats are never changed casually.
 | SSH sessions | PTY I/O stays between Rust and the terminal; never logged. Session count is bounded; host-key decisions time out to deny. All sessions end when the vault locks. |
 | Screenshots | Not prevented in v1; documented as a known limitation (OS-level tools exist). |
 | Password generator | OS CSPRNG; defaults 20 chars; passphrase mode is planned, not built |
+| Trash | Items stay encrypted in the vault for 30 days, on every device, then become tombstones. An item in the trash can be looked at, but it is never filled, never used for an SSH connection and never changed until it is restored; this is checked where the secret is read, not only in the list. The server cannot see that an item is in the trash. |
+| Deleting for good | The item is marked deleted and leaves every app, but its last ciphertext, old passwords included, stays in the database of the server and of each device until the account is deleted or the device signs out. Only the Vault Key opens it. |
+| Old passwords | The last 10 passwords of a login are kept inside its encrypted payload, so a changed password can be looked up. Lists and item views carry only the dates; one password at a time is given out, by its date, when the person asks to see or copy it. They can be cleared per login. The CSV export leaves them and the trash out; the encrypted backup keeps both. |
 
 ## What the server must never receive
 

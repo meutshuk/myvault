@@ -22,8 +22,12 @@ export class FakeServer {
   readonly calls: string[] = [];
   /** Items per page for GET /items, like the server's max_items_per_request. */
   pageSize = 500;
+  /** How long a PUT takes to be answered. */
+  putDelayMs = 0;
   /** When set, every request fails as if the server could not be reached. */
   offline = false;
+  /** What the server's clock says in the access tokens it hands out (Unix seconds). Unset: nothing. */
+  time: number | null = null;
   private devices: Device[] = [];
   private accessTokens = new Set<string>();
   private counter = 0;
@@ -72,6 +76,7 @@ export class FakeServer {
     const put = /^\/items\/([^/]+)$/.exec(path);
     if (method === "PUT" && put) {
       const id = put[1] ?? "";
+      if (this.putDelayMs) await new Promise((done) => setTimeout(done, this.putDelayMs));
       const existing = this.items.get(id);
       if (!existing) {
         if (body.base_version) return fail(409, { reason: "version_conflict", current: null });
@@ -89,6 +94,11 @@ export class FakeServer {
   seed(item: { id: string; item_type: string; ciphertext: string; nonce: string }, deleted = false): RawItem {
     const existing = this.items.get(item.id);
     return this.store(item.id, { ...item, deleted }, (existing?.version ?? 0) + 1);
+  }
+
+  /** The server's stamp on an item, in Unix seconds. */
+  stampOf(id: string): number {
+    return Date.parse(this.items.get(id)!.updated_at) / 1000;
   }
 
   /** Every access token stops working; refresh tokens still do. */
@@ -125,7 +135,8 @@ export class FakeServer {
   }
 
   private tokens(device: Device, withKey: boolean) {
-    const access = `${this.nextToken("access")}-for-${device.id}`;
+    const claims = this.time === null ? "" : `.${btoa(JSON.stringify({ iat: this.time })).replace(/=+$/, "")}.`;
+    const access = `${this.nextToken("access")}${claims}-for-${device.id}`;
     this.accessTokens.add(access);
     return {
       access_token: access,

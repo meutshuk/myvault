@@ -62,6 +62,9 @@ without sudo; verified on this machine).
 - Clipboard writes happen in Rust (`item_copy_field`), not the webview.
 - Changed SSH host fingerprint = hard block by default.
 - Vault lock zeroizes keys and terminates SSH sessions (fail closed).
+- An item in the trash is never listed, filled, used to connect or changed. Code that uses
+  an item reads it with `vault::get_live_item` (`VaultIndex.get` in the extension);
+  `vault::get_item` is only for showing one. Old passwords leave Rust one at a time.
 - Trusted SSH host keys live in the `ssh_host` item; `ssh_connect` takes only a
   host item id (never host/port/credentials from JS). Keys created via
   `ssh_key_generate` are generated in and kept in the Rust core.

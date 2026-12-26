@@ -9,5 +9,6 @@ pub mod error;
 pub mod generator;
 pub mod item;
 pub mod totp;
+pub mod trash;
 
 pub use error::{CoreError, Result};

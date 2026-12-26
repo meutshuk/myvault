@@ -42,6 +42,21 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * When the server issued an access token, in Unix seconds: its clock as of then. Read from the
+ * token's own claims, unverified, because it came straight from the server and is only used as a
+ * time. `null` if the token does not say.
+ */
+export function tokenTime(accessToken: string): number | null {
+  try {
+    const claims = accessToken.split(".")[1]!.replaceAll("-", "+").replaceAll("_", "/");
+    const { iat } = JSON.parse(atob(claims)) as { iat?: unknown };
+    return typeof iat === "number" ? iat : null;
+  } catch {
+    return null;
+  }
+}
+
 export type ApiOptions = {
   baseUrl: string;
   fetch?: typeof fetch;

@@ -49,6 +49,30 @@ export class ItemStore {
     await (await this.open()).put("items", record);
   }
 
+  /**
+   * Reads one item and writes what `next` makes of it, with nothing else in between: a sync and
+   * an edit can run at the same time. `next` returns `null` to forget the item, and
+   * `undefined` to leave it as it is.
+   */
+  async change(id: string, next: (current: ItemRecord | undefined) => ItemRecord | null | undefined): Promise<ItemRecord | null | undefined> {
+    const transaction = (await this.open()).transaction("items", "readwrite");
+    try {
+      const changed = next(await transaction.store.get(id));
+      if (changed) await transaction.store.put(changed);
+      if (changed === null) await transaction.store.delete(id);
+      await transaction.done;
+      return changed;
+    } catch (error) {
+      try {
+        transaction.abort();
+      } catch {
+        // It had ended already.
+      }
+      await transaction.done.catch(() => {});
+      throw error;
+    }
+  }
+
   async delete(id: string): Promise<void> {
     await (await this.open()).delete("items", id);
   }

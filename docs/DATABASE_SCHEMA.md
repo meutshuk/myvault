@@ -62,6 +62,19 @@ before. The browser extension sets it from the page the login was saved on; the 
 only show it. Saving an item from the desktop editor keeps the stored icon and ignores
 whatever the editor sends, as it does for `attachments`.
 
+Two more optional fields sit beside those, both omitted when unset, and neither can be
+written by an editor in any app:
+
+- `trashed_at`: Unix seconds (this device's clock, for show only) for an item in the
+  trash. A folder cannot have one. Editing the item removes it.
+- `password_history: [{ password, changed_at }]` on a login: up to 10 replaced passwords,
+  newest first, each with the Unix time it was replaced. The times differ within one
+  login, so `changed_at` also names the entry.
+
+An app that does not know these fields shows trashed items as normal ones. The desktop
+and Android apps up to 0.2.3 also drop both fields when they save such an item, which
+brings it back and forgets its old passwords; later versions and the extension keep them.
+
 Trusted SSH host keys are not a separate table: they live in the encrypted
 `ssh_host` payload as `host_keys: [{ key_type, fingerprint, added_at }]`, so they
 sync with the host in Phase 3 and require no local-only trust store.

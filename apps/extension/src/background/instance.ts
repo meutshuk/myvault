@@ -17,8 +17,8 @@ const api = createApi({ baseUrl: SYNC_URL });
 export const vault = new VaultSession({ api, core: getCore, deviceName: DEVICE_NAME });
 export const store = new ItemStore();
 export const index = new VaultIndex();
-export const sync = new SyncEngine({ session: vault, api, store, index });
-export const items = new ItemsService({ session: vault, store, index, sync });
+export const sync = new SyncEngine({ core: getCore, session: vault, api, store, index });
+export const items = new ItemsService({ core: getCore, session: vault, store, index, sync });
 
 // When the vault opens: load the list and start syncing. When it locks: stop, and forget the list.
 vault.onUnlock(async () => {

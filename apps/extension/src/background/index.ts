@@ -17,6 +17,8 @@ export type ListEntry = {
   expiry: string | null;
   /** A small picture of the site (a PNG data URL), when the login was saved with one. */
   icon?: string | null;
+  /** When it went to the trash (Unix seconds). Only `VaultIndex.trash` has entries with one. */
+  trashed_at?: number | null;
 };
 
 export type IndexEntry = ListEntry & { id: string; updated_at: string };
@@ -25,11 +27,14 @@ type VaultCore = ReturnType<Core["Session"]["from_key"]>;
 
 export class VaultIndex {
   private entries = new Map<string, IndexEntry>();
+  /** Kept apart, so nothing that lists, matches or fills can offer an item of the trash. */
+  private trashed = new Map<string, IndexEntry>();
   /** Items that could not be decrypted (damaged or from a different key). Never shown. */
   skipped = 0;
 
   clear(): void {
     this.entries.clear();
+    this.trashed.clear();
     this.skipped = 0;
   }
 
@@ -40,30 +45,34 @@ export class VaultIndex {
 
   /** Adds, replaces or removes one item to match its record. */
   apply(record: ItemRecord, vault: VaultCore): void {
-    if (record.deleted) {
-      this.entries.delete(record.id);
-      return;
-    }
+    this.remove(record.id);
+    if (record.deleted) return;
     try {
       const entry = JSON.parse(
         vault.list_entry(record.id, record.item_type, record.ciphertext, record.nonce),
       ) as ListEntry;
-      this.entries.set(record.id, { ...entry, id: record.id, updated_at: record.updated_at });
+      const list = entry.trashed_at == null ? this.entries : this.trashed;
+      list.set(record.id, { ...entry, id: record.id, updated_at: record.updated_at });
     } catch {
-      this.entries.delete(record.id);
       this.skipped += 1;
     }
   }
 
   remove(id: string): void {
     this.entries.delete(id);
+    this.trashed.delete(id);
   }
 
+  /** An item in use. One in the trash counts as not there. */
   get(id: string): IndexEntry | undefined {
     return this.entries.get(id);
   }
 
   list(): IndexEntry[] {
     return [...this.entries.values()];
+  }
+
+  trash(): IndexEntry[] {
+    return [...this.trashed.values()];
   }
 }
