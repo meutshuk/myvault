@@ -104,6 +104,28 @@ test("updating a password keeps the one-time code and folder", async ({ ext }) =
   expect(await ext.call({ type: "view", id: created.id })).toMatchObject({ totp: "JBSWY3DPEHPK3PXP", name: "Keeper" });
 });
 
+test("a login in the trash is not offered on its site, and comes back with its old password", async ({ ext }) => {
+  await signIn(ext);
+  const login = await siteLogin(ext);
+  await ext.call({ type: "update", id: login.id, edit: { password: "site-pass-2" } });
+  await ext.call({ type: "trash", id: login.id });
+  await ext.call({ type: "sync_now" });
+
+  const offered = async () => (await ext.call<Entry[]>({ type: "matches", url: `${SITE}/login` })).map((entry) => entry.id);
+  expect(await offered()).not.toContain(login.id);
+  expect(await ext.call({ type: "trash_list" })).toMatchObject([{ id: login.id, days_left: 30 }]);
+
+  await ext.call({ type: "restore", id: login.id });
+  await ext.call({ type: "sync_now" });
+  expect(await offered()).toContain(login.id);
+  expect(await ext.call({ type: "trash_list" })).toEqual([]);
+  const { password, password_history } = await ext.call<{ password: string; password_history: { changed_at: number }[] }>({ type: "view", id: login.id });
+  expect(password).toBe("site-pass-2");
+  expect(password_history).toHaveLength(1);
+  const old = await ext.call({ type: "old_password", id: login.id, changedAt: password_history[0]!.changed_at });
+  expect(old).toEqual({ password: "site-pass-1" });
+});
+
 test("never fills a card on a page that is not https", async ({ ext }) => {
   await signIn(ext);
   const page = await ext.context.newPage();

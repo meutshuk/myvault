@@ -7,8 +7,9 @@
 // tombstones.
 import { browser } from "wxt/browser";
 
-import { ApiError, type Api, type RawItem } from "./api";
-import type { VaultIndex } from "./index";
+import { ApiError, tokenTime, type Api, type RawItem } from "./api";
+import type { Core } from "./core";
+import type { ListEntry, VaultIndex } from "./index";
 import { SessionError, type VaultSession } from "./session";
 import type { ItemRecord, ItemStore } from "./store";
 
@@ -32,6 +33,7 @@ export type SyncStatus = {
 };
 
 type Deps = {
+  core: () => Promise<Core>;
   session: VaultSession;
   api: Api;
   store: ItemStore;
@@ -94,6 +96,7 @@ export class SyncEngine {
       // A conflict leaves a copy to push; one more pass sends it.
       if (report.conflicts > 0) await this.push(report);
       await this.pull(report);
+      await this.clearOldTrash(); // after the pull, so an item another device just restored stays
       this.offline = false;
       this.lastSyncedAt = (this.deps.now ?? Date.now)();
     } catch (error) {
@@ -160,8 +163,9 @@ export class SyncEngine {
       return;
     }
     await store.put(clean(current));
+    const discarded = local.deleted || this.isTrashed(local);
     index.apply(clean(current), vault);
-    if (local.deleted) return; // a local delete loses to a newer server edit
+    if (discarded) return; // deleting or trashing it here loses to a newer server edit
 
     try {
       const copyId = crypto.randomUUID();
@@ -183,6 +187,36 @@ export class SyncEngine {
       report.conflicts += 1;
     } catch {
       // The local edit cannot be read (damaged); the server's copy is kept.
+    }
+  }
+
+  private isTrashed(record: ItemRecord): boolean {
+    try {
+      const entry = this.deps.session.unlocked().list_entry(record.id, record.item_type, record.ciphertext, record.nonce);
+      return (JSON.parse(entry) as ListEntry).trashed_at != null;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Deletes for good what has been in the trash for 30 days. Both times are the server's (the
+   * stamp on an item it holds, and its clock from the access token), so this device's clock takes
+   * no part. The delete is sent with the next sync.
+   */
+  private async clearOldTrash(): Promise<void> {
+    const { session, store, index } = this.deps;
+    if (session.status().state !== "unlocked" || index.trash().length === 0) return;
+    const now = tokenTime(await session.token());
+    if (now === null) return;
+    const core = await this.deps.core();
+    for (const { id } of index.trash()) {
+      const removed = await store.change(id, (record) => {
+        if (!record || record.dirty || record.deleted) return undefined;
+        if (core.trash_days_left(Date.parse(record.updated_at) / 1000, now) > 0) return undefined;
+        return { ...record, deleted: true, dirty: 1 };
+      });
+      if (removed) index.remove(id);
     }
   }
 

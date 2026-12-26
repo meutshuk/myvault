@@ -175,6 +175,26 @@ export class Router {
         case "remove":
           await items.remove(message.id);
           return done(null);
+        case "trash_list":
+          return done(await items.listTrash());
+        case "trash":
+          await items.moveToTrash(message.id);
+          return done(null);
+        case "restore":
+          await items.restore(message.id);
+          return done(null);
+        case "remove_forever":
+          await items.removeForever(message.id);
+          return done(null);
+        case "trash_empty":
+          return done(await items.emptyTrash());
+        case "used_by":
+          return done(await items.usedBy(message.id));
+        case "old_password":
+          return done({ password: await items.oldPassword(message.id, message.changedAt) });
+        case "old_passwords_clear":
+          await items.clearOldPasswords(message.id);
+          return done(null);
         case "sync_now":
           return done(await sync.syncNow());
         case "sync_status":
@@ -345,6 +365,7 @@ export class Router {
     }
 
     this.deps.session.unlocked();
+    if (!this.deps.index.get(grant.itemId)) return fail("forbidden"); // deleted, or in the trash by now
     const item = await this.deps.items.view(grant.itemId);
     const mode = (await getSettings()).matchMode;
     const urls = Array.isArray(item.urls) ? (item.urls as string[]) : [];

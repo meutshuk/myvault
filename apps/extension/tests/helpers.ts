@@ -49,8 +49,8 @@ export function newStack(server: FakeServer, options: { now?: () => number } = {
   const session = new VaultSession({ api, core: loadTestCore, deviceName: "MyVault for Test" });
   const store = new ItemStore(`myvault-${Math.random()}`);
   const index = new VaultIndex();
-  const sync = new SyncEngine({ session, api, store, index, now: options.now });
-  const items = new ItemsService({ session, store, index, sync, now: options.now });
+  const sync = new SyncEngine({ core: loadTestCore, session, api, store, index, now: options.now });
+  const items = new ItemsService({ core: loadTestCore, session, store, index, sync, now: options.now });
   session.onSignOut(() => store.clear());
   session.onLock(() => index.clear());
   return { session, store, index, sync, items, api };
