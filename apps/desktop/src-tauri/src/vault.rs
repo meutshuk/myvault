@@ -865,7 +865,8 @@ mod tests {
         let conn = storage::open_in_memory().unwrap();
         let session = unlocked_session(&conn);
         let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
-        storage::mark_synced(&conn, &id, 3, "2026-01-01T00:00:00.000Z").unwrap();
+        let sent = storage::get_item(&conn, &id).unwrap().unwrap();
+        storage::mark_synced(&conn, &sent, 3, "2026-01-01T00:00:00.000Z").unwrap();
 
         save_item(&conn, &session, Some(id.clone()), &login("GitHub work")).unwrap();
 
@@ -1157,7 +1158,8 @@ mod tests {
         let conn = storage::open_in_memory().unwrap();
         let session = unlocked_session(&conn);
         let id = save_item(&conn, &session, None, &login("GitHub")).unwrap();
-        storage::mark_synced(&conn, &id, 2, "2026-01-01T00:00:00.000Z").unwrap();
+        let sent = storage::get_item(&conn, &id).unwrap().unwrap();
+        storage::mark_synced(&conn, &sent, 2, "2026-01-01T00:00:00.000Z").unwrap();
 
         set_favorite(&conn, &session, &id, true).unwrap();
 

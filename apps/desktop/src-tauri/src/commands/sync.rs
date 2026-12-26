@@ -451,7 +451,7 @@ pub(super) async fn run_with(state: &AppState, auth: &Authenticated) -> Result<S
         {
             Ok(remote) => {
                 let conn = state.db();
-                storage::mark_synced(&conn, &record.id, remote.version, &remote.updated_at)?;
+                storage::mark_synced(&conn, &record, remote.version, &remote.updated_at)?;
                 report.pushed += 1;
             }
             Err(remote) => {
