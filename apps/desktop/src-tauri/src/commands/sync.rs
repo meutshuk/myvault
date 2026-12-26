@@ -13,7 +13,8 @@ use crate::sync::{
     self, ConnectAction, LocalSummary, LoginBody, PullAction, PushRequest, RegisterBody,
     RemoteItem, SyncClient,
 };
-use crate::vault;
+use crate::trash;
+use crate::vault::{self, ItemPayload, VaultSession};
 
 use super::sync_attachments::{self, tolerate};
 
@@ -496,6 +497,12 @@ pub(super) async fn run_with(state: &AppState, auth: &Authenticated) -> Result<S
     {
         let conn = state.db();
         sync::store_cursor(&conn, &response.cursor)?;
+        // After the pull, so an item another device just restored is not removed.
+        if let Some(server_now) = sync::token_time(&auth.access_token) {
+            if trash::purge(&conn, &state.vault(), server_now).is_err() {
+                crate::logging::event("trash-purge-skipped");
+            }
+        }
     }
     report.attachments_missing =
         tolerate(sync_attachments::download_and_clean_up(state, auth).await)?;
@@ -503,9 +510,9 @@ pub(super) async fn run_with(state: &AppState, auth: &Authenticated) -> Result<S
 }
 
 /// Settles an item that changed both here and on the server. The server's version always
-/// wins; a local edit is first saved as a copy, so nothing the person typed is lost. A
-/// local delete has nothing to save, so it just gives way (`resolveConflict` in the browser
-/// extension does the same). Returns whether a copy was made.
+/// wins; a local edit is first saved as a copy, so nothing the person typed is lost. An item
+/// deleted or moved to the trash here has nothing to save, so that just gives way
+/// (`resolveConflict` in the browser extension does the same). Returns whether a copy was made.
 ///
 /// It must not fail over what the item holds: the item would stay queued, and the same
 /// error would end every later sync before anything else could be sent or received.
@@ -515,10 +522,7 @@ fn settle_conflict(state: &AppState, remote: &RemoteItem) -> Result<bool> {
     let transaction = conn.unchecked_transaction()?;
     // Read again: the person may have edited it while the server was answering.
     let edit = storage::get_item(&conn, &remote.id)?.filter(|record| !record.deleted);
-    let copied = match edit
-        .map(|record| vault::save_copy(&conn, &session, &record, " (conflict copy)"))
-        .transpose()
-    {
+    let copied = match edit.map_or(Ok(None), |record| copy_edit(&conn, &session, &record)) {
         Ok(Some(copy)) => {
             attachments::mark_for_reupload(&conn, &copy)?;
             true
@@ -540,6 +544,17 @@ fn settle_conflict(state: &AppState, remote: &RemoteItem) -> Result<bool> {
     store_remote(&conn, remote)?;
     transaction.commit()?;
     Ok(copied)
+}
+
+fn copy_edit(
+    conn: &Connection,
+    session: &VaultSession,
+    record: &ItemRecord,
+) -> Result<Option<ItemPayload>> {
+    if trash::holds(session, record)? {
+        return Ok(None);
+    }
+    vault::save_copy(conn, session, record, " (conflict copy)").map(Some)
 }
 
 pub(crate) fn emit_sync(app: &AppHandle, report: &SyncReport) {
@@ -626,7 +641,7 @@ fn store_remote(conn: &Connection, remote: &RemoteItem) -> Result<()> {
 mod tests {
     use super::*;
     use crate::commands::test_support::{login_item, new_device, save, second_device};
-    use crate::sync::fake_server::{FakeServer, TOKEN};
+    use crate::sync::fake_server::{token_at, FakeServer, SERVER_TIME, TOKEN};
 
     fn signed_in(server: &FakeServer) -> Authenticated {
         Authenticated {
@@ -648,6 +663,18 @@ mod tests {
     fn rename(state: &AppState, id: &str, name: &str) {
         let payload = login_item(name);
         vault::save_item(&state.db(), &state.vault(), Some(id.to_string()), &payload).unwrap();
+    }
+
+    fn trash_item(state: &AppState, id: &str) {
+        trash::put(&state.db(), &state.vault(), id, 1_800_000_000).unwrap();
+    }
+
+    fn trashed(state: &AppState) -> Vec<String> {
+        trash::list(&state.db(), &state.vault(), 0)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.item.name)
+            .collect()
     }
 
     fn delete(state: &AppState, id: &str) {
@@ -739,6 +766,110 @@ mod tests {
             .find(|entry| entry.name.contains("conflict copy"))
             .expect("the edit made on B is kept");
         assert_eq!(stored_json(&b, &copy.id)["from_a_newer_app"], "kept");
+    }
+
+    #[tokio::test]
+    async fn the_trash_and_a_restore_reach_other_devices_and_look_like_any_edit() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+
+        trash_item(&a, &id);
+        run_with(&a, &auth).await.unwrap();
+        run_with(&b, &auth).await.unwrap();
+        assert!(names(&b).is_empty());
+        assert_eq!(trashed(&b), ["GitHub"]);
+        assert!(!server.item_deleted(&id), "the server is not told");
+
+        trash::restore(&b.db(), &b.vault(), &id).unwrap();
+        run_with(&b, &auth).await.unwrap();
+        run_with(&a, &auth).await.unwrap();
+        assert_eq!(names(&a), ["GitHub"]);
+        assert!(trashed(&a).is_empty());
+    }
+
+    #[tokio::test]
+    async fn moving_an_item_to_the_trash_gives_way_to_a_newer_edit() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+
+        rename(&a, &id, "GitHub, edited on A");
+        run_with(&a, &auth).await.unwrap();
+        trash_item(&b, &id);
+
+        assert_eq!(run_with(&b, &auth).await.unwrap().conflicts, 0);
+        assert_eq!(names(&b), ["GitHub, edited on A"]);
+        assert!(trashed(&b).is_empty());
+        assert_eq!(pending(&b), 0);
+    }
+
+    #[tokio::test]
+    async fn an_edit_survives_the_trash_elsewhere() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+
+        trash_item(&a, &id);
+        run_with(&a, &auth).await.unwrap();
+        rename(&b, &id, "GitHub, edited on B");
+
+        assert_eq!(run_with(&b, &auth).await.unwrap().conflicts, 1);
+        assert_eq!(names(&b), ["GitHub, edited on B (conflict copy)"]);
+        assert_eq!(trashed(&b), ["GitHub"]);
+    }
+
+    #[tokio::test]
+    async fn the_trash_is_cleared_after_thirty_days_by_the_servers_clock_only() {
+        const DAY: u64 = 86_400;
+        let server = FakeServer::start();
+        let (a, b, id) = two_devices(&server).await;
+        let kept = save(&a, "Kept");
+        // A device whose clock is years behind: by its own date the item is long due.
+        trash::put(&a.db(), &a.vault(), &id, 1).unwrap();
+        let at = |seconds| Authenticated {
+            client: SyncClient::new(&server.url).unwrap(),
+            access_token: token_at(seconds),
+        };
+
+        // The fake server stamps everything 2026-01-01.
+        run_with(&a, &at(SERVER_TIME + 60)).await.unwrap();
+        run_with(&a, &at(SERVER_TIME + 29 * DAY)).await.unwrap();
+        assert_eq!(trashed(&a), ["GitHub"]);
+        // A server that does not say the time removes nothing.
+        run_with(&a, &signed_in(&server)).await.unwrap();
+        assert_eq!(trashed(&a), ["GitHub"]);
+
+        run_with(&a, &at(SERVER_TIME + 31 * DAY)).await.unwrap();
+        assert!(trashed(&a).is_empty());
+        assert_eq!(names(&a), ["Kept"]);
+        run_with(&a, &at(SERVER_TIME + 31 * DAY)).await.unwrap();
+        assert!(server.item_deleted(&id));
+        assert!(!server.item_deleted(&kept));
+        run_with(&b, &at(SERVER_TIME + 31 * DAY)).await.unwrap();
+        assert_eq!(names(&b), ["Kept"]);
+        assert!(trashed(&b).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_item_restored_elsewhere_is_not_cleared_with_the_trash() {
+        let server = FakeServer::start();
+        let auth = signed_in(&server);
+        let (a, b, id) = two_devices(&server).await;
+        trash_item(&a, &id);
+        run_with(&a, &auth).await.unwrap();
+        run_with(&b, &auth).await.unwrap();
+        trash::restore(&a.db(), &a.vault(), &id).unwrap();
+        run_with(&a, &auth).await.unwrap();
+
+        // B still has it in the trash when its first sync after 31 days starts.
+        let late = Authenticated {
+            client: SyncClient::new(&server.url).unwrap(),
+            access_token: token_at(SERVER_TIME + 31 * 86_400),
+        };
+        run_with(&b, &late).await.unwrap();
+        assert_eq!(names(&b), ["GitHub"]);
+        assert_eq!(pending(&b), 0);
     }
 
     #[tokio::test]

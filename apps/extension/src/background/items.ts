@@ -88,7 +88,7 @@ export class ItemsService {
     const saved = await store.change(id, (record) => {
       if (!record || record.deleted) throw new ItemNotFoundError();
       const sealed = JSON.parse(
-        vault.encrypt_patch(id, record.item_type, record.ciphertext, record.nonce, JSON.stringify(edit)),
+        vault.encrypt_patch(id, record.item_type, record.ciphertext, record.nonce, JSON.stringify(edit), Math.floor((this.deps.now ?? Date.now)() / 1000)),
       ) as { ciphertext: string; nonce: string };
       return { ...record, ciphertext: sealed.ciphertext, nonce: sealed.nonce, updated_at: this.iso(), dirty: 1 };
     });

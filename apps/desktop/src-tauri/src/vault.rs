@@ -6,6 +6,7 @@ use zeroize::Zeroizing;
 
 use crate::attachments;
 use crate::crypto::{self, Envelope, KdfParams, Key, SCHEMA_VERSION};
+use crate::device_unlock::now_secs;
 use crate::error::{AppError, Result};
 use crate::recovery::PendingRecovery;
 use crate::storage::{self, ItemRecord};
@@ -274,25 +275,50 @@ pub fn apply_password_change(conn: &Connection, change: &PasswordChange) -> Resu
     write_vault_material(conn, &change.params, &change.wrapped)
 }
 
-pub fn list_items(conn: &Connection, session: &VaultSession) -> Result<Vec<ItemIndexEntry>> {
+/// Calls `visit` with every item of the types `wanted` that this build can read. The others
+/// are not even decrypted, so a damaged one does not matter to a caller that skips it.
+///
+/// A record that decrypts to a type or shape this build does not know (an item from a newer
+/// app) is left out rather than failing the whole vault. One that fails to decrypt is still
+/// an error: that is tampering or a wrong key, not a new type.
+pub(crate) fn for_each_item(
+    conn: &Connection,
+    session: &VaultSession,
+    wanted: impl Fn(&str) -> bool,
+    mut visit: impl FnMut(&ItemRecord, ItemPayload) -> Result<()>,
+) -> Result<()> {
     let key = session.key()?;
-    let records = storage::list_items(conn, false)?;
-    let mut entries = Vec::with_capacity(records.len());
-    for record in &records {
-        if record.item_type == ITEM_TYPE_FOLDER {
+    for record in storage::list_items(conn, false)? {
+        if !wanted(&record.item_type) {
             continue;
         }
-        match index_entry(key, record) {
-            Ok(entry) => entries.push(entry),
-            // The record decrypted, but its JSON is a type or shape this build
-            // does not know (an item from a newer app). Leave it out of the list
-            // rather than failing the whole vault. A record that fails to decrypt
-            // is still an error: that is tampering or a wrong key, not a new type.
+        match decrypt_payload(key, &record) {
+            Ok(payload) => visit(&record, payload)?,
             Err(AppError::Serde(_)) => crate::logging::event("item-skipped"),
             Err(error) => return Err(error),
         }
     }
+    Ok(())
+}
+
+/// Every item in use. The ones in the trash are in `trash::list`.
+pub fn list_items(conn: &Connection, session: &VaultSession) -> Result<Vec<ItemIndexEntry>> {
+    let mut entries = Vec::new();
+    for_each_item(conn, session, not_a_folder, |record, payload| {
+        if !in_trash(&payload) {
+            entries.push(index_entry(record, &payload));
+        }
+        Ok(())
+    })?;
     Ok(entries)
+}
+
+pub(crate) fn not_a_folder(item_type: &str) -> bool {
+    item_type != ITEM_TYPE_FOLDER
+}
+
+pub(crate) fn in_trash(payload: &ItemPayload) -> bool {
+    payload.meta().trashed_at.is_some()
 }
 
 /// What matching needs to know about a login: no password, no notes, no one-time secret.
@@ -306,35 +332,34 @@ pub struct LoginRef {
     pub icon: Option<String>,
 }
 
-/// Every login, for the autofill matcher. Other item types and items from a newer app that
-/// this build cannot read are left out, as in `list_items`.
+/// Every login in use, for the autofill matcher. Other item types, logins in the trash and
+/// items from a newer app that this build cannot read are left out, as in `list_items`.
 pub fn list_logins(conn: &Connection, session: &VaultSession) -> Result<Vec<LoginRef>> {
-    let key = session.key()?;
     let mut logins = Vec::new();
-    for record in storage::list_items(conn, false)? {
-        if record.item_type != myvault_core::item::ITEM_TYPE_LOGIN {
-            continue;
+    let login = |kind: &str| kind == item::ITEM_TYPE_LOGIN;
+    for_each_item(conn, session, login, |record, payload| {
+        if in_trash(&payload) {
+            return Ok(());
         }
-        match decrypt_payload(key, &record) {
-            Ok(ItemPayload::Login {
-                name,
-                username,
-                urls,
-                meta,
-                ..
-            }) => logins.push(LoginRef {
+        if let ItemPayload::Login {
+            name,
+            username,
+            urls,
+            meta,
+            ..
+        } = payload
+        {
+            logins.push(LoginRef {
                 id: record.id.clone(),
                 name,
                 username,
                 urls,
                 favorite: meta.favorite,
                 icon: meta.icon,
-            }),
-            Ok(_) => {}
-            Err(AppError::Serde(_)) => crate::logging::event("item-skipped"),
-            Err(error) => return Err(error),
+            });
         }
-    }
+        Ok(())
+    })?;
     Ok(logins)
 }
 
@@ -347,7 +372,7 @@ fn update_meta(
     id: &str,
     change: impl FnOnce(&mut ItemMeta),
 ) -> Result<()> {
-    let mut payload = get_item(conn, session, id)?;
+    let mut payload = get_live_item(conn, session, id)?;
     change(payload.meta_mut().ok_or(AppError::InvalidInput)?);
     save_item(conn, session, Some(id.to_string()), &payload)?;
     Ok(())
@@ -512,6 +537,8 @@ pub fn import_items(
     Ok(())
 }
 
+/// An item, in the trash or not. Whatever uses or changes an item, rather than showing it,
+/// wants `get_live_item`.
 pub fn get_item(conn: &Connection, session: &VaultSession, id: &str) -> Result<ItemPayload> {
     let key = session.key()?;
     let record = storage::get_item(conn, id)?
@@ -520,9 +547,59 @@ pub fn get_item(conn: &Connection, session: &VaultSession, id: &str) -> Result<I
     decrypt_payload(key, &record)
 }
 
+/// An item in use. One in the trash counts as not there: it is not filled into a page or
+/// an app, not used to connect and not changed until it is restored.
+pub fn get_live_item(conn: &Connection, session: &VaultSession, id: &str) -> Result<ItemPayload> {
+    let payload = get_item(conn, session, id)?;
+    if in_trash(&payload) {
+        return Err(AppError::ItemNotFound);
+    }
+    Ok(payload)
+}
+
+/// An item for the page to show: everything but a login's old passwords.
+pub fn item_for_display(
+    conn: &Connection,
+    session: &VaultSession,
+    id: &str,
+) -> Result<ItemPayload> {
+    let mut payload = get_item(conn, session, id)?;
+    if let Some(meta) = payload.meta_mut() {
+        meta.password_history.clear();
+    }
+    Ok(payload)
+}
+
+/// When each old password of a login was replaced, newest first, in Unix seconds.
+pub fn old_password_dates(conn: &Connection, session: &VaultSession, id: &str) -> Result<Vec<u64>> {
+    let payload = get_item(conn, session, id)?;
+    let history = &payload.meta().password_history;
+    Ok(history.iter().map(|old| old.changed_at).collect())
+}
+
+/// The password that was replaced at `changed_at`.
+pub fn old_password(
+    conn: &Connection,
+    session: &VaultSession,
+    id: &str,
+    changed_at: u64,
+) -> Result<String> {
+    let record = storage::get_item(conn, id)?
+        .filter(|record| !record.deleted)
+        .ok_or(AppError::ItemNotFound)?;
+    let plaintext = decrypt_plaintext(session.key()?, &record)?;
+    Ok(item::old_password(&plaintext, changed_at)?)
+}
+
+pub fn clear_old_passwords(conn: &Connection, session: &VaultSession, id: &str) -> Result<()> {
+    get_live_item(conn, session, id)?;
+    rewrite_item(conn, session, id, item::clear_old_passwords_json)
+}
+
 /// Saves an item the person edited. The files of an item are not part of editing, only
 /// the attachment commands change them, so whatever list the editor sent back is
-/// replaced by the stored one (none, for a new item).
+/// replaced by the stored one (none, for a new item). The same goes for its old passwords.
+/// Saving an item that another device moved to the trash meanwhile brings it back.
 pub fn save_edited_item(
     conn: &Connection,
     session: &VaultSession,
@@ -546,6 +623,9 @@ pub fn save_edited_item(
     if let Some(meta) = payload.meta_mut() {
         meta.attachments = attachments;
         meta.icon = icon;
+        meta.trashed_at = None;
+        // For an item that exists, `save_item` puts the stored ones back.
+        meta.password_history.clear();
     }
     save_item(conn, session, id, &payload)
 }
@@ -568,6 +648,7 @@ pub fn save_item(
             let plaintext = Zeroizing::new(item::resave_item_json(
                 &decrypt_plaintext(key, &stored)?,
                 &payload,
+                now_secs(),
             )?);
             write_item(conn, key, id, payload.type_str(), &plaintext, Some(&stored))
         }
@@ -577,6 +658,24 @@ pub fn save_item(
             write_item(conn, key, id, payload.type_str(), &plaintext, None)
         }
     }
+}
+
+/// Saves a live item again with its decrypted JSON changed by `change`. For changes that
+/// must not depend on this version knowing every field, or the type, of the item.
+pub(crate) fn rewrite_item(
+    conn: &Connection,
+    session: &VaultSession,
+    id: &str,
+    change: impl FnOnce(&[u8]) -> myvault_core::Result<Vec<u8>>,
+) -> Result<()> {
+    let key = session.key()?;
+    let stored = storage::get_item(conn, id)?
+        .filter(|record| !record.deleted)
+        .ok_or(AppError::ItemNotFound)?;
+    let plaintext = Zeroizing::new(change(&decrypt_plaintext(key, &stored)?)?);
+    let id = id.to_string();
+    write_item(conn, key, id, &stored.item_type, &plaintext, Some(&stored))?;
+    Ok(())
 }
 
 /// Saves a stored record again as a new item with `suffix` added to its name, for a sync
@@ -640,24 +739,35 @@ pub fn item_totp(conn: &Connection, session: &VaultSession, id: &str) -> Result<
 pub fn delete_item(conn: &Connection, session: &VaultSession, id: &str) -> Result<()> {
     session.key()?;
     let record = storage::get_item(conn, id)?.ok_or(AppError::ItemNotFound)?;
-    let mut tombstone = record.clone();
-    tombstone.deleted = true;
-    tombstone.version += 1;
-    tombstone.dirty = true;
-    tombstone.updated_at = storage::now(conn)?;
-    storage::upsert_item(conn, &tombstone)?;
+    store_tombstone(conn, record)?;
+    release_files(conn, session);
+    Ok(())
+}
+
+/// Marks a record deleted, as a local change. Follow it with `release_files`.
+pub(crate) fn store_tombstone(conn: &Connection, record: ItemRecord) -> Result<()> {
+    let tombstone = ItemRecord {
+        deleted: true,
+        version: record.version + 1,
+        dirty: true,
+        updated_at: storage::now(conn)?,
+        ..record
+    };
+    storage::upsert_item(conn, &tombstone)
+}
+
+/// Lets go of the files that nothing refers to any more, after items were deleted.
+pub(crate) fn release_files(conn: &Connection, session: &VaultSession) {
     // The item's files may be free to go. If that cannot be worked out (a record that
     // will not decrypt), the blobs stay and a later sweep deals with them; the delete
     // itself must not fail over it.
     if attachments::sweep(conn, session).is_err() {
         crate::logging::event("attachment-sweep-skipped");
     }
-    Ok(())
 }
 
-fn index_entry(key: &Key, record: &ItemRecord) -> Result<ItemIndexEntry> {
-    let payload = decrypt_payload(key, record)?;
-    Ok(ItemIndexEntry {
+pub(crate) fn index_entry(record: &ItemRecord, payload: &ItemPayload) -> ItemIndexEntry {
+    ItemIndexEntry {
         id: record.id.clone(),
         item_type: record.item_type.clone(),
         name: payload.name().to_string(),
@@ -667,7 +777,7 @@ fn index_entry(key: &Key, record: &ItemRecord) -> Result<ItemIndexEntry> {
         folder_id: payload.meta().folder_id.clone(),
         icon: payload.meta().icon.clone(),
         updated_at: record.updated_at.clone(),
-    })
+    }
 }
 
 /// The decrypted JSON of a record, whatever type it is.
@@ -1932,6 +2042,96 @@ mod tests {
             blank.copy_value("totp"),
             Err(myvault_core::CoreError::InvalidInput)
         ));
+    }
+
+    fn login_with(password: &str) -> ItemPayload {
+        let mut payload = login("GitHub");
+        if let ItemPayload::Login { password: p, .. } = &mut payload {
+            *p = password.to_string();
+        }
+        payload
+    }
+
+    #[test]
+    fn a_damaged_note_does_not_stop_autofill() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        save_item(&conn, &session, None, &login("GitHub")).unwrap();
+        let note = ItemPayload::Note {
+            schema_version: SCHEMA_VERSION,
+            name: "Note".into(),
+            content: "body".into(),
+            meta: ItemMeta::default(),
+        };
+        let note = save_item(&conn, &session, None, &note).unwrap();
+        let mut record = storage::get_item(&conn, &note).unwrap().unwrap();
+        record.ciphertext[0] ^= 1;
+        storage::upsert_item(&conn, &record).unwrap();
+
+        assert_eq!(list_logins(&conn, &session).unwrap().len(), 1);
+        assert!(matches!(
+            list_items(&conn, &session),
+            Err(AppError::Decryption)
+        ));
+    }
+
+    #[test]
+    fn a_changed_password_can_be_looked_up_and_cleared() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_edited_item(&conn, &session, None, &login_with("first-pw")).unwrap();
+        for password in ["second-pw", "second-pw", "third-pw"] {
+            let edited = login_with(password);
+            save_edited_item(&conn, &session, Some(id.clone()), &edited).unwrap();
+        }
+
+        let dates = old_password_dates(&conn, &session, &id).unwrap();
+        let old = |date| old_password(&conn, &session, &id, date);
+        assert_eq!(dates.len(), 2);
+        assert_eq!(old(dates[0]).unwrap(), "second-pw");
+        assert_eq!(old(dates[1]).unwrap(), "first-pw");
+        assert!(old(1).is_err());
+
+        // What the page gets, and what the list holds, name no old password.
+        let shown = item_for_display(&conn, &session, &id).unwrap();
+        let shown = serde_json::to_string(&shown).unwrap();
+        assert!(shown.contains("third-pw"));
+        assert!(!shown.contains("first-pw") && !shown.contains("second-pw"));
+
+        clear_old_passwords(&conn, &session, &id).unwrap();
+        assert!(old_password_dates(&conn, &session, &id).unwrap().is_empty());
+        let left = get_item(&conn, &session, &id).unwrap();
+        assert_eq!(left.field("password"), Some("third-pw"));
+
+        let mut locked = session;
+        locked.lock();
+        assert!(matches!(
+            old_password(&conn, &locked, &id, dates[0]),
+            Err(AppError::Locked)
+        ));
+    }
+
+    #[test]
+    fn an_editor_cannot_write_old_passwords_and_an_edit_leaves_the_trash() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let mut forged = login_with("first-pw");
+        let meta = forged.meta_mut().unwrap();
+        meta.trashed_at = Some(5);
+        meta.password_history = vec![myvault_core::item::OldPassword {
+            password: "made-up".into(),
+            changed_at: 5,
+        }];
+        let id = save_edited_item(&conn, &session, None, &forged).unwrap();
+        assert!(old_password_dates(&conn, &session, &id).unwrap().is_empty());
+        assert_eq!(list_items(&conn, &session).unwrap().len(), 1);
+
+        // Another device moved it to the trash while it was open in the editor here.
+        crate::trash::put(&conn, &session, &id, 5).unwrap();
+        assert!(list_items(&conn, &session).unwrap().is_empty());
+        save_edited_item(&conn, &session, Some(id.clone()), &forged).unwrap();
+        assert_eq!(list_items(&conn, &session).unwrap().len(), 1);
+        assert!(old_password_dates(&conn, &session, &id).unwrap().is_empty());
     }
 
     fn ssh_host_at(username: &str, hostname: &str, port: u16) -> ItemPayload {

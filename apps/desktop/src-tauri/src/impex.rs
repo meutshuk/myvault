@@ -37,9 +37,11 @@ struct BackupPayload {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ImportSummary {
-    /// Items imported; folders are counted separately.
+    /// Items imported; folders and the trash are counted separately.
     pub total: usize,
     pub folders: usize,
+    /// Items of a backup that were in its trash, and are in the trash here.
+    pub trashed: usize,
     pub logins: usize,
     pub notes: usize,
     pub cards: usize,
@@ -51,6 +53,10 @@ impl ImportSummary {
     pub fn from_entries(entries: &[ImportEntry]) -> Self {
         let mut summary = Self::default();
         for entry in entries {
+            if crate::vault::in_trash(&entry.payload) {
+                summary.trashed += 1;
+                continue;
+            }
             match &entry.payload {
                 ItemPayload::Folder { .. } => {
                     summary.folders += 1;

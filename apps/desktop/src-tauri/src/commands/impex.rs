@@ -8,7 +8,7 @@ use crate::state::AppState;
 use crate::storage;
 use crate::vault::{self, ItemPayload};
 
-/// Every live item with its id, folders included.
+/// Every live item with its id, folders and the trash included.
 fn get_all_decrypted_items(state: &AppState) -> Result<Vec<(String, ItemPayload)>> {
     let conn = state.db();
     let session = state.vault();
@@ -31,12 +31,18 @@ pub fn vault_export_encrypted(state: State<AppState>, passphrase: String) -> Res
     impex::export_encrypted(&items, passphrase.as_bytes())
 }
 
+/// The items in use, for another app to read: not the trash, and no old passwords.
 #[tauri::command]
 pub fn vault_export_csv(state: State<AppState>) -> Result<String> {
     state.touch();
-    let items: Vec<ItemPayload> = get_all_decrypted_items(&state)?
+    export_csv(&state)
+}
+
+fn export_csv(state: &AppState) -> Result<String> {
+    let items: Vec<ItemPayload> = get_all_decrypted_items(state)?
         .into_iter()
         .map(|(_, item)| item)
+        .filter(|item| !vault::in_trash(item))
         .collect();
     impex::export_csv(&items)
 }
@@ -168,6 +174,44 @@ mod tests {
         assert_eq!(records2.len(), 1);
         let decrypted2 = vault::get_item(&conn2, &session2, &records2[0].id).unwrap();
         assert_eq!(decrypted2.name(), "Item 1");
+    }
+
+    #[test]
+    fn the_trash_and_old_passwords_are_in_a_backup_but_not_in_a_csv() {
+        let state = crate::commands::test_support::new_device();
+        let mut login = sample_login("GitHub");
+        let save = |id: Option<String>, payload: &ItemPayload| {
+            vault::save_edited_item(&state.db(), &state.vault(), id, payload).unwrap()
+        };
+        let id = save(None, &login);
+        if let ItemPayload::Login { password, .. } = &mut login {
+            *password = "second-password".into();
+        }
+        save(Some(id.clone()), &login);
+        let old = save(None, &sample_login("Old site"));
+        crate::trash::put(&state.db(), &state.vault(), &old, 1_800_000_000).unwrap();
+
+        let csv = export_csv(&state).unwrap();
+        assert!(csv.contains("GitHub") && csv.contains("second-password"));
+        assert!(!csv.contains("Old site") && !csv.contains("s3cret-password"));
+
+        let backup =
+            impex::export_encrypted(&get_all_decrypted_items(&state).unwrap(), b"backup-pass")
+                .unwrap();
+        let entries = impex::import_encrypted(&backup, b"backup-pass").unwrap();
+        let summary = ImportSummary::from_entries(&entries);
+        assert_eq!((summary.total, summary.logins, summary.trashed), (1, 1, 1));
+
+        let (conn, session) = unlocked();
+        vault::import_items(&conn, &session, entries).unwrap();
+        let live = vault::list_items(&conn, &session).unwrap();
+        assert_eq!(live.len(), 1);
+        let dates = vault::old_password_dates(&conn, &session, &live[0].id).unwrap();
+        let password = vault::old_password(&conn, &session, &live[0].id, dates[0]).unwrap();
+        assert_eq!(password, "s3cret-password");
+        let trash = crate::trash::list(&conn, &session, 0).unwrap();
+        assert_eq!(trash[0].item.name, "Old site");
+        assert_eq!(trash[0].days_left, 30, "a full thirty days from the import");
     }
 
     #[test]

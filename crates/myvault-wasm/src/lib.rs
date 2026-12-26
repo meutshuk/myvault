@@ -16,6 +16,7 @@ use myvault_core::crypto::{self, Envelope, KdfParams, Key, AUTH_KEY_LEN, KEY_LEN
 use myvault_core::generator::{self, PasswordOptions};
 use myvault_core::item;
 use myvault_core::totp;
+use myvault_core::trash;
 use serde::Serialize;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -164,7 +165,8 @@ impl Session {
         serde_json::to_string(&entry).map_err(|_| err("internal error"))
     }
 
-    /// One item in full as JSON, except SSH private keys and passphrases.
+    /// One item in full as JSON, except SSH private keys and passphrases and a login's old
+    /// passwords, of which only the dates are given.
     pub fn view(
         &self,
         id: &str,
@@ -212,8 +214,25 @@ impl Session {
         Ok(out.to_string())
     }
 
-    /// Edits an item: decrypts it, changes only the given fields (JSON), and encrypts it
-    /// again under a fresh nonce. Returns `{ciphertext, nonce}`.
+    /// Decrypts an item, changes its JSON, and encrypts it again under a fresh nonce.
+    fn reseal(
+        &self,
+        id: &str,
+        item_type: &str,
+        ciphertext_b64: &str,
+        nonce_b64: &str,
+        change: impl FnOnce(&[u8]) -> myvault_core::Result<Vec<u8>>,
+    ) -> Result<String, JsError> {
+        let current = self.decrypt(id, item_type, ciphertext_b64, nonce_b64)?;
+        let changed = Zeroizing::new(change(&current).map_err(|e| err(&e.to_string()))?);
+        let aad = crypto::item_aad(id, item_type, crypto::SCHEMA_VERSION);
+        let envelope = crypto::encrypt(&self.vault_key, &changed, &aad)
+            .map_err(|_| err("could not encrypt"))?;
+        sealed(envelope)
+    }
+
+    /// Edits an item: changes only the given fields (JSON). A login's replaced password goes
+    /// to its history, dated `unix_time`. Returns `{ciphertext, nonce}`.
     pub fn encrypt_patch(
         &self,
         id: &str,
@@ -221,14 +240,73 @@ impl Session {
         ciphertext_b64: &str,
         nonce_b64: &str,
         edit_json: &str,
+        unix_time: f64,
     ) -> Result<String, JsError> {
-        let current = self.decrypt(id, item_type, ciphertext_b64, nonce_b64)?;
         let edit: Value = serde_json::from_str(edit_json).map_err(|_| err("invalid edit"))?;
-        let patched = item::patch_item_json(&current, &edit).map_err(|e| err(&e.to_string()))?;
-        let aad = crypto::item_aad(id, item_type, crypto::SCHEMA_VERSION);
-        let envelope = crypto::encrypt(&self.vault_key, &patched, &aad)
-            .map_err(|_| err("could not encrypt"))?;
-        sealed(envelope)
+        self.reseal(id, item_type, ciphertext_b64, nonce_b64, |json| {
+            item::patch_item_json(json, &edit, unix_time as u64)
+        })
+    }
+
+    /// An item moved to the trash at `unix_time`. Returns `{ciphertext, nonce}`.
+    pub fn encrypt_trashed(
+        &self,
+        id: &str,
+        item_type: &str,
+        ciphertext_b64: &str,
+        nonce_b64: &str,
+        unix_time: f64,
+    ) -> Result<String, JsError> {
+        self.reseal(id, item_type, ciphertext_b64, nonce_b64, |json| {
+            item::trash_item_json(json, unix_time as u64)
+        })
+    }
+
+    /// An item taken back out of the trash. Returns `{ciphertext, nonce}`.
+    pub fn encrypt_restored(
+        &self,
+        id: &str,
+        item_type: &str,
+        ciphertext_b64: &str,
+        nonce_b64: &str,
+    ) -> Result<String, JsError> {
+        self.reseal(
+            id,
+            item_type,
+            ciphertext_b64,
+            nonce_b64,
+            item::restore_item_json,
+        )
+    }
+
+    /// A login with its old passwords forgotten. Returns `{ciphertext, nonce}`.
+    pub fn encrypt_without_old_passwords(
+        &self,
+        id: &str,
+        item_type: &str,
+        ciphertext_b64: &str,
+        nonce_b64: &str,
+    ) -> Result<String, JsError> {
+        self.reseal(
+            id,
+            item_type,
+            ciphertext_b64,
+            nonce_b64,
+            item::clear_old_passwords_json,
+        )
+    }
+
+    /// The password of a login that was replaced at `changed_at`, a date from `view`.
+    pub fn old_password(
+        &self,
+        id: &str,
+        item_type: &str,
+        ciphertext_b64: &str,
+        nonce_b64: &str,
+        changed_at: f64,
+    ) -> Result<String, JsError> {
+        let plain = self.decrypt(id, item_type, ciphertext_b64, nonce_b64)?;
+        item::old_password(&plain, changed_at as u64).map_err(|_| err("no such password"))
     }
 
     /// A copy of an item under a new id, for a sync conflict: the same fields with
@@ -288,6 +366,17 @@ pub fn options_entropy_bits(options_json: &str) -> Result<f64, JsError> {
 #[wasm_bindgen]
 pub fn password_entropy_bits(password: &str) -> f64 {
     generator::password_entropy_bits(password)
+}
+
+/// Days until an item that has been in the trash since `since` is removed for good; 0 once
+/// it is due. Both are Unix seconds from the same clock. A time that is not a number (a
+/// timestamp that could not be read) never makes an item due.
+#[wasm_bindgen]
+pub fn trash_days_left(since: f64, now: f64) -> u32 {
+    if since.is_nan() || now.is_nan() {
+        return trash::KEEP_DAYS;
+    }
+    trash::days_left(since as u64, now as u64)
 }
 
 /// Whether a one-time secret or `otpauth://` link is usable; returns its stored form.

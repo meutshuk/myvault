@@ -49,7 +49,7 @@ describe("pulling", () => {
     server.calls.length = 0;
 
     const edit = JSON.parse(
-      stack.session.unlocked().encrypt_patch(LOGIN.id, "login", LOGIN.ciphertext, LOGIN.nonce, JSON.stringify({ username: "new-user" })),
+      stack.session.unlocked().encrypt_patch(LOGIN.id, "login", LOGIN.ciphertext, LOGIN.nonce, JSON.stringify({ username: "new-user" }), 1.8e9),
     );
     server.seed({ id: LOGIN.id, item_type: "login", ...edit });
     const report = await stack.sync.syncNow();
@@ -222,7 +222,7 @@ describe("conflicts", () => {
     server.offline = false;
     // ...while another device edited the same item and pushed first.
     const theirs = JSON.parse(
-      stack.session.unlocked().encrypt_patch(LOGIN.id, "login", LOGIN.ciphertext, LOGIN.nonce, JSON.stringify({ password: "their-edit" })),
+      stack.session.unlocked().encrypt_patch(LOGIN.id, "login", LOGIN.ciphertext, LOGIN.nonce, JSON.stringify({ password: "their-edit" }), 1.8e9),
     );
     server.seed({ id: LOGIN.id, item_type: "login", ...theirs });
 
@@ -251,7 +251,7 @@ describe("conflicts", () => {
     await stack.items.remove(LOGIN.id);
     server.offline = false;
     const theirs = JSON.parse(
-      stack.session.unlocked().encrypt_patch(LOGIN.id, "login", LOGIN.ciphertext, LOGIN.nonce, JSON.stringify({ username: "kept" })),
+      stack.session.unlocked().encrypt_patch(LOGIN.id, "login", LOGIN.ciphertext, LOGIN.nonce, JSON.stringify({ username: "kept" }), 1.8e9),
     );
     server.seed({ id: LOGIN.id, item_type: "login", ...theirs });
 

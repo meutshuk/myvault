@@ -234,6 +234,20 @@ pub enum PullAction {
     Skip,
 }
 
+/// When the server issued an access token, in Unix seconds: its clock as of this sync. Read
+/// from the token's own claims, unverified, because it came straight from the server and is
+/// only used as a time. `None` if the token does not say.
+pub fn token_time(access_token: &str) -> Option<u64> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let claims = URL_SAFE_NO_PAD
+        .decode(access_token.split('.').nth(1)?)
+        .ok()?;
+    serde_json::from_slice::<serde_json::Value>(&claims)
+        .ok()?
+        .get("iat")?
+        .as_u64()
+}
+
 pub fn plan_pull(local: Option<LocalSummary>, remote: &RemoteItem) -> PullAction {
     match local {
         None => PullAction::ApplyRemote,

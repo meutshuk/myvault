@@ -4,7 +4,8 @@
 #![cfg(target_arch = "wasm32")]
 
 use myvault_wasm::{
-    generate_password, normalize_totp_secret, options_entropy_bits, PendingUnlock, Session,
+    generate_password, normalize_totp_secret, options_entropy_bits, trash_days_left, PendingUnlock,
+    Session,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -201,6 +202,7 @@ fn a_patch_keeps_everything_it_was_not_asked_to_change() {
         s(&login["ciphertext"]),
         s(&login["nonce"]),
         &json!({"password": "brand-new-password"}).to_string(),
+        1.8e9,
     )))
     .unwrap();
     let patched = json!({"id": login["id"], "item_type": "login", "ciphertext": sealed["ciphertext"], "nonce": sealed["nonce"]});
@@ -218,7 +220,8 @@ fn a_patch_keeps_everything_it_was_not_asked_to_change() {
             "login",
             s(&login["ciphertext"]),
             s(&login["nonce"]),
-            &json!({"type": "note"}).to_string()
+            &json!({"type": "note"}).to_string(),
+            1.8e9
         )
         .is_err());
 }
@@ -275,6 +278,7 @@ fn a_site_icon_is_kept_listed_and_checked() {
         s(&made["ciphertext"]),
         s(&made["nonce"]),
         &json!({"password": "newer"}).to_string(),
+        1.8e9,
     )))
     .unwrap();
     let after = json!({"id": id, "item_type": "login", "ciphertext": patched["ciphertext"], "nonce": patched["nonce"]});
@@ -285,9 +289,62 @@ fn a_site_icon_is_kept_listed_and_checked() {
             "login",
             s(&made["ciphertext"]),
             s(&made["nonce"]),
-            &json!({"icon": "https://github.com/favicon.ico"}).to_string()
+            &json!({"icon": "https://github.com/favicon.ico"}).to_string(),
+            1.8e9
         )
         .is_err());
+}
+
+#[wasm_bindgen_test]
+fn the_trash_and_old_passwords_work_through_the_binding() {
+    const NOW: f64 = 1.8e9;
+    let fixture = fixture();
+    let session = open(&fixture);
+    let login = item(&fixture, "login");
+    let id = s(&login["id"]);
+    let with = |sealed: String| -> Value {
+        let sealed: Value = serde_json::from_str(&sealed).unwrap();
+        json!({"id": id, "item_type": "login", "ciphertext": sealed["ciphertext"], "nonce": sealed["nonce"]})
+    };
+    let bytes = |item: &Value| {
+        (
+            s(&item["ciphertext"]).to_string(),
+            s(&item["nonce"]).to_string(),
+        )
+    };
+
+    let edit = json!({"password": "brand-new-password"}).to_string();
+    let (c, n) = bytes(login);
+    let changed = with(ok(session.encrypt_patch(id, "login", &c, &n, &edit, NOW)));
+    let shown = view(&session, &changed);
+    assert_eq!(
+        shown["password_history"],
+        json!([{"changed_at": 1_800_000_000}])
+    );
+    assert!(!shown.to_string().contains("hunter2-hunter2"));
+    let (c, n) = bytes(&changed);
+    assert_eq!(
+        ok(session.old_password(id, "login", &c, &n, NOW)),
+        "hunter2-hunter2"
+    );
+    assert!(session.old_password(id, "login", &c, &n, 5.0).is_err());
+
+    let trashed = with(ok(session.encrypt_trashed(id, "login", &c, &n, NOW)));
+    let (c, n) = bytes(&trashed);
+    let entry: Value = serde_json::from_str(&ok(session.list_entry(id, "login", &c, &n))).unwrap();
+    assert_eq!(entry["trashed_at"], 1_800_000_000);
+    let restored = with(ok(session.encrypt_restored(id, "login", &c, &n)));
+    assert_eq!(view(&session, &restored), shown);
+
+    let (c, n) = bytes(&restored);
+    let cleared = with(ok(
+        session.encrypt_without_old_passwords(id, "login", &c, &n)
+    ));
+    assert!(view(&session, &cleared).get("password_history").is_none());
+
+    assert_eq!(trash_days_left(NOW, NOW), 30);
+    assert_eq!(trash_days_left(NOW, NOW + 30.0 * 86_400.0), 0);
+    assert_eq!(trash_days_left(f64::NAN, NOW), 30);
 }
 
 #[wasm_bindgen_test]

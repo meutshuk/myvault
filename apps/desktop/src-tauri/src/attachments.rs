@@ -119,7 +119,7 @@ fn refs_of(payload: &ItemPayload) -> &[AttachmentRef] {
 /// Everything must be true before a file is picked, so nobody chooses a file only to be
 /// told it cannot be attached.
 pub fn check_can_add(conn: &Connection, session: &VaultSession, item_id: &str) -> Result<()> {
-    let mut payload = vault::get_item(conn, session, item_id)?;
+    let mut payload = vault::get_live_item(conn, session, item_id)?;
     if payload.meta_mut().is_none() {
         return Err(AppError::InvalidInput);
     }
@@ -143,7 +143,7 @@ pub fn add_bytes(
         return Err(AppError::AttachmentTooLarge);
     }
     check_can_add(conn, session, item_id)?;
-    let mut payload = vault::get_item(conn, session, item_id)?;
+    let mut payload = vault::get_live_item(conn, session, item_id)?;
 
     let file_name = clean_file_name(file_name);
     let reference = AttachmentRef {
@@ -236,7 +236,7 @@ pub fn remove(
     attachment_id: &str,
 ) -> Result<()> {
     session.vault_key()?;
-    let mut payload = vault::get_item(conn, session, item_id)?;
+    let mut payload = vault::get_live_item(conn, session, item_id)?;
     find_ref(&payload, attachment_id)?;
     payload
         .meta_mut()

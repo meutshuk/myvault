@@ -14,6 +14,7 @@ mod ssh;
 mod state;
 mod storage;
 mod sync;
+mod trash;
 mod vault;
 
 use std::time::Duration;
@@ -167,6 +168,16 @@ pub fn run() {
         commands::item_get,
         commands::item_save,
         commands::item_delete,
+        commands::trash::trash_list,
+        commands::trash::item_trash,
+        commands::trash::item_restore,
+        commands::trash::item_delete_forever,
+        commands::trash::trash_empty,
+        commands::trash::item_used_by,
+        commands::old_passwords::old_password_dates,
+        commands::old_passwords::old_password_reveal,
+        commands::old_passwords::old_password_copy,
+        commands::old_passwords::old_passwords_clear,
         commands::item_set_favorite,
         commands::item_set_folder,
         commands::folder_list,

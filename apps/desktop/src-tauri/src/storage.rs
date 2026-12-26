@@ -398,6 +398,14 @@ pub fn now(conn: &Connection) -> Result<String> {
     })?;
     Ok(value)
 }
+
+/// A stored or server timestamp in Unix seconds, `None` if it is not one.
+pub fn unix_time(conn: &Connection, timestamp: &str) -> Result<Option<u64>> {
+    let seconds: Option<i64> =
+        conn.query_row("SELECT unixepoch(?1)", params![timestamp], |row| row.get(0))?;
+    Ok(seconds.and_then(|seconds| u64::try_from(seconds).ok()))
+}
+
 fn map_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ItemRecord> {
     Ok(ItemRecord {
         id: row.get(0)?,

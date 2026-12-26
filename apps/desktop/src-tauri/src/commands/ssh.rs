@@ -76,7 +76,7 @@ fn gather_session_params(
     cols: u32,
     rows: u32,
 ) -> Result<SessionParams> {
-    let host = vault::get_item(conn, session, host_item_id)?;
+    let host = vault::get_live_item(conn, session, host_item_id)?;
     let (hostname, port, username, auth, known_keys) = match host {
         ItemPayload::SshHost {
             hostname,
@@ -91,7 +91,7 @@ fn gather_session_params(
 
     let auth = match auth {
         SshAuth::Key { key_item_id } => {
-            let key = vault::get_item(conn, session, &key_item_id)?;
+            let key = vault::get_live_item(conn, session, &key_item_id)?;
             match key {
                 ItemPayload::SshKey {
                     private_key,
@@ -105,7 +105,7 @@ fn gather_session_params(
             }
         }
         SshAuth::Password { login_item_id } => {
-            let login = vault::get_item(conn, session, &login_item_id)?;
+            let login = vault::get_live_item(conn, session, &login_item_id)?;
             match login {
                 ItemPayload::Login { password, .. } => AuthMaterial::Password {
                     password: Zeroizing::new(password),
@@ -216,4 +216,43 @@ pub fn terminal_disconnect(state: State<AppState>, session_id: String) -> Result
     state
         .ssh()
         .send_input(&session_id, SessionInput::Disconnect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::test_support::{new_device, save};
+    use crate::trash;
+
+    #[test]
+    fn a_host_or_its_login_in_the_trash_does_not_connect() {
+        let state = new_device();
+        let login = save(&state, "Server login");
+        let host = ItemPayload::SshHost {
+            schema_version: crate::crypto::SCHEMA_VERSION,
+            name: "prod".into(),
+            hostname: "10.0.0.5".into(),
+            port: 22,
+            username: "deploy".into(),
+            auth: SshAuth::Password {
+                login_item_id: login.clone(),
+            },
+            host_keys: Vec::new(),
+            notes: String::new(),
+            meta: Default::default(),
+        };
+        let host = vault::save_item(&state.db(), &state.vault(), None, &host).unwrap();
+        let connects = || match gather_session_params(&state.db(), &state.vault(), &host, 80, 24) {
+            Ok(_) => true,
+            Err(AppError::ItemNotFound) => false,
+            Err(error) => panic!("{error}"),
+        };
+        assert!(connects());
+        for id in [&login, &host] {
+            trash::put(&state.db(), &state.vault(), id, 1).unwrap();
+            assert!(!connects());
+            trash::restore(&state.db(), &state.vault(), id).unwrap();
+            assert!(connects());
+        }
+    }
 }

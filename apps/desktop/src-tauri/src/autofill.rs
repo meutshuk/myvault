@@ -335,7 +335,7 @@ pub fn credential(
     if request.caution().is_some() && !confirmed {
         return Err(AppError::InvalidInput);
     }
-    match vault::get_item(conn, session, id)? {
+    match vault::get_live_item(conn, session, id)? {
         ItemPayload::Login {
             username, password, ..
         } => Ok(Credential {
@@ -359,7 +359,7 @@ pub fn remember_app(
     if !valid_package(&package) {
         return Err(AppError::InvalidInput);
     }
-    let mut payload = vault::get_item(conn, session, id)?;
+    let mut payload = vault::get_live_item(conn, session, id)?;
     let ItemPayload::Login { urls, .. } = &mut payload else {
         return Err(AppError::InvalidInput);
     };
@@ -453,7 +453,7 @@ fn save_capture(
         }
     };
     let mut payload = match update_id {
-        Some(id) => vault::get_item(conn, session, id)?,
+        Some(id) => vault::get_live_item(conn, session, id)?,
         None => {
             let name = name.trim();
             if name.is_empty() || name.len() > 200 {
@@ -551,6 +551,25 @@ mod tests {
             .into_iter()
             .map(|c| c.id)
             .collect()
+    }
+
+    #[test]
+    fn a_login_in_the_trash_is_neither_offered_nor_filled_nor_updated() {
+        use crate::commands::test_support::{new_device, save};
+        let state = new_device();
+        let id = save(&state, "GitHub");
+        let request = browser("github.com", "https");
+        assert!(credential(&state.db(), &state.vault(), &request, &id, true).is_ok());
+
+        crate::trash::put(&state.db(), &state.vault(), &id, 1).unwrap();
+        assert!(matches!(
+            credential(&state.db(), &state.vault(), &request, &id, true),
+            Err(AppError::ItemNotFound)
+        ));
+        assert!(matches!(
+            remember_app(&state.db(), &state.vault(), &app("com.github.android"), &id),
+            Err(AppError::ItemNotFound)
+        ));
     }
 
     #[test]
