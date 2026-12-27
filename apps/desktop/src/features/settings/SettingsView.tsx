@@ -1,5 +1,4 @@
 import { Icon, type IconName } from "../../components/Icon";
-import { Button } from "../../components/Button";
 import type { Settings } from "../../lib/ipc";
 import { ImpexPanel } from "../impex/ImpexPanel";
 import { AccountPanel } from "../sync/AccountPanel";
@@ -21,7 +20,6 @@ type Props = {
   onSaveSettings: (settings: Settings) => Promise<void>;
   onImported: () => void;
   onAccountChanged: () => void;
-  onClose: () => void;
 };
 
 export function SettingsView({
@@ -31,17 +29,10 @@ export function SettingsView({
   onSaveSettings,
   onImported,
   onAccountChanged,
-  onClose,
 }: Props) {
   return (
     <div className="settings-screen">
-      <header className="settings-head">
-        <Button size="small" onClick={onClose}>
-          <Icon name="back" size={16} />
-          Back to vault
-        </Button>
-        <h1 className="settings-title">Settings</h1>
-      </header>
+      <h1 className="page-title settings-head">Settings</h1>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
           {SECTIONS.map((entry) => (

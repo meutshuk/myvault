@@ -1,13 +1,14 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { Icon } from "../../components/Icon";
 import { Button, IconButton } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
-import { api, toMessage, type FolderEntry, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
 import { GeneratorOptions } from "../../components/GeneratorOptions";
+import { Icon } from "../../components/Icon";
+import { EditorBar, FieldCard, FolderField, NameCard, NoteField } from "../../components/ItemParts";
+import { api, toMessage, type FolderEntry, type ItemPayload, type PasswordOptions } from "../../lib/ipc";
 import { DEFAULT_PASSWORD_OPTIONS } from "../../lib/passwordOptions";
+import { useReportUnsaved } from "../../lib/unsaved";
 import { AttachmentsCard } from "./AttachmentsCard";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
 import "./editor.css";
 
 type Props = {
@@ -26,7 +27,6 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
   const editing = item !== null;
   const type: "login" | "note" = item && (item.type === "login" || item.type === "note") ? item.type : initialType;
   const [name, setName] = useState(item?.name ?? "");
-  const [favorite, setFavorite] = useState(item?.favorite ?? false);
   const [folderId, setFolderId] = useState<string | null>(item?.folder_id ?? null);
   const [username, setUsername] = useState(item?.type === "login" ? item.username : "");
   const [password, setPassword] = useState(item?.type === "login" ? item.password : "");
@@ -45,11 +45,8 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const kind = type === "login" ? "Login" : "Secure note";
-  const noun = kind.toLowerCase();
-
   function buildPayload(): ItemPayload {
-    const meta = { favorite, folder_id: folderId };
+    const meta = { favorite: item?.favorite ?? false, folder_id: folderId };
     if (type === "note") {
       return { type: "note", name: name.trim(), content, ...meta };
     }
@@ -59,11 +56,37 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
       name: name.trim(),
       username,
       password,
-      urls: urls.map((entry) => entry.trim()).filter((entry) => entry.length > 0),
+      urls: [...new Set(urls.map((entry) => entry.trim()).filter(Boolean))],
       notes,
       totp: totp.trim(),
     };
   }
+
+  async function save(): Promise<boolean> {
+    if (name.trim().length === 0) {
+      setError("Give this item a name.");
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    setTotpError(null);
+    try {
+      await onSave(editing ? id : null, buildPayload());
+      return true;
+    } catch (err) {
+      const message = toMessage(err);
+      if (message === INVALID_TOTP) {
+        setTotpError("That isn’t a usable 2FA secret. Paste the secret key from the website, or its otpauth:// link.");
+      } else {
+        setError(message);
+      }
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useReportUnsaved(buildPayload(), name, save);
 
   async function generate(next: PasswordOptions) {
     setError(null);
@@ -80,195 +103,112 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
     void generate(next);
   }
 
-  function setUrl(index: number, value: string) {
-    setUrls((current) => current.map((entry, position) => (position === index ? value : entry)));
-  }
-
-  function removeUrl(index: number) {
-    setUrls((current) => {
-      const next = current.filter((_, position) => position !== index);
-      return next.length > 0 ? next : [""];
-    });
-  }
-
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (name.trim().length === 0) {
-      setError("Give this item a title.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setTotpError(null);
-    try {
-      await onSave(editing ? id : null, buildPayload());
-    } catch (err) {
-      const message = toMessage(err);
-      if (message === INVALID_TOTP) {
-        setTotpError("That isn’t a usable 2FA secret. Paste the secret key from the website, or its otpauth:// link.");
-      } else {
-        setError(message);
-      }
-    } finally {
-      setBusy(false);
-    }
+    void save();
   }
 
   return (
     <form className="pane editor" onSubmit={submit}>
-      <h1 className="visually-hidden">{editing ? `Edit ${noun}` : `New ${noun}`}</h1>
       <EditorBar
+        title={`${editing ? "Edit" : "New"} ${type === "login" ? "login" : "secure note"}`}
         onCancel={onCancel}
-        submitLabel={editing ? "Save changes" : `Create ${noun}`}
         busy={busy}
-        favorite={favorite}
-        onToggleFavorite={() => setFavorite((current) => !current)}
       />
-      {error && (
-        <ErrorText>
-          {error}
-        </ErrorText>
-      )}
+      {error && <ErrorText>{error}</ErrorText>}
 
-      <TitleCard id="item-name" kind={kind} value={name} onChange={setName} autoFocus />
-      <FolderCard folders={folders} value={folderId} onChange={setFolderId} />
+      <NameCard id="item-name" value={name} onChange={setName} autoFocus={!editing} />
 
       {type === "login" ? (
-        <>
-          <FieldCard>
-            <div className="field-cell">
-              <label htmlFor="item-username" className="cell-label">
-                Email or username
-              </label>
+        <FieldCard>
+          <div className="field-cell">
+            <label htmlFor="item-username" className="cell-label">
+              Email or username
+            </label>
+            <input
+              id="item-username"
+              className="cell-input"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="you@example.com"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+            />
+          </div>
+          <div className="field-cell">
+            <label htmlFor="item-password" className="cell-label">
+              Password
+            </label>
+            <div className="field-cell-row">
               <input
-                id="item-username"
-                className="cell-input"
-                autoComplete="off"
+                id="item-password"
+                className="cell-input mono"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
                 spellCheck={false}
-                placeholder="you@example.com"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                placeholder="Enter or generate a password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
               />
-            </div>
-            <div className="field-cell">
-              <div className="field-cell-row">
-                <div className="field-cell-main">
-                  <label htmlFor="item-password" className="cell-label">
-                    Password
-                  </label>
-                  <input
-                    id="item-password"
-                    className="cell-input mono"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="new-password"
-                    spellCheck={false}
-                    placeholder="Enter or generate a password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                </div>
-                <IconButton
-                  icon={showPassword ? "eyeOff" : "eye"}
-                  label={showPassword ? "Hide password" : "Show password"}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((value) => !value)}
-                />
-                <button
-                  type="button"
-                  className="round-btn"
-                  aria-expanded={generatorOpen}
-                  aria-label="Generate password"
-                  title="Generate password"
-                  onClick={() => {
-                    setGeneratorOpen(true);
-                    void generate(options);
-                  }}
-                >
-                  <Icon name="generate" />
-                </button>
-              </div>
-              {generatorOpen && <GeneratorOptions options={options} onChange={changeOptions} />}
-            </div>
-            <div className="field-cell">
-              <div className="field-cell-row">
-                <div className="field-cell-main">
-                  <label htmlFor="item-totp" className="cell-label">
-                    2FA secret key or otpauth:// link
-                  </label>
-                  <input
-                    id="item-totp"
-                    className="cell-input mono"
-                    type={showTotp ? "text" : "password"}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="Paste the secret key or link"
-                    aria-invalid={totpError !== null}
-                    aria-describedby={totpError ? "item-totp-error" : undefined}
-                    value={totp}
-                    onChange={(event) => {
-                      setTotp(event.target.value);
-                      setTotpError(null);
-                    }}
-                  />
-                </div>
-                <IconButton
-                  icon={showTotp ? "eyeOff" : "eye"}
-                  label={showTotp ? "Hide 2FA secret" : "Show 2FA secret"}
-                  aria-pressed={showTotp}
-                  onClick={() => setShowTotp((value) => !value)}
-                />
-              </div>
-              {totpError && (
-                <ErrorText id="item-totp-error">
-                  {totpError}
-                </ErrorText>
-              )}
-            </div>
-          </FieldCard>
-
-          <FieldCard>
-            <div className="cell-stack">
-              <span className="cell-label" id="item-urls-label">
-                Websites
-              </span>
-              <div className="website-rows" role="group" aria-labelledby="item-urls-label">
-                {urls.map((url, index) => (
-                  <div key={index} className="website-row">
-                    <input
-                      className="cell-input mono"
-                      aria-label={`Website ${index + 1}`}
-                      placeholder="https://example.com"
-                      spellCheck={false}
-                      value={url}
-                      onChange={(event) => setUrl(index, event.target.value)}
-                    />
-                    {(urls.length > 1 || url.length > 0) && (
-                      <IconButton
-                        icon="close"
-                        label={`Remove website ${index + 1}`}
-                        size="small"
-                        iconSize={16}
-                        title="Remove website"
-                        onClick={() => removeUrl(index)}
-                      />
-                    )}
-                  </div>
-                ))}
-              </div>
-              <Button variant="link" onClick={() => setUrls((current) => [...current, ""])}>
-                <Icon name="plus" size={16} />
-                Add website
+              <IconButton
+                icon={showPassword ? "eyeOff" : "eye"}
+                label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((value) => !value)}
+              />
+              <Button
+                size="small"
+                aria-expanded={generatorOpen}
+                aria-label="Generate password"
+                onClick={() => {
+                  setGeneratorOpen(true);
+                  void generate(options);
+                }}
+              >
+                <Icon name="generate" size={16} />
+                Generate
               </Button>
             </div>
-          </FieldCard>
-
-          <NoteCard id="item-notes" value={notes} onChange={setNotes} />
-        </>
+            {generatorOpen && <GeneratorOptions options={options} onChange={changeOptions} />}
+          </div>
+          <div className="field-cell">
+            <label htmlFor="item-totp" className="cell-label">
+              2FA secret key or otpauth:// link
+            </label>
+            <div className="field-cell-row">
+              <input
+                id="item-totp"
+                className="cell-input mono"
+                type={showTotp ? "text" : "password"}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Paste the secret key or link"
+                aria-invalid={totpError !== null}
+                aria-describedby={totpError ? "item-totp-error" : undefined}
+                value={totp}
+                onChange={(event) => {
+                  setTotp(event.target.value);
+                  setTotpError(null);
+                }}
+              />
+              <IconButton
+                icon={showTotp ? "eyeOff" : "eye"}
+                label={showTotp ? "Hide 2FA secret" : "Show 2FA secret"}
+                aria-pressed={showTotp}
+                onClick={() => setShowTotp((value) => !value)}
+              />
+            </div>
+            {totpError && <ErrorText id="item-totp-error">{totpError}</ErrorText>}
+          </div>
+          <WebsiteLines urls={urls} onChange={setUrls} />
+          <NoteField id="item-notes" value={notes} onChange={setNotes} />
+          <FolderField folders={folders} value={folderId} onChange={setFolderId} />
+        </FieldCard>
       ) : (
         <FieldCard>
           <div className="field-cell">
             <label htmlFor="item-content" className="cell-label">
-              Encrypted note content
+              Note
             </label>
             <textarea
               id="item-content"
@@ -279,10 +219,69 @@ export function ItemEditor({ id, item, initialType = "login", folders = [], onSa
               onChange={(event) => setContent(event.target.value)}
             />
           </div>
+          <FolderField folders={folders} value={folderId} onChange={setFolderId} />
         </FieldCard>
       )}
 
       <AttachmentsCard itemId={id} mode="view" />
     </form>
+  );
+}
+
+/** One line per website. There is always at least one to type in; blank ones are not saved. */
+function WebsiteLines({ urls, onChange }: { urls: string[]; onChange: (urls: string[]) => void }) {
+  const lines = useRef<(HTMLInputElement | null)[]>([]);
+  /** The line to type in next, after one was added or removed. */
+  const [focus, setFocus] = useState<{ line: number } | null>(null);
+
+  useEffect(() => {
+    if (focus) lines.current[focus.line]?.focus();
+  }, [focus]);
+
+  function remove(index: number) {
+    const rest = urls.filter((_, position) => position !== index);
+    onChange(rest.length > 0 ? rest : [""]);
+    setFocus({ line: Math.max(0, index - 1) });
+  }
+
+  return (
+    <div className="field-cell is-list" role="group" aria-labelledby="item-urls-label">
+      <span className="cell-label" id="item-urls-label">
+        Websites
+      </span>
+      {urls.map((url, index) => (
+        <div key={index} className="website-line">
+          <input
+            ref={(element) => {
+              lines.current[index] = element;
+            }}
+            className="cell-input mono"
+            aria-label={`Website ${index + 1}`}
+            placeholder="https://example.com"
+            autoComplete="off"
+            spellCheck={false}
+            inputMode="url"
+            value={url}
+            onChange={(event) => onChange(urls.map((old, position) => (position === index ? event.target.value : old)))}
+          />
+          {(urls.length > 1 || url.length > 0) && (
+            <IconButton icon="close" label={`Remove website ${index + 1}`} onClick={() => remove(index)} />
+          )}
+        </div>
+      ))}
+      <Button
+        variant="quiet"
+        size="small"
+        className="website-add"
+        onClick={() => {
+          onChange([...urls, ""]);
+          setFocus({ line: urls.length });
+        }}
+      >
+        <Icon name="plus" size={16} />
+        Add website
+      </Button>
+      <p className="hint">MyVault offers this login on every website in the list.</p>
+    </div>
   );
 }

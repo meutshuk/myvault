@@ -8,7 +8,17 @@ export const fakeApi = {
   itemList: vi.fn(),
   itemGet: vi.fn(),
   itemSave: vi.fn(),
-  itemDelete: vi.fn(),
+  trashList: vi.fn(),
+  itemTrash: vi.fn(),
+  itemRestore: vi.fn(),
+  itemDeleteForever: vi.fn(),
+  trashEmpty: vi.fn(),
+  itemUsedBy: vi.fn(),
+  oldPasswordDates: vi.fn(),
+  oldPasswordReveal: vi.fn(),
+  oldPasswordCopy: vi.fn(),
+  oldPasswordsClear: vi.fn(),
+  itemOpenWebsite: vi.fn(),
   itemSetFavorite: vi.fn(),
   itemSetFolder: vi.fn(),
   folderList: vi.fn(),
@@ -90,6 +100,10 @@ export function resetFakeApi() {
   fakeApi.syncStatus.mockResolvedValue(unconfiguredSync);
   fakeApi.syncDevices.mockResolvedValue([]);
   fakeApi.folderList.mockResolvedValue([]);
+  fakeApi.trashList.mockResolvedValue([]);
+  fakeApi.itemUsedBy.mockResolvedValue([]);
+  fakeApi.oldPasswordDates.mockResolvedValue([]);
+  fakeApi.itemCopyField.mockResolvedValue(undefined);
   fakeApi.recoveryStatus.mockResolvedValue({ configured: false, created_at: null });
   fakeApi.attachmentList.mockResolvedValue([]);
   fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: false });

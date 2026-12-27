@@ -167,8 +167,24 @@ export type ItemIndexEntry = {
   folder_id?: string | null;
   /** A small picture of the site a login belongs to (a PNG data URL), if it has one. */
   icon?: string | null;
+  /** A login's websites. */
+  urls?: string[];
+  /** The login has a one-time code to copy. */
+  has_totp?: boolean;
+  /** When this device first had the item. */
+  created_at?: string;
   updated_at: string;
 };
+
+/** An item in the trash, with how long it stays there. */
+export type TrashEntry = ItemIndexEntry & {
+  /** Unix seconds. */
+  trashed_at: number;
+  days_left: number;
+};
+
+/** An SSH host that signs in with a login or key. */
+export type HostRef = { id: string; name: string };
 
 /** A login's current one-time code. The secret itself never leaves Rust. */
 export type TotpCode = {
@@ -315,7 +331,23 @@ export const api = {
   itemGet: (id: string) => invoke<ItemPayload>("item_get", { id }),
   itemSave: (id: string | null, payload: ItemPayload) =>
     invoke<string>("item_save", { id, payload }),
-  itemDelete: (id: string) => invoke<void>("item_delete", { id }),
+  /** Items that were deleted in the last 30 days. */
+  trashList: () => invoke<TrashEntry[]>("trash_list"),
+  itemTrash: (id: string) => invoke<void>("item_trash", { id }),
+  itemRestore: (id: string) => invoke<void>("item_restore", { id }),
+  itemDeleteForever: (id: string) => invoke<void>("item_delete_forever", { id }),
+  /** Returns how many items were deleted. */
+  trashEmpty: () => invoke<number>("trash_empty"),
+  /** The SSH hosts that stop working without this login or key. */
+  itemUsedBy: (id: string) => invoke<HostRef[]>("item_used_by", { id }),
+  /** When each old password was replaced (Unix seconds), newest first. A date names its password below. */
+  oldPasswordDates: (id: string) => invoke<number[]>("old_password_dates", { id }),
+  oldPasswordReveal: (id: string, changedAt: number) =>
+    invoke<string>("old_password_reveal", { id, changedAt }),
+  oldPasswordCopy: (id: string, changedAt: number) => invoke<void>("old_password_copy", { id, changedAt }),
+  oldPasswordsClear: (id: string) => invoke<void>("old_passwords_clear", { id }),
+  /** Opens one of the login's own saved websites in the browser. */
+  itemOpenWebsite: (id: string, index: number) => invoke<void>("item_open_website", { id, index }),
   itemSetFavorite: (id: string, favorite: boolean) =>
     invoke<void>("item_set_favorite", { id, favorite }),
   itemSetFolder: (id: string, folderId: string | null) =>

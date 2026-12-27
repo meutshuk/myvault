@@ -1,9 +1,12 @@
-import { Icon } from "../../components/Icon";
-import { ItemGlyph } from "../../components/ItemGlyph";
 import { Button } from "../../components/Button";
 import { formatAgo } from "../../lib/format";
 import type { ItemIndexEntry } from "../../lib/ipc";
 import { useNow } from "../../lib/useNow";
+import type { SortOrder } from "../vault/itemFilter";
+import { SortMenu } from "../vault/SortMenu";
+import { ItemRow } from "./ItemRow";
+import { rowActions } from "./rowActions";
+import type { CopyItemField } from "./useCopyField";
 import "./items.css";
 
 type Props = {
@@ -13,80 +16,56 @@ type Props = {
   heading: string;
   query: string;
   onClearQuery: () => void;
+  sort: SortOrder;
+  onSort: (order: SortOrder) => void;
   onSelect: (id: string) => void;
-  /** Items in the current section before searching, to tell "empty" from "no match". */
-  totalCount?: number;
+  onCopy: CopyItemField;
+  onConnect: (id: string) => void;
 };
 
-const FALLBACK_SUBTITLE: Record<ItemIndexEntry["item_type"], string> = {
-  login: "Login",
-  note: "Encrypted note",
-  card: "Credit card",
-  ssh_key: "SSH key",
-  ssh_host: "SSH host",
-};
-
-export function ItemList({
-  items,
-  selectedId,
-  heading,
-  query,
-  onClearQuery,
-  onSelect,
-  totalCount = items.length,
-}: Props) {
+export function ItemList({ items, selectedId, heading, query, onClearQuery, sort, onSort, onSelect, onCopy, onConnect }: Props) {
   const now = useNow(60_000);
-  const searching = query.trim().length > 0;
-
   return (
     <section className="list" aria-label="Items">
       <div className="list-head">
-        <span className="list-heading">
-          {heading} ({items.length})
-        </span>
-        <span className="list-sort">{searching ? "Search results" : "Sorted by updated"}</span>
+        <h1 className="list-heading">
+          {heading} <span className="muted">{items.length}</span>
+        </h1>
+        <SortMenu order={sort} onChange={onSort} />
       </div>
-
       <div className="list-rows">
         {items.map((item) => (
-          <button
+          <ItemRow
             key={item.id}
-            type="button"
-            className="row"
-            aria-current={item.id === selectedId}
-            onClick={() => onSelect(item.id)}
-          >
-            <ItemGlyph type={item.item_type} icon={item.icon} />
-            <span className="row-text">
-              <span className="row-top">
-                <span className="row-name">{item.name}</span>
-                {item.favorite && (
-                  <span className="row-star" role="img" aria-label="Favorite">
-                    <Icon name="starFill" size={14} />
-                  </span>
-                )}
-                <span className="row-time">{formatAgo(item.updated_at, new Date(now))}</span>
-              </span>
-              <span className="row-sub mono">{item.subtitle ?? item.username ?? FALLBACK_SUBTITLE[item.item_type]}</span>
-            </span>
-          </button>
+            item={item}
+            current={item.id === selectedId}
+            time={formatAgo(item.updated_at, new Date(now))}
+            actions={rowActions(item, { copy: onCopy, connect: onConnect })}
+            onOpen={onSelect}
+          />
         ))}
-
-        {items.length === 0 && searching && (
-          <div className="list-empty" role="status">
-            <p className="list-empty-title">Nothing matches “{query.trim()}”</p>
-            <p className="hint">Search looks at names, usernames, websites and hostnames.</p>
-            <Button size="small" onClick={onClearQuery}>
-              Clear search
-            </Button>
-          </div>
-        )}
-        {items.length === 0 && !searching && totalCount === 0 && (
-          <div className="list-empty" role="status">
-            <p className="hint">Nothing in this section yet.</p>
-          </div>
-        )}
+        {items.length === 0 && <EmptyList query={query} onClearQuery={onClearQuery} />}
       </div>
     </section>
+  );
+}
+
+/** What a list with no rows says: the search found nothing, or there is nothing here. */
+export function EmptyList({ query, onClearQuery }: { query: string; onClearQuery: () => void }) {
+  const searched = query.trim();
+  return (
+    <div className="list-empty" role="status">
+      {searched ? (
+        <>
+          <h2 className="list-heading">Nothing matches “{searched}”</h2>
+          <p className="muted">Search looks at names, usernames, websites and hosts.</p>
+          <Button size="small" onClick={onClearQuery}>
+            Clear search
+          </Button>
+        </>
+      ) : (
+        <p className="muted">Nothing here yet.</p>
+      )}
+    </div>
   );
 }

@@ -1,25 +1,8 @@
 import type { ReactNode } from "react";
 
 import type { FolderEntry } from "../lib/ipc";
-import { Button, IconButton } from "./Button";
-import { Icon } from "./Icon";
+import { Button } from "./Button";
 import "./item-parts.css";
-
-/** The star in an editor bar or an item's header. Filled when the item is a favorite. */
-export function FavoriteButton({ favorite, onToggle, disabled = false }: { favorite: boolean; onToggle: () => void; disabled?: boolean }) {
-  const label = favorite ? "Remove from favorites" : "Add to favorites";
-  return (
-    <IconButton
-      bordered
-      tone={favorite ? "favorite" : "default"}
-      icon={favorite ? "starFill" : "star"}
-      label={label}
-      aria-pressed={favorite}
-      disabled={disabled}
-      onClick={onToggle}
-    />
-  );
-}
 
 /** A white card whose rows are split by hairlines. */
 export function FieldCard({ children, className }: { children: ReactNode; className?: string }) {
@@ -50,54 +33,49 @@ export function ValueRow({ label, children, mono = false, actions, alignTop = fa
 }
 
 type EditorBarProps = {
+  /** What is being made or changed, such as "Edit login". It is the screen's heading. */
+  title: string;
   onCancel: () => void;
-  submitLabel: string;
+  submitLabel?: string;
   busy: boolean;
-  favorite: boolean;
-  onToggleFavorite: () => void;
 };
 
-/** Top row of an editor: Cancel on the left; favourite and save on the right. */
-export function EditorBar({ onCancel, submitLabel, busy, favorite, onToggleFavorite }: EditorBarProps) {
+/** Top row of an editor, always in reach: Cancel, what is being edited, and Save. */
+export function EditorBar({ title, onCancel, submitLabel = "Save", busy }: EditorBarProps) {
   return (
     <div className="editor-bar">
       <Button size="small" onClick={onCancel}>
-        <Icon name="close" size={16} />
         Cancel
       </Button>
-      <div className="editor-bar-end">
-        <FavoriteButton favorite={favorite} onToggle={onToggleFavorite} />
-        <Button variant="primary" type="submit" disabled={busy}>
-          <Icon name="check" />
-          {submitLabel}
-        </Button>
-      </div>
+      <h1 className="editor-bar-title">{title}</h1>
+      <Button variant="primary" size="small" type="submit" disabled={busy}>
+        {submitLabel}
+      </Button>
     </div>
   );
 }
 
-type TitleCardProps = {
+type NameCardProps = {
   id: string;
-  /** The item type in the label, such as "Login". */
-  kind: string;
   value: string;
   onChange: (value: string) => void;
   autoFocus?: boolean;
 };
 
-export function TitleCard({ id, kind, value, onChange, autoFocus = false }: TitleCardProps) {
+export function NameCard({ id, value, onChange, autoFocus = false }: NameCardProps) {
   return (
     <FieldCard>
       <div className="field-cell">
         <label htmlFor={id} className="cell-label">
-          Title ({kind})
+          Name
         </label>
         <input
           id={id}
           className="cell-input cell-input-title"
           value={value}
           autoFocus={autoFocus}
-          placeholder={`Untitled ${kind.toLowerCase()}`}
+          autoComplete="off"
+          placeholder="Give it a name"
           onChange={(event) => onChange(event.target.value)}
         />
       </div>
@@ -105,7 +83,7 @@ export function TitleCard({ id, kind, value, onChange, autoFocus = false }: Titl
   );
 }
 
-type FolderCardProps = {
+type FolderFieldProps = {
   folders: FolderEntry[];
   /** The folder the item is in, or null for none. */
   value: string | null;
@@ -113,56 +91,51 @@ type FolderCardProps = {
 };
 
 /** Picks the folder an item is filed in. A folder that no longer exists reads as "No folder". */
-export function FolderCard({ folders, value, onChange }: FolderCardProps) {
+export function FolderField({ folders, value, onChange }: FolderFieldProps) {
   const known = value !== null && folders.some((folder) => folder.id === value);
   return (
-    <FieldCard>
-      <div className="field-cell">
-        <label htmlFor="item-folder" className="cell-label">
-          Folder
-        </label>
-        <select
-          id="item-folder"
-          className="cell-input cell-select"
-          value={known ? value : ""}
-          onChange={(event) => onChange(event.target.value || null)}
-        >
-          <option value="">No folder</option>
-          {folders.map((folder) => (
-            <option key={folder.id} value={folder.id}>
-              {folder.name}
-            </option>
-          ))}
-        </select>
-      </div>
-    </FieldCard>
+    <div className="field-cell">
+      <label htmlFor="item-folder" className="cell-label">
+        Folder
+      </label>
+      <select
+        id="item-folder"
+        className="cell-input cell-select"
+        value={known ? value : ""}
+        onChange={(event) => onChange(event.target.value || null)}
+      >
+        <option value="">No folder</option>
+        {folders.map((folder) => (
+          <option key={folder.id} value={folder.id}>
+            {folder.name}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
-type NoteCardProps = {
+type NoteFieldProps = {
   id: string;
-  label?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
 };
 
-export function NoteCard({ id, label = "Note", value, onChange, placeholder = "Add context or rotation notes…" }: NoteCardProps) {
+export function NoteField({ id, value, onChange, placeholder = "Anything else to remember" }: NoteFieldProps) {
   return (
-    <FieldCard>
-      <div className="field-cell">
-        <label htmlFor={id} className="cell-label">
-          {label}
-        </label>
-        <textarea
-          id={id}
-          className="cell-input cell-textarea"
-          rows={2}
-          value={value}
-          placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </div>
-    </FieldCard>
+    <div className="field-cell">
+      <label htmlFor={id} className="cell-label">
+        Note
+      </label>
+      <textarea
+        id={id}
+        className="cell-input cell-textarea"
+        rows={3}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
   );
 }

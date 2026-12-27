@@ -14,7 +14,7 @@ import { KeyForm } from "./KeyForm";
 beforeEach(() => resetFakeApi());
 
 describe("KeyForm", () => {
-  it("generates a key in Rust and reports the new id", async () => {
+  it("generates a key in Rust and reports its id and name", async () => {
     fakeApi.sshKeyGenerate.mockResolvedValue({
       id: "key-1",
       key_type: "ssh-ed25519",
@@ -26,32 +26,11 @@ describe("KeyForm", () => {
       <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
     );
 
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "prod" } });
     fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
 
     await vi.waitFor(() => expect(fakeApi.sshKeyGenerate).toHaveBeenCalledWith("prod", "ssh-ed25519"));
-    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
-  });
-
-  it("stars a generated key after it is created", async () => {
-    fakeApi.sshKeyGenerate.mockResolvedValue({
-      id: "key-1",
-      key_type: "ssh-ed25519",
-      public_key: "ssh-ed25519 AAAA",
-    });
-    fakeApi.itemSetFavorite.mockResolvedValue(undefined);
-    const onCreated = vi.fn();
-
-    render(
-      <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
-    );
-
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
-    fireEvent.click(screen.getByRole("button", { name: /add to favorites/i }));
-    fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
-
-    await vi.waitFor(() => expect(fakeApi.itemSetFavorite).toHaveBeenCalledWith("key-1", true));
-    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1", "prod"));
   });
 
   it("files a generated key in the chosen folder after it is created", async () => {
@@ -74,31 +53,12 @@ describe("KeyForm", () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "prod" } });
     fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "f1" } });
     fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
 
     await vi.waitFor(() => expect(fakeApi.itemSetFolder).toHaveBeenCalledWith("key-1", "f1"));
-    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
-  });
-
-  it("does not touch the favorite flag of a key that was not starred", async () => {
-    fakeApi.sshKeyGenerate.mockResolvedValue({
-      id: "key-1",
-      key_type: "ssh-ed25519",
-      public_key: "ssh-ed25519 AAAA",
-    });
-    const onCreated = vi.fn();
-
-    render(
-      <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
-    );
-
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod" } });
-    fireEvent.click(screen.getByRole("button", { name: /generate key/i }));
-
-    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1"));
-    expect(fakeApi.itemSetFavorite).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-1", "prod"));
   });
 
   it("imports a pasted private key", async () => {
@@ -113,7 +73,7 @@ describe("KeyForm", () => {
       <KeyForm id={null} item={null} onCreated={onCreated} onSave={vi.fn()} onCancel={vi.fn()} />,
     );
 
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "imported" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "imported" } });
     fireEvent.click(screen.getByRole("button", { name: /import a key/i }));
     fireEvent.change(screen.getByLabelText("Private key"), {
       target: { value: "-----BEGIN OPENSSH PRIVATE KEY-----" },
@@ -128,7 +88,7 @@ describe("KeyForm", () => {
         "hunter42",
       ),
     );
-    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-2"));
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("key-2", "imported"));
   });
 
   it("loads a private key from a file", async () => {
@@ -147,7 +107,7 @@ describe("KeyForm", () => {
         "-----BEGIN OPENSSH PRIVATE KEY-----\nabc",
       ),
     );
-    expect(screen.getByLabelText(/^title/i)).toHaveValue("id_ed25519");
+    expect(screen.getByLabelText("Name")).toHaveValue("id_ed25519");
   });
 
   it("requires a name before generating", () => {
@@ -177,7 +137,7 @@ describe("KeyForm", () => {
     );
 
     expect(screen.getByLabelText(/public key/i)).toHaveValue("ssh-ed25519 AAAA");
-    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/ipc", async (importOriginal) => {
@@ -7,8 +7,9 @@ vi.mock("../../lib/ipc", async (importOriginal) => {
   return { ...actual, api: fakeApi, onVaultLocked: vi.fn().mockResolvedValue(() => {}) };
 });
 
+import { ToastProvider } from "../../components/Toast";
 import { fakeApi, resetFakeApi } from "../../test/fakeIpc";
-import type { CardItem, ItemIndexEntry, LoginItem, SshHostItem, SshKeyItem } from "../../lib/ipc";
+import type { CardItem, ItemIndexEntry, ItemPayload, LoginItem, SshHostItem, SshKeyItem } from "../../lib/ipc";
 import { ItemDetail } from "./ItemDetail";
 
 const login: LoginItem = {
@@ -77,7 +78,7 @@ const host = (host_keys: SshHostItem["host_keys"]): SshHostItem => ({
 function renderDetail(
   overrides: {
     id?: string;
-    onDeleted?: () => void;
+    onTrash?: (item: ItemPayload) => void;
     onEdit?: () => void;
     onConnect?: (id: string) => void;
     onSelect?: (id: string) => void;
@@ -86,17 +87,19 @@ function renderDetail(
   } = {},
 ) {
   return render(
-    <ItemDetail
-      id={overrides.id ?? "1"}
-      copyClearSecs={45}
-      items={index}
-      folders={overrides.folders}
-      onEdit={overrides.onEdit ?? (() => {})}
-      onDeleted={overrides.onDeleted ?? (() => {})}
-      onConnect={overrides.onConnect ?? (() => {})}
-      onSelect={overrides.onSelect}
-      onChanged={overrides.onChanged}
-    />,
+    <ToastProvider>
+      <ItemDetail
+        id={overrides.id ?? "1"}
+        copyClearSecs={45}
+        items={index}
+        folders={overrides.folders}
+        onEdit={overrides.onEdit ?? (() => {})}
+        onTrash={overrides.onTrash ?? (() => {})}
+        onConnect={overrides.onConnect ?? (() => {})}
+        onSelect={overrides.onSelect}
+        onChanged={overrides.onChanged}
+      />
+    </ToastProvider>,
   );
 }
 
@@ -116,7 +119,7 @@ describe("ItemDetail one-time codes", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy one-time code" }));
     await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "totp"));
-    expect(await screen.findByRole("status")).toHaveTextContent(/one-time code copied/i);
+    expect(await screen.findByText("One-time code copied. It clears in 45 s.")).toBeInTheDocument();
   });
 
   it("shows nothing about codes for a login without a secret", async () => {
@@ -124,7 +127,7 @@ describe("ItemDetail one-time codes", () => {
     renderDetail();
     await screen.findByText("GitHub");
 
-    expect(screen.queryByText(/2fa code/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/one-time code/i)).not.toBeInTheDocument();
     expect(fakeApi.itemTotp).not.toHaveBeenCalled();
   });
 
@@ -190,12 +193,12 @@ describe("ItemDetail for a credit card", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy card number" }));
     await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("c1", "number"));
-    expect(await screen.findByRole("status")).toHaveTextContent(/card number copied/i);
+    expect(await screen.findByText(/^card number copied/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy security code" }));
     await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("c1", "code"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy pin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy PIN" }));
     await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("c1", "pin"));
 
     fireEvent.click(screen.getByRole("button", { name: "Copy cardholder name" }));
@@ -304,36 +307,6 @@ describe("ItemDetail", () => {
     expect(await screen.findByRole("button", { name: /add to favorites/i })).toBeInTheDocument();
   });
 
-  it("copies a field through the Rust core and counts down to the clear", async () => {
-    fakeApi.itemGet.mockResolvedValue(login);
-    fakeApi.itemCopyField.mockResolvedValue(undefined);
-    vi.useFakeTimers();
-    try {
-      renderDetail();
-      await act(async () => {});
-      expect(screen.getByText("GitHub")).toBeInTheDocument();
-
-      const copyButtons = screen.getAllByRole("button", { name: /^copy password$/i });
-      await act(async () => {
-        fireEvent.click(copyButtons[copyButtons.length - 1]);
-      });
-      expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "password");
-      expect(screen.getByText(/clipboard clears in 45 s/i)).toBeInTheDocument();
-
-      await act(async () => {
-        vi.advanceTimersByTime(3000);
-      });
-      expect(screen.getByText(/clipboard clears in 42 s/i)).toBeInTheDocument();
-
-      await act(async () => {
-        vi.advanceTimersByTime(42_000);
-      });
-      expect(screen.queryByText(/clipboard clears/i)).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("copies the username through Rust and says when the clipboard clears", async () => {
     fakeApi.itemGet.mockResolvedValue(login);
     fakeApi.itemCopyField.mockResolvedValue(undefined);
@@ -342,7 +315,15 @@ describe("ItemDetail", () => {
     await screen.findByText("GitHub");
     fireEvent.click(screen.getByRole("button", { name: "Copy username" }));
     await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "username"));
-    expect(await screen.findByRole("status")).toHaveTextContent(/username copied/i);
+    expect(await screen.findByText("Username copied. It clears in 45 s.")).toBeInTheDocument();
+  });
+
+  it("says why when a copy fails", async () => {
+    fakeApi.itemGet.mockResolvedValue(login);
+    fakeApi.itemCopyField.mockRejectedValue("vault is locked");
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Copy password" }));
+    expect(await screen.findByText("Couldn’t copy the password: vault is locked.")).toBeInTheDocument();
   });
 
   it("shows when the item was last edited", async () => {
@@ -351,22 +332,42 @@ describe("ItemDetail", () => {
     expect(await screen.findByText("Edited 3 Dec 2026")).toBeInTheDocument();
   });
 
-  it("asks before deleting and names the consequence", async () => {
+  it("hands the item over to be moved to the trash", async () => {
     fakeApi.itemGet.mockResolvedValue(login);
-    fakeApi.itemDelete.mockResolvedValue(undefined);
-    const onDeleted = vi.fn();
-    renderDetail({ onDeleted });
+    const onTrash = vi.fn();
+    renderDetail({ onTrash });
 
-    await screen.findByText("GitHub");
-    fireEvent.click(screen.getByRole("button", { name: /^delete login…$/i }));
-    expect(fakeApi.itemDelete).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("Delete GitHub from all your devices? You can’t undo this."),
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to trash" }));
+    expect(onTrash).toHaveBeenCalledWith(login);
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /^delete login$/i }));
-    await vi.waitFor(() => expect(fakeApi.itemDelete).toHaveBeenCalledWith("1"));
-    await vi.waitFor(() => expect(onDeleted).toHaveBeenCalled());
+  it("lists every website and opens the one that is chosen by its place in the list", async () => {
+    fakeApi.itemGet.mockResolvedValue({
+      ...login,
+      urls: ["https://github.com", "http://old.example.com", "androidapp://com.github.android", "javascript:alert(1)"],
+    });
+    fakeApi.itemOpenWebsite.mockResolvedValue(undefined);
+    renderDetail();
+
+    const card = await screen.findByRole("region", { name: "Websites" });
+    expect(card).toHaveTextContent("github.com");
+    expect(card).toHaveTextContent("Not protected");
+    expect(card).toHaveTextContent("Android app");
+    // Only what is a website can be opened.
+    expect(screen.getAllByRole("button", { name: /^open /i })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Open http://old.example.com" }));
+    await vi.waitFor(() => expect(fakeApi.itemOpenWebsite).toHaveBeenCalledWith("1", 1));
+    expect(await screen.findByText("Opening http://old.example.com in your browser…")).toBeInTheDocument();
+  });
+
+  it("says which hosts need a login", async () => {
+    fakeApi.itemGet.mockResolvedValue(login);
+    fakeApi.itemUsedBy.mockResolvedValue([{ id: "h1", name: "prod-web-01" }]);
+    const onSelect = vi.fn();
+    renderDetail({ onSelect });
+    fireEvent.click(await screen.findByRole("button", { name: "prod-web-01" }));
+    expect(onSelect).toHaveBeenCalledWith("h1");
   });
 
   it("passes the loaded payload to the editor", async () => {
@@ -407,28 +408,14 @@ describe("ItemDetail", () => {
 
     // The page shows the command; Rust builds the text that goes on the clipboard.
     expect(screen.getByText("ssh deploy@10.0.0.4")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Copy connect command" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy SSH command" }));
     await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("h1", "connect_command"));
-    expect(await screen.findByRole("status")).toHaveTextContent(/connect command copied/i);
+    expect(await screen.findByText(/^SSH command copied/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy username" }));
     await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("h1", "username"));
     expect(await screen.findByText(/username copied/i)).toBeInTheDocument();
     expect(fakeApi.itemCopyField).toHaveBeenCalledTimes(2);
-  });
-
-  it("ticks only the button that was copied", async () => {
-    fakeApi.itemGet.mockResolvedValue(host([]));
-    fakeApi.itemCopyField.mockResolvedValue(undefined);
-    renderDetail({ id: "h1" });
-    await screen.findByText("prod-web-01");
-
-    const command = screen.getByRole("button", { name: "Copy connect command" });
-    const username = screen.getByRole("button", { name: "Copy username" });
-    fireEvent.click(username);
-    await screen.findByRole("status");
-    expect(username).toHaveClass("is-done");
-    expect(command).not.toHaveClass("is-done");
   });
 
   it("draws the trusted host key as a picture", async () => {
@@ -449,7 +436,8 @@ describe("ItemDetail", () => {
   });
 
   it("shows a key's fingerprint and the servers that use it", async () => {
-    fakeApi.itemGet.mockImplementation(async (id: string) => (id === "h1" ? host([]) : keyItem));
+    fakeApi.itemGet.mockResolvedValue(keyItem);
+    fakeApi.itemUsedBy.mockResolvedValue([{ id: "h1", name: "prod-web-01" }]);
     const onSelect = vi.fn();
     renderDetail({ id: "k1", onSelect });
 

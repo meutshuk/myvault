@@ -4,7 +4,8 @@ import { IconButton } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { toMessage, type CardItem, type FolderEntry, type ItemPayload } from "../../lib/ipc";
 import { cardProblem, formatExpiry, groupNumber, parseExpiry } from "./cardFields";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
+import { useReportUnsaved } from "../../lib/unsaved";
+import { EditorBar, FieldCard, FolderField, NameCard, NoteField } from "../../components/ItemParts";
 import "./editor.css";
 
 type Props = {
@@ -62,7 +63,6 @@ function SecretCell({ id, label, value, onChange, placeholder }: SecretCellProps
 export function CardForm({ id, item, folders = [], onSave, onCancel }: Props) {
   const editing = item !== null;
   const [name, setName] = useState(item?.name ?? "");
-  const [favorite, setFavorite] = useState(item?.favorite ?? false);
   const [folderId, setFolderId] = useState<string | null>(item?.folder_id ?? null);
   const [cardholder, setCardholder] = useState(item?.cardholder_name ?? "");
   const [number, setNumber] = useState(groupNumber(item?.number ?? ""));
@@ -73,17 +73,16 @@ export function CardForm({ id, item, folders = [], onSave, onCancel }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function save(): Promise<boolean> {
     if (name.trim().length === 0) {
-      setError("Give this item a title.");
-      return;
+      setError("Give this item a name.");
+      return false;
     }
     const problem = cardProblem({ number, expiry, code, pin });
     const date = parseExpiry(expiry);
     if (problem || !date) {
       setError(problem ?? "Write the expiry date as MM/YY, such as 09/30.");
-      return;
+      return false;
     }
     setBusy(true);
     setError(null);
@@ -98,34 +97,31 @@ export function CardForm({ id, item, folders = [], onSave, onCancel }: Props) {
         code: code.trim(),
         pin: pin.trim(),
         notes,
-        favorite,
+        favorite: item?.favorite ?? false,
         folder_id: folderId,
       });
+      return true;
     } catch (err) {
       setError(toMessage(err));
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
+  useReportUnsaved([name, folderId, cardholder, number, expiry, code, pin, notes], name, save);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void save();
+  }
+
   return (
     <form className="pane editor" onSubmit={submit}>
-      <h1 className="visually-hidden">{editing ? "Edit credit card" : "New credit card"}</h1>
-      <EditorBar
-        onCancel={onCancel}
-        submitLabel={editing ? "Save changes" : "Create credit card"}
-        busy={busy}
-        favorite={favorite}
-        onToggleFavorite={() => setFavorite((current) => !current)}
-      />
-      {error && (
-        <ErrorText>
-          {error}
-        </ErrorText>
-      )}
+      <EditorBar title={editing ? "Edit credit card" : "New credit card"} onCancel={onCancel} busy={busy} />
+      {error && <ErrorText>{error}</ErrorText>}
 
-      <TitleCard id="item-name" kind="Credit Card" value={name} onChange={setName} autoFocus />
-      <FolderCard folders={folders} value={folderId} onChange={setFolderId} />
+      <NameCard id="item-name" value={name} onChange={setName} autoFocus={!editing} />
 
       <FieldCard>
         <div className="field-cell">
@@ -176,9 +172,9 @@ export function CardForm({ id, item, folders = [], onSave, onCancel }: Props) {
           <SecretCell id="card-code" label="CVV" value={code} onChange={setCode} placeholder="123" />
           <SecretCell id="card-pin" label="PIN" value={pin} onChange={setPin} placeholder="1234" />
         </div>
+        <NoteField id="item-notes" value={notes} onChange={setNotes} />
+        <FolderField folders={folders} value={folderId} onChange={setFolderId} />
       </FieldCard>
-
-      <NoteCard id="item-notes" value={notes} onChange={setNotes} />
     </form>
   );
 }

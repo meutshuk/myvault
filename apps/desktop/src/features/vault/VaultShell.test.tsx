@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let menuHandler: ((action: string) => void) | null = null;
@@ -43,6 +43,7 @@ beforeEach(() => {
   syncHandler = null;
   syncFailedHandler = null;
   fakeApi.itemList.mockResolvedValue([]);
+  localStorage.clear();
 });
 
 async function renderShell() {
@@ -52,31 +53,47 @@ async function renderShell() {
   return { onLocked };
 }
 
+/** Opens the shell on Home and goes to a section of the list from the sidebar. */
+async function renderList(section = /^all items, /i) {
+  render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+  await screen.findByRole("heading", { name: "Home" });
+  fireEvent.click(screen.getByRole("button", { name: section }));
+}
+
+/** The names in the list, from top to bottom. */
+function listed(): string[] {
+  const list = screen.getByRole("region", { name: "Items" });
+  return [...list.querySelectorAll(".row-name b")].map((name) => name.textContent ?? "");
+}
+
 describe("VaultShell with nothing saved", () => {
-  it("offers a starter card for each common kind of item", async () => {
+  it("offers to import, or to add a login by hand", async () => {
     await renderShell();
-    for (const action of ["Add first login", "Add SSH key", "Add SSH host", "Add note"]) {
-      expect(screen.getByRole("button", { name: action })).toBeInTheDocument();
-    }
+    fireEvent.click(screen.getByRole("button", { name: "Import logins" }));
+    expect(await screen.findByRole("heading", { name: /import and export/i })).toBeInTheDocument();
   });
 
   it.each([
-    ["Add first login", /new login/i],
-    ["Add SSH key", /new ssh key/i],
-    ["Add SSH host", /new ssh host/i],
-    ["Add note", /new (secure )?note/i],
-  ])("opens the right form from the %s card", async (action, heading) => {
+    ["Add a login", "New login"],
+    ["Credit card", "New credit card"],
+    ["SSH key", "New SSH key"],
+    ["SSH host", "New SSH host"],
+    ["Secure note", "New secure note"],
+  ])("opens the right form from %s, and comes back", async (action, heading) => {
     await renderShell();
     fireEvent.click(screen.getByRole("button", { name: action }));
     expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /your vault is ready/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("heading", { name: /your vault is ready/i })).toBeInTheDocument();
   });
 
-  it("opens the full list of item types, which has credit cards", async () => {
-    await renderShell();
-    fireEvent.click(screen.getByRole("button", { name: "See every kind of item" }));
-    expect(await screen.findByRole("heading", { name: /create a vault item/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add a credit card" })).toBeInTheDocument();
+  it("is an ordinary vault while something is in the trash", async () => {
+    fakeApi.trashList.mockResolvedValue([
+      { id: "t1", item_type: "login", name: "Old", username: null, updated_at: "2026-01-01T00:00:00Z", trashed_at: 1, days_left: 9 },
+    ]);
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "Trash, 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /your vault is ready/i })).not.toBeInTheDocument();
   });
 });
 
@@ -93,6 +110,14 @@ describe("VaultShell menu actions", () => {
     expect(screen.getByRole("button", { name: /^ssh hosts/i })).toHaveAttribute("aria-pressed", "true");
     act(() => menuHandler?.("filter-key"));
     expect(screen.getByRole("button", { name: /^ssh keys/i })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("goes Home and to the Trash from the View menu", async () => {
+    await renderShell();
+    act(() => menuHandler?.("trash"));
+    expect(screen.getByRole("heading", { name: "Trash" })).toBeInTheDocument();
+    act(() => menuHandler?.("home"));
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
   it("locks the vault from the MyVault menu", async () => {
@@ -157,15 +182,15 @@ describe("VaultShell layout", () => {
       urls: [],
       notes: "",
     });
-    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await renderList();
 
-    const servers = await screen.findByRole("button", { name: /^ssh hosts, 1$/i });
+    const servers = screen.getByRole("button", { name: /^ssh hosts, 1$/i });
     expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(servers);
     expect(servers).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("deploy@10.0.0.4:22")).toBeInTheDocument();
-    expect(screen.getByText("SSH hosts (1)")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^github/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "SSH hosts 1" })).toBeInTheDocument();
+    expect(listed()).toEqual(["prod-web-01"]);
   });
 
   it("lists only favorites in the Favorites section", async () => {
@@ -177,7 +202,7 @@ describe("VaultShell layout", () => {
     fireEvent.click(favorites);
 
     expect(favorites).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Favorites (1)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Favorites 1" })).toBeInTheDocument();
     expect(screen.getByText("prod-web-01")).toBeInTheDocument();
     expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
   });
@@ -193,7 +218,7 @@ describe("VaultShell layout", () => {
       notes: "",
     });
     fakeApi.itemSetFavorite.mockResolvedValue(undefined);
-    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await renderList();
 
     const star = await screen.findByRole("button", { name: /add to favorites/i });
     fakeApi.itemList.mockResolvedValue([{ ...items[1], favorite: true }]);
@@ -214,7 +239,7 @@ describe("VaultShell layout", () => {
 
     expect(work).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("Work (1)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Work 1" })).toBeInTheDocument();
     expect(screen.getByText("prod-web-01")).toBeInTheDocument();
     expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
 
@@ -247,7 +272,7 @@ describe("VaultShell layout", () => {
     render(<VaultShell settings={settings} onLocked={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Work, 1" }));
-    expect(screen.getByText("Work (1)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Work 1" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Manage folders" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete Work" }));
@@ -257,7 +282,7 @@ describe("VaultShell layout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete folder" }));
 
     await vi.waitFor(() => expect(fakeApi.folderDelete).toHaveBeenCalledWith("f1"));
-    expect(await screen.findByText("All items (2)")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "All items 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^all items, 2$/i })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -294,17 +319,22 @@ describe("VaultShell layout", () => {
       { ...items[0], updated_at: "2026-03-01T00:00:00Z" },
     ]);
     fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
-    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
-
-    await screen.findByText("prod-web-01");
-    const names = screen.getAllByRole("button").map((button) => button.textContent ?? "");
-    const host = names.findIndex((name) => name.startsWith("prod-web-01"));
-    const login = names.findIndex((name) => name.startsWith("GitHub"));
-    expect(host).toBeGreaterThanOrEqual(0);
-    expect(host).toBeLessThan(login);
+    await renderList();
+    expect(listed()).toEqual(["prod-web-01", "GitHub"]);
   });
 
-  it("searches from the top bar and opens the type picker from New item", async () => {
+  it("sorts the list by name when asked, and remembers it", async () => {
+    fakeApi.itemList.mockResolvedValue([{ ...items[0], updated_at: "2026-03-01T00:00:00Z" }, items[1]]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    await renderList();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort by: Last edited" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Name" }));
+    expect(listed()).toEqual(["GitHub", "prod-web-01"]);
+    expect(localStorage.getItem("myvault.sort")).toBe("name");
+  });
+
+  it("searches the whole vault from Home", async () => {
     fakeApi.itemList.mockResolvedValue(items);
     fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
     render(<VaultShell settings={settings} onLocked={vi.fn()} />);
@@ -312,20 +342,27 @@ describe("VaultShell layout", () => {
 
     fireEvent.change(screen.getByLabelText(/search the vault/i), { target: { value: "git" } });
     expect(screen.queryByText("prod-web-01")).not.toBeInTheDocument();
-    expect(screen.getByText("GitHub")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /new item/i }));
-    expect(await screen.findByRole("heading", { name: /create a vault item/i })).toBeInTheDocument();
+    expect(listed()).toEqual(["GitHub"]);
   });
 
-  it("offers credit cards in the type picker and opens the card form", async () => {
+  it("says when a search finds nothing, and clears it", async () => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    await renderList();
+    fireEvent.change(screen.getByLabelText(/search the vault/i), { target: { value: "zzz" } });
+    expect(screen.getByText("Nothing matches “zzz”")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(listed()).toHaveLength(2);
+  });
+
+  it("makes a credit card from the New item button", async () => {
     fakeApi.itemList.mockResolvedValue(items);
     fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
     render(<VaultShell settings={settings} onLocked={vi.fn()} />);
     await screen.findByText("prod-web-01");
 
-    fireEvent.click(screen.getByRole("button", { name: /new item/i }));
-    fireEvent.click(await screen.findByRole("button", { name: /add a credit card/i }));
+    fireEvent.click(screen.getByRole("button", { name: "New item" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Credit card" }));
 
     expect(await screen.findByRole("heading", { name: /new credit card/i })).toBeInTheDocument();
   });
@@ -336,9 +373,9 @@ describe("VaultShell layout", () => {
     act(() => menuHandler?.("new-card"));
     expect(await screen.findByRole("heading", { name: /new credit card/i })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "Travel Visa" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Travel Visa" } });
     fireEvent.change(screen.getByLabelText("Card number"), { target: { value: "4111111111111111" } });
-    fireEvent.click(screen.getByRole("button", { name: /create credit card/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(fakeApi.itemSave).toHaveBeenCalledWith(
@@ -346,6 +383,7 @@ describe("VaultShell layout", () => {
         expect.objectContaining({ type: "card", name: "Travel Visa", number: "4111111111111111" }),
       ),
     );
+    expect(await screen.findByText("Travel Visa added.")).toBeInTheDocument();
   });
 
   it("shows only credit cards from the sidebar and the View menu", async () => {
@@ -365,7 +403,7 @@ describe("VaultShell layout", () => {
     await screen.findByText("prod-web-01");
 
     fireEvent.click(screen.getByRole("button", { name: /^credit cards, 1$/i }));
-    expect(screen.getByText("Credit cards (1)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Credit cards 1" })).toBeInTheDocument();
     expect(screen.getByText("Travel Visa")).toBeInTheDocument();
     expect(screen.getByText("Visa •••• 4242")).toBeInTheDocument();
     expect(screen.queryByText("prod-web-01")).not.toBeInTheDocument();
@@ -418,7 +456,7 @@ describe("VaultShell layout", () => {
       pin: "",
       notes: "",
     });
-    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await renderList();
 
     fireEvent.click(await screen.findByRole("button", { name: /^edit$/i }));
     expect(await screen.findByRole("heading", { name: /edit credit card/i })).toBeInTheDocument();
@@ -426,15 +464,14 @@ describe("VaultShell layout", () => {
     expect(screen.getByLabelText("Expiry")).toHaveValue("09/30");
   });
 
-  it("opens settings in place of the list and goes back", async () => {
+  it("opens settings in place of the list, and leaves them by choosing something else", async () => {
     await renderShell();
     fireEvent.click(screen.getByRole("button", { name: /^settings$/i }));
 
     expect(await screen.findByRole("heading", { name: /^security$/i })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/search the vault/i)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /back to vault/i }));
-    expect(screen.getByLabelText(/search the vault/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^settings$/i })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(screen.queryByRole("heading", { name: /^security$/i })).not.toBeInTheDocument();
   });
 
   it("shows that sync is off when no account is connected", async () => {
@@ -458,6 +495,161 @@ describe("VaultShell layout", () => {
 
     act(() => syncFailedHandler?.("connection refused"));
     expect(await screen.findByText(/can’t sync right now/i)).toBeInTheDocument();
-    expect(screen.getByText(/2 changes waiting to sync/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 changes are waiting to sync/i)).toBeInTheDocument();
+  });
+});
+
+const login = { type: "login", name: "GitHub", username: "me", password: "x", urls: [], notes: "" } as const;
+const index = [
+  { id: "l1", item_type: "login", name: "GitHub", username: "me", subtitle: null, favorite: true, updated_at: "2026-02-01T00:00:00Z" },
+  { id: "h1", item_type: "ssh_host", name: "web-01", username: "deploy", subtitle: "deploy@10.0.0.4", updated_at: "2026-01-01T00:00:00Z" },
+];
+
+describe("VaultShell Home", () => {
+  it("shows favourites and recent edits, and opens or copies from them", async () => {
+    fakeApi.itemList.mockResolvedValue(index);
+    fakeApi.itemGet.mockResolvedValue(login);
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+
+    const favorites = await screen.findByRole("region", { name: "Favorites" });
+    const recent = screen.getByRole("region", { name: "Recently edited" });
+    expect(within(favorites).getByText("GitHub")).toBeInTheDocument();
+    expect(within(recent).queryByText("GitHub")).not.toBeInTheDocument();
+    expect(within(recent).getByText("web-01")).toBeInTheDocument();
+
+    fireEvent.click(within(favorites).getByRole("button", { name: "Copy password of GitHub" }));
+    await vi.waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("l1", "password"));
+    expect(await screen.findByText("Password copied. It clears in 45 s.")).toBeInTheDocument();
+    expect(fakeApi.itemGet).not.toHaveBeenCalled();
+
+    fireEvent.click(within(favorites).getByRole("button", { name: /^GitHub/ }));
+    expect(await screen.findByRole("heading", { name: "GitHub", level: 1 })).toBeInTheDocument();
+    expect(listed()).toEqual(["GitHub", "web-01"]);
+  });
+});
+
+describe("VaultShell trash", () => {
+  async function trashOpenItem() {
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to trash" }));
+  }
+
+  it("moves an item to the trash without asking, and takes it back with Undo", async () => {
+    fakeApi.itemList.mockResolvedValue(index);
+    fakeApi.itemGet.mockImplementation(async (id: string) => (id === "l1" ? login : new Promise(() => {})));
+    fakeApi.itemTrash.mockResolvedValue(undefined);
+    fakeApi.itemRestore.mockResolvedValue(undefined);
+    await renderList();
+
+    fakeApi.itemList.mockResolvedValue([index[1]]);
+    await trashOpenItem();
+    expect(await screen.findByText("GitHub moved to Trash.")).toBeInTheDocument();
+    expect(fakeApi.itemTrash).toHaveBeenCalledWith("l1");
+    await vi.waitFor(() => expect(listed()).toEqual(["web-01"]));
+
+    fakeApi.itemList.mockResolvedValue(index);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await vi.waitFor(() => expect(fakeApi.itemRestore).toHaveBeenCalledWith("l1"));
+    expect(await screen.findByRole("heading", { name: "GitHub", level: 1 })).toBeInTheDocument();
+  });
+
+  it("asks first when a host needs the item", async () => {
+    fakeApi.itemList.mockResolvedValue(index);
+    fakeApi.itemGet.mockResolvedValue(login);
+    fakeApi.itemUsedBy.mockResolvedValue([{ id: "h1", name: "web-01" }]);
+    fakeApi.itemTrash.mockResolvedValue(undefined);
+    await renderList();
+
+    await trashOpenItem();
+    const question = await screen.findByRole("alertdialog", { name: "Move GitHub to the trash?" });
+    expect(question).toHaveTextContent("Used by web-01. It can’t connect while this login is in the trash.");
+    expect(fakeApi.itemTrash).not.toHaveBeenCalled();
+    fireEvent.click(within(question).getByRole("button", { name: "Move to trash" }));
+    await vi.waitFor(() => expect(fakeApi.itemTrash).toHaveBeenCalledWith("l1"));
+  });
+
+  it("restores, and deletes for good only after asking", async () => {
+    fakeApi.itemList.mockResolvedValue([index[1]]);
+    fakeApi.itemGet.mockResolvedValue(new Promise(() => {}));
+    fakeApi.trashList.mockResolvedValue([{ ...index[0], trashed_at: 1, days_left: 9 }]);
+    fakeApi.itemRestore.mockResolvedValue(undefined);
+    fakeApi.itemDeleteForever.mockResolvedValue(undefined);
+    await renderList(/^trash, 1$/i);
+
+    expect(screen.queryByRole("region", { name: "Items" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restore GitHub" }));
+    await vi.waitFor(() => expect(fakeApi.itemRestore).toHaveBeenCalledWith("l1"));
+    expect(await screen.findByText("GitHub restored.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete GitHub forever" }));
+    expect(fakeApi.itemDeleteForever).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete forever" }));
+    await vi.waitFor(() => expect(fakeApi.itemDeleteForever).toHaveBeenCalledWith("l1"));
+  });
+});
+
+describe("VaultShell with unsaved changes", () => {
+  /** Opens the editor of GitHub and changes its name. */
+  async function editAndChange() {
+    fakeApi.itemList.mockResolvedValue(index);
+    fakeApi.itemGet.mockResolvedValue(login);
+    fakeApi.itemSave.mockResolvedValue("l1");
+    const onLocked = vi.fn();
+    render(<VaultShell settings={settings} onLocked={onLocked} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^all items, /i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub work" } });
+    return { onLocked };
+  }
+
+  const row = () => within(screen.getByRole("region", { name: "Items" })).getByRole("button", { name: /^web-01/ });
+
+  it.each<[string, () => void]>([
+    ["another item", () => fireEvent.click(row())],
+    ["another section", () => fireEvent.click(screen.getByRole("button", { name: /^favorites/i }))],
+    ["Home", () => fireEvent.click(screen.getByRole("button", { name: "Home" }))],
+    ["the trash", () => fireEvent.click(screen.getByRole("button", { name: /^trash/i }))],
+    ["settings", () => fireEvent.click(screen.getByRole("button", { name: /^settings$/i }))],
+    ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }))],
+    ["Lock now", () => fireEvent.click(screen.getByRole("button", { name: /lock now/i }))],
+    ["the menu bar", () => act(() => menuHandler?.("new-note"))],
+    [
+      "New item",
+      () => {
+        fireEvent.click(screen.getByRole("button", { name: "New item" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Login" }));
+      },
+    ],
+  ])("asks before %s closes the editor", async (_, leave) => {
+    const { onLocked } = await editAndChange();
+    leave();
+    expect(screen.getByRole("alertdialog", { name: "Save your changes to GitHub work?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("GitHub work");
+    expect(onLocked).not.toHaveBeenCalled();
+  });
+
+  it("saves and then goes where the person was going", async () => {
+    await editAndChange();
+    fireEvent.click(screen.getByRole("button", { name: /^trash/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("heading", { name: "Trash" })).toBeInTheDocument();
+    expect(fakeApi.itemSave).toHaveBeenCalledWith("l1", expect.objectContaining({ name: "GitHub work" }));
+    expect(screen.getByText("Changes saved.")).toBeInTheDocument();
+  });
+
+  it("goes without saving when told to discard", async () => {
+    await editAndChange();
+    fireEvent.click(row());
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+    expect(fakeApi.itemSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps the editor open while the list beside it is searched", async () => {
+    await editAndChange();
+    fireEvent.change(screen.getByLabelText(/search the vault/i), { target: { value: "web" } });
+    expect(listed()).toEqual(["web-01"]);
+    expect(screen.getByLabelText("Name")).toHaveValue("GitHub work");
   });
 });

@@ -17,6 +17,8 @@
   --on-secondary: #ffffff;
   --secondary-container: #b3e7fd;
   --on-secondary-container: #35697c;
+  /* Text on the chosen section in the sidebar */
+  --on-selected: #114d5f;
 
   --tertiary-container: #002542;
   --on-tertiary-container: #658ebb;
@@ -129,15 +131,15 @@
   --text-headline-mobile: 24px;
   --page-margin-mobile: 16px;
   --appbar-height: 56px;
-  --tabbar-height: 64px;
+  --tabbar-height: 68px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
 
   --topbar-height: 61px;
-  --rail-width: 248px;
-  --list-width: 340px;
+  --rail-width: 232px;
+  --list-width: 372px;
   --content-max: 720px;
 }
 
@@ -153,6 +155,7 @@
     --on-secondary: #003544;
     --secondary-container: #114d5f;
     --on-secondary-container: #89bdd2;
+    --on-selected: #cdeefb;
 
     --tertiary-container: #002542;
     --on-tertiary-container: #658ebb;

@@ -81,7 +81,7 @@ describe("App", () => {
     render(<App />);
 
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(await screen.findByText("Your vault is empty")).toBeInTheDocument();
+    expect(await screen.findByText("Your vault is ready")).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 

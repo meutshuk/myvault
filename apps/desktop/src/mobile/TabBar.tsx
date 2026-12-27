@@ -3,6 +3,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { TABS, TAB_TITLES, type Tab } from "./navigation";
 
 const TAB_ICONS: Record<Tab, IconName> = {
+  home: "home",
   vault: "all",
   ssh: "terminal",
   generator: "generate",

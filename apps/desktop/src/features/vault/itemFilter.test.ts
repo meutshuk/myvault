@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ItemIndexEntry } from "../../lib/ipc";
-import { countByFolder, countItems, filterItems } from "./itemFilter";
+import { countByFolder, countItems, filterItems, homeItems, viewHeading } from "./itemFilter";
 
 const entry = (over: Partial<ItemIndexEntry> & Pick<ItemIndexEntry, "id" | "name">): ItemIndexEntry => ({
   item_type: "login",
@@ -60,7 +60,50 @@ describe("filterItems", () => {
     expect(ids("nothing like this")).toEqual([]);
   });
 
+  it("finds a login by one of its websites", () => {
+    const listed = [...items, entry({ id: "6", name: "Work mail", urls: ["https://intranet.example", "mail.example.org"] })];
+    expect(filterItems(listed, { ...all, query: "MAIL.example" }).map((item) => item.id)).toEqual(["6"]);
+  });
+
+  it("sorts by name without caring about case, and counts numbers as numbers", () => {
+    const names = ["web-10", "Bank", "web-2", "apple"].map((name, index) => entry({ id: String(index), name }));
+    expect(filterItems(names, all, "name").map((item) => item.name)).toEqual(["apple", "Bank", "web-2", "web-10"]);
+  });
+
+  it("sorts by when an item was added, newest first, with unknown dates last", () => {
+    const added = [
+      entry({ id: "old", name: "Old", created_at: "2024-01-01T00:00:00Z" }),
+      entry({ id: "unknown", name: "Unknown" }),
+      entry({ id: "new", name: "New", created_at: "2026-01-01T00:00:00Z" }),
+    ];
+    expect(filterItems(added, all, "created").map((item) => item.id)).toEqual(["new", "old", "unknown"]);
+  });
+
   it("searches within the chosen section", () => {
     expect(filterItems(items, { filter: "card", folderId: null, query: "prod" })).toEqual([]);
+  });
+});
+
+describe("homeItems", () => {
+  it("lists favourites by name, and the newest five of the rest", () => {
+    const rest = Array.from({ length: 7 }, (_, index) =>
+      entry({ id: `r${index}`, name: `Item ${index}`, updated_at: `2026-12-1${index}T10:00:00Z` }),
+    );
+    const { favorites, recent } = homeItems([...items, ...rest]);
+    expect(favorites.map((item) => item.name)).toEqual(["AWS Root Console", "prod-bastion"]);
+    expect(recent.map((item) => item.id)).toEqual(["r6", "r5", "r4", "r3", "r2"]);
+  });
+});
+
+describe("viewHeading", () => {
+  const folders = [{ id: "f1", name: "Servers" }];
+
+  it("is the folder's name, or the section's", () => {
+    expect(viewHeading({ ...all, folderId: "f1" }, folders)).toBe("Servers");
+    expect(viewHeading({ ...all, filter: "ssh_host" }, folders)).toBe("SSH hosts");
+  });
+
+  it("falls back to the section when the folder is gone", () => {
+    expect(viewHeading({ ...all, folderId: "gone" }, folders)).toBe("All items");
   });
 });

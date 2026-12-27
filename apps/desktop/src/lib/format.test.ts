@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  countItemsLabel,
   formatAgo,
   formatBytes,
   formatCountdown,
@@ -8,6 +9,7 @@ import {
   formatDuration,
   formatElapsed,
   formatRelative,
+  joinNames,
 } from "./format";
 
 const now = new Date("2026-12-12T12:00:00Z");
@@ -32,11 +34,12 @@ describe("formatRelative", () => {
 
 describe("formatAgo", () => {
   it("uses short units for list rows", () => {
-    expect(formatAgo(new Date("2026-12-12T11:59:30Z"), now)).toBe("just now");
-    expect(formatAgo(new Date("2026-12-12T11:48:00Z"), now)).toBe("12m ago");
-    expect(formatAgo(new Date("2026-12-12T10:00:00Z"), now)).toBe("2h ago");
-    expect(formatAgo(new Date("2026-12-11T10:00:00Z"), now)).toBe("1d ago");
-    expect(formatAgo(new Date("2026-12-02T12:00:00Z"), now)).toBe("1w ago");
+    const ago = (value: string) => formatAgo(new Date(value), now);
+    expect(ago("2026-12-12T11:59:30Z")).toBe("now");
+    expect(ago("2026-12-12T11:48:00Z")).toBe("12m");
+    expect(ago("2026-12-12T10:00:00Z")).toBe("2h");
+    expect(ago("2026-12-11T10:00:00Z")).toBe("1d");
+    expect(ago("2026-12-02T12:00:00Z")).toBe("1w");
   });
 
   it("falls back to a date after a month, with the year only when it differs", () => {
@@ -98,5 +101,20 @@ describe("formatBytes", () => {
   it("shows nothing for a size that makes no sense", () => {
     expect(formatBytes(-1)).toBe("");
     expect(formatBytes(Number.NaN)).toBe("");
+  });
+});
+
+describe("joinNames", () => {
+  it("reads as a sentence would", () => {
+    expect(joinNames(["web-01"])).toBe("web-01");
+    expect(joinNames(["web-01", "db-primary"])).toBe("web-01 and db-primary");
+    expect(joinNames(["a", "b", "c"])).toBe("a, b and c");
+  });
+});
+
+describe("countItemsLabel", () => {
+  it("uses the singular for one", () => {
+    expect(countItemsLabel(1)).toBe("1 item");
+    expect(countItemsLabel(3)).toBe("3 items");
   });
 });

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Handlers the shell registers for SSH events, so a test can send one.
@@ -67,6 +67,9 @@ const ITEMS = [
 
 const emit = (name: string, payload: unknown) => act(() => events.handlers[name](payload as never));
 
+/** What the open session says about its connection. */
+const sessionStatus = () => within(screen.getByRole("main")).getByRole("status");
+
 async function openSshTab() {
   render(<MobileShell onLocked={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "SSH" }));
@@ -88,7 +91,7 @@ describe("SSH tab", () => {
     expect(await screen.findByRole("button", { name: "Connect to prod-eu-1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect to staging" })).toBeInTheDocument();
     expect(screen.queryByText("AWS Root Console")).not.toBeInTheDocument();
-    expect(screen.getByText("Servers (2)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Servers 2" })).toBeInTheDocument();
   });
 
   it("says how to add a server when there are none", async () => {
@@ -104,12 +107,12 @@ describe("SSH tab", () => {
     await waitFor(() => expect(fakeApi.sshConnect).toHaveBeenCalledWith("h1"));
     expect(await screen.findByTestId("terminal-s1")).toBeVisible();
     expect(screen.getByRole("heading", { name: "prod-eu-1" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Connecting");
+    expect(sessionStatus()).toHaveTextContent("Connecting");
 
     emit("connected", { session_id: "s1" });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Connected"));
+    await waitFor(() => expect(sessionStatus()).toHaveTextContent("Connected"));
     emit("latency", { session_id: "s1", millis: 42 });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("42 ms"));
+    await waitFor(() => expect(sessionStatus()).toHaveTextContent("42 ms"));
   });
 
   it("gives a session the whole screen and brings the tabs back on the list", async () => {
@@ -127,7 +130,7 @@ describe("SSH tab", () => {
     fakeApi.sshConnect.mockRejectedValue(new Error("No saved sign-in for this server"));
     await openSshTab();
     fireEvent.click(await screen.findByRole("button", { name: "Connect to staging" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No saved sign-in for this server");
+    expect(await screen.findByText(/connect to staging.*No saved sign-in for this server/i)).toBeInTheDocument();
     expect(screen.queryByTestId("terminal-s1")).not.toBeInTheDocument();
   });
 
@@ -141,7 +144,7 @@ describe("SSH tab", () => {
     expect(screen.getByTestId("terminal-s1")).not.toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "SSH" }));
     // The tab starts at its list; the session is one tap away.
-    const sessionRow = (await screen.findByText("Connecting", { selector: ".m-row-sub" })).closest("button");
+    const sessionRow = (await screen.findByText("Connecting", { selector: ".row-sub" })).closest("button");
     fireEvent.click(sessionRow as HTMLElement);
     expect(screen.getByTestId("terminal-s1")).toBeVisible();
     expect(mounts.opened).toBe(1);
@@ -171,7 +174,7 @@ describe("SSH tab", () => {
     emit("closed", { session_id: "s1", reason: "disconnected" });
     fireEvent.click(await screen.findByRole("button", { name: "Close" }));
     expect(screen.queryByTestId("terminal-s1")).not.toBeInTheDocument();
-    expect(screen.getByText("Servers (2)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Servers 2" })).toBeInTheDocument();
   });
 
   it("asks before trusting a new server key, and answers through Rust", async () => {

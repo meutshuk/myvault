@@ -7,15 +7,15 @@ import { DetailHeader } from "./DetailHeader";
 const NOTE: ItemPayload = { type: "note", name: "Recovery codes", content: "8492-1104" };
 
 function setup(props: Partial<Parameters<typeof DetailHeader>[0]> = {}) {
-  const handlers = { onToggleFavorite: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() };
-  render(<DetailHeader item={NOTE} kind="Secure note" folderName={null} {...handlers} {...props} />);
+  const handlers = { onToggleFavorite: vi.fn(), onEdit: vi.fn(), onTrash: vi.fn() };
+  render(<DetailHeader item={NOTE} folderName={null} {...handlers} {...props} />);
   return handlers;
 }
 
 describe("DetailHeader picture", () => {
   it("shows the site's own picture next to the title when the login has one", () => {
     const login: ItemPayload = { type: "login", name: "GitHub", username: "a", password: "b", urls: [], notes: "", icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" };
-    setup({ item: login, kind: "Login" });
+    setup({ item: login });
     const picture = document.querySelector(".detail-identity img")!;
     expect(picture).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
   });
@@ -54,19 +54,37 @@ describe("DetailHeader", () => {
     expect(onToggleFavorite).toHaveBeenCalledTimes(1);
   });
 
-  it("names the delete button after the kind of item", () => {
-    const { onDelete, onEdit } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Delete secure note…" }));
-    expect(onDelete).toHaveBeenCalledTimes(1);
+  it("edits from its own button, and keeps the trash inside the More menu", () => {
+    const { onTrash, onEdit } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(onEdit).toHaveBeenCalledTimes(1);
-  });
-});
 
-describe("DetailHeader without editing", () => {
-  it("hides the Edit button when no handler is given", () => {
-    setup({ onEdit: undefined });
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /delete secure note/i })).toBeInTheDocument();
+    expect(screen.queryByText("Move to trash")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to trash" }));
+    expect(onTrash).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Connect only where there is something to connect to", () => {
+    const onConnect = vi.fn();
+    setup({ onConnect });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no Back or Connect of its own on a desktop", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+  });
+
+  it("puts Back and the actions in a bar when the item fills the screen, and the name only once", () => {
+    const onBack = vi.fn();
+    setup({ onBack });
+    const back = screen.getByRole("button", { name: "Back" });
+    expect(back.parentElement).toContainElement(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getAllByText("Recovery codes")).toHaveLength(1);
+    fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

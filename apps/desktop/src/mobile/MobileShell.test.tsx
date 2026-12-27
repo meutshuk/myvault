@@ -35,7 +35,7 @@ vi.mock("../lib/ipc", async (importOriginal) => {
   };
 });
 
-import type { ItemIndexEntry } from "../lib/ipc";
+import type { ItemIndexEntry, TrashEntry } from "../lib/ipc";
 import { fakeApi, resetFakeApi } from "../test/fakeIpc";
 import { MobileShell } from "./MobileShell";
 
@@ -59,6 +59,7 @@ beforeEach(() => {
   unregister.mockClear();
   exit.mockClear();
   fakeApi.generatePassword.mockResolvedValue("Xk9#generated-Pw");
+  localStorage.clear();
   fakeApi.itemList.mockResolvedValue(ITEMS);
   fakeApi.folderList.mockResolvedValue([{ id: "f1", name: "Production" }]);
   fakeApi.itemGet.mockResolvedValue({
@@ -71,46 +72,88 @@ beforeEach(() => {
   });
 });
 
+const GONE: TrashEntry = {
+  id: "9",
+  name: "Old Gym",
+  item_type: "login",
+  username: "me@example.com",
+  subtitle: null,
+  updated_at: "2026-11-30T10:00:00Z",
+  trashed_at: 1_796_000_000,
+  days_left: 12,
+};
+
+const settings = { auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true, background_lock_secs: 60 };
+
 const pressBack = async () => {
   await waitFor(() => expect(backHandler).not.toBeNull());
   act(() => backHandler?.());
 };
 
-const rows = () => document.querySelectorAll(".m-row");
+const goTo = (tab: string) =>
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: tab }));
+
+/** Opens the app on Home, with the vault loaded. */
+async function renderHome() {
+  const onLocked = vi.fn();
+  render(<MobileShell settings={settings} onLocked={onLocked} />);
+  await screen.findByRole("heading", { name: "Favorites" });
+  return { onLocked };
+}
+
+/** Opens the app and goes to the vault tab. */
+async function renderList() {
+  await renderHome();
+  goTo("Vault");
+  await screen.findByRole("heading", { name: "All items 3" });
+}
+
+const open = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+/** The names in the list that is showing, from top to bottom. */
+const listed = () => [...document.querySelectorAll(".m-pane:not([hidden]) .row-name b")].map((name) => name.textContent);
+
+async function openAws() {
+  await renderList();
+  open(/^AWS Root Console/);
+  await screen.findByRole("heading", { name: "AWS Root Console" });
+}
 
 describe("MobileShell", () => {
-  it("opens on the vault tab with a menu button and no back arrow", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    expect(screen.getByRole("heading", { name: "Vault", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument();
+  it("opens on Home without a back arrow", async () => {
+    await renderHome();
+    expect(screen.getByRole("heading", { name: "Home", level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
-    await screen.findByText("All items (3)");
+    expect(within(screen.getByRole("region", { name: "Favorites" })).getByText("AWS Root Console")).toBeInTheDocument();
+    // What is a favorite is not listed a second time.
+    const recent = within(screen.getByRole("region", { name: "Recently edited" }));
+    expect(recent.getByText("prod-eu-1.internal")).toBeInTheDocument();
+    expect(recent.queryByText("AWS Root Console")).not.toBeInTheDocument();
   });
 
-  it("switches tabs from the bottom bar", () => {
-    render(<MobileShell onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Generator" }));
+  it("switches tabs from the bottom bar", async () => {
+    await renderHome();
+    goTo("Generator");
     expect(screen.getByRole("heading", { name: "Generator", level: 1 })).toBeInTheDocument();
   });
 
   it("sends the back button home from another tab, then exits from home", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
 
     await pressBack();
-    expect(screen.getByRole("heading", { name: "Vault", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Home", level: 1 })).toBeInTheDocument();
     expect(exit).not.toHaveBeenCalled();
 
     await pressBack();
     expect(exit).toHaveBeenCalledWith(0);
   });
 
-  it("locks the vault from settings", async () => {
+  it("locks the vault from the bar of any tab", async () => {
     fakeApi.vaultLock.mockResolvedValue(undefined);
-    const onLocked = vi.fn();
-    render(<MobileShell onLocked={onLocked} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByRole("button", { name: /lock vault/i }));
+    const { onLocked } = await renderHome();
+    goTo("Generator");
+    fireEvent.click(screen.getByRole("button", { name: "Lock vault" }));
     await waitFor(() => expect(onLocked).toHaveBeenCalled());
     expect(fakeApi.vaultLock).toHaveBeenCalled();
   });
@@ -121,138 +164,175 @@ describe("MobileShell", () => {
     unmount();
     await waitFor(() => expect(unregister).toHaveBeenCalled());
   });
+
+  it("offers to import or add when nothing is saved, on Home and in the vault", async () => {
+    fakeApi.itemList.mockResolvedValue([]);
+    render(<MobileShell onLocked={() => {}} />);
+    expect(await screen.findByRole("heading", { name: "Your vault is ready" })).toBeInTheDocument();
+    goTo("Vault");
+    expect(screen.getByRole("heading", { name: "Your vault is ready" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Import logins" }));
+    expect(screen.getByRole("heading", { name: "Import and export", level: 1 })).toBeInTheDocument();
+  });
+
+  it("says why when the vault cannot be read, and does not call it empty", async () => {
+    fakeApi.itemList.mockRejectedValue("the vault is locked");
+    render(<MobileShell onLocked={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("the vault is locked");
+    expect(screen.queryByText("Your vault is ready")).not.toBeInTheDocument();
+  });
 });
 
 describe("MobileShell vault list", () => {
   it("lists items newest first with what each one is", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-    expect([...rows()].map((row) => row.querySelector(".m-row-name")?.textContent)).toEqual([
-      "AWS Root Console",
-      "prod-eu-1.internal",
-      "Production DB Recovery Codes",
-    ]);
-    expect(within(rows()[0] as HTMLElement).getByRole("img", { name: "Favorite" })).toBeInTheDocument();
-    expect(rows()[1]).toHaveTextContent("deploy@10.24.8.12:2222");
+    await renderList();
+    expect(listed()).toEqual(["AWS Root Console", "prod-eu-1.internal", "Production DB Recovery Codes"]);
+    expect(screen.getByRole("button", { name: /^AWS Root Console.*ops@acme.dev/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^prod-eu-1.internal.*deploy@10.24.8.12:2222/ })).toBeInTheDocument();
+  });
+
+  it("copies from a row through the Rust core, without opening the item", async () => {
+    fakeApi.itemCopyField.mockResolvedValue(undefined);
+    await renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Copy password of AWS Root Console" }));
+    await waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "password"));
+    expect(await screen.findByText(/Password copied.*30 s/)).toBeInTheDocument();
+    expect(fakeApi.itemGet).not.toHaveBeenCalled();
   });
 
   it("filters as you type and offers to clear a search with no match", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
+    await renderList();
+    const search = screen.getByLabelText("Search items");
+    fireEvent.change(search, { target: { value: "recovery" } });
+    expect(listed()).toEqual(["Production DB Recovery Codes"]);
 
-    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "recovery" } });
-    expect(screen.getByText("All items (1)")).toBeInTheDocument();
-    expect(screen.getByText("Search results")).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "zzz" } });
+    fireEvent.change(search, { target: { value: "zzz" } });
     expect(screen.getByText(/Nothing matches/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show all items" }));
-    expect(screen.getByText("All items (3)")).toBeInTheDocument();
-    expect(screen.getByLabelText("Search items")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(listed()).toHaveLength(3);
+    expect(search).toHaveValue("");
   });
 
-  it("says so when the vault is empty", async () => {
-    fakeApi.itemList.mockResolvedValue([]);
-    render(<MobileShell onLocked={() => {}} />);
-    expect(await screen.findByText("Your vault is empty")).toBeInTheDocument();
+  it("picks a kind or a folder from the chips, leaving out kinds there are none of", async () => {
+    await renderList();
+    const chips = within(screen.getByRole("group", { name: "Show" }));
+    expect(chips.getAllByRole("button").map((chip) => chip.textContent)).toEqual([
+      "All items",
+      "Favorites",
+      "Logins",
+      "SSH hosts",
+      "Secure notes",
+      "Production",
+    ]);
+
+    fireEvent.click(chips.getByRole("button", { name: "Secure notes" }));
+    expect(chips.getByRole("button", { name: "Secure notes" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { name: "Secure notes 1" })).toBeInTheDocument();
+
+    fireEvent.click(chips.getByRole("button", { name: "Production" }));
+    expect(chips.getByRole("button", { name: "Secure notes" })).toHaveAttribute("aria-pressed", "false");
+    expect(listed()).toEqual(["prod-eu-1.internal"]);
   });
 
-  it("picks a section or a folder from the menu", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    const drawer = screen.getByRole("dialog", { name: "Vault sections" });
-    expect(within(drawer).getByRole("button", { name: /Favorites\s*1/ })).toBeInTheDocument();
-    fireEvent.click(within(drawer).getByRole("button", { name: /Secure notes/ }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByText("Secure notes (1)")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(screen.getByRole("button", { name: /Production\s*1/ }));
-    expect(screen.getByText("Production (1)")).toBeInTheDocument();
-    expect(rows()[0]).toHaveTextContent("prod-eu-1.internal");
-  });
-
-  it("closes the menu with the back button before doing anything else", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-
+  it("sorts, and closes the menu with the back button before doing anything else", async () => {
+    fakeApi.itemList.mockResolvedValue([ITEMS[1], ITEMS[0], ITEMS[2]].map((item, at) => ({ ...item, updated_at: `2026-12-0${5 - at}T10:00:00Z` })));
+    await renderList();
+    expect(listed()).toEqual(["prod-eu-1.internal", "AWS Root Console", "Production DB Recovery Codes"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by: Last edited" }));
     await pressBack();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(exit).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Vault", level: 1 })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort by: Last edited" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Name" }));
+    expect(listed()).toEqual(["AWS Root Console", "prod-eu-1.internal", "Production DB Recovery Codes"]);
+    expect(screen.getByRole("button", { name: "Sort by: Name" })).toBeInTheDocument();
   });
 });
 
 describe("MobileShell item", () => {
-  it("opens an item with Edit but no Connect, and keeps the search on return", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
+  it("shows an item's name once, and keeps the search on return", async () => {
+    await renderList();
     fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "aws" } });
-
-    fireEvent.click(rows()[0] as HTMLElement);
-    expect(await screen.findByRole("heading", { name: "AWS Root Console", level: 1, hidden: false })).toBeInTheDocument();
+    open(/^AWS Root Console/);
+    expect(await screen.findAllByRole("heading", { name: /AWS Root Console/ })).toHaveLength(1);
     expect(fakeApi.itemGet).toHaveBeenCalledWith("1");
-    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /connect/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
 
-    await pressBack();
-    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText("Search items")).toHaveValue("aws");
-    expect(screen.getByText("All items (1)")).toBeInTheDocument();
+    expect(listed()).toEqual(["AWS Root Console"]);
   });
 
-  it("copies a field through the Rust core and returns to the list after a delete", async () => {
-    fakeApi.itemCopyField.mockResolvedValue(undefined);
-    fakeApi.itemDelete.mockResolvedValue(undefined);
-    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true, background_lock_secs: 60 }} onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-    fireEvent.click(rows()[0] as HTMLElement);
-    await screen.findByText("ops@acme.dev", { selector: ".value-main *, .value-main" }).catch(() => null);
+  it("moves an item to the trash and brings it back with Undo", async () => {
+    fakeApi.itemTrash.mockResolvedValue(undefined);
+    fakeApi.itemRestore.mockResolvedValue(undefined);
+    fakeApi.itemUsedBy.mockResolvedValue([]);
+    await openAws();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to trash" }));
+    await waitFor(() => expect(fakeApi.itemTrash).toHaveBeenCalledWith("1"));
+    expect(await screen.findByRole("heading", { name: "Vault", level: 1 })).toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: /copy password/i }));
-    await waitFor(() => expect(fakeApi.itemCopyField).toHaveBeenCalledWith("1", "password"));
-    expect(await screen.findByText(/clears in 30 s/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(fakeApi.itemRestore).toHaveBeenCalledWith("1"));
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /delete login/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete login" }));
-    await waitFor(() => expect(fakeApi.itemDelete).toHaveBeenCalledWith("1"));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument());
+  it("restores from the trash, which opens from Home", async () => {
+    fakeApi.trashList.mockResolvedValue([GONE]);
+    fakeApi.itemRestore.mockResolvedValue(undefined);
+    await renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: "Trash, 1" }));
+    expect(screen.getByRole("heading", { name: "Trash", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("12 days left")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restore Old Gym" }));
+    await waitFor(() => expect(fakeApi.itemRestore).toHaveBeenCalledWith("9"));
+
+    await pressBack();
+    expect(screen.getByRole("heading", { name: "Home", level: 1 })).toBeInTheDocument();
+  });
+
+  it("asks before deleting for good, and the back button answers no", async () => {
+    fakeApi.trashList.mockResolvedValue([GONE]);
+    await renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: "Trash, 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Old Gym forever" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await pressBack();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Trash", level: 1 })).toBeInTheDocument();
+    expect(fakeApi.itemDeleteForever).not.toHaveBeenCalled();
   });
 });
 
 describe("MobileShell add and edit", () => {
-  it("offers the five kinds from the plus button, and goes back to the list", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-
+  it("offers the five kinds from the plus button", async () => {
+    await renderHome();
     fireEvent.click(screen.getByRole("button", { name: "New item" }));
-    expect(within(screen.getByRole("banner")).getByRole("heading", { name: "New item" })).toBeInTheDocument();
-    for (const label of ["Create a login", "Add a credit card", "Store an SSH key", "Store an SSH host", "Create a secure note"]) {
-      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
-    }
-    expect(screen.queryByRole("button", { name: "New item" })).not.toBeInTheDocument();
-
-    await pressBack();
-    expect(screen.getByText("All items (3)")).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((option) => option.textContent)).toEqual([
+      "Login",
+      "Credit card",
+      "SSH key",
+      "SSH host",
+      "Secure note",
+    ]);
   });
 
   it("creates a login and opens it", async () => {
     fakeApi.itemSave.mockResolvedValue("9");
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-
+    await renderList();
     fireEvent.click(screen.getByRole("button", { name: "New item" }));
-    fireEvent.click(screen.getByRole("button", { name: "Create a login" }));
-    expect(within(screen.getByRole("banner")).getByRole("heading", { name: "New login" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Login" }));
+    expect(screen.getByRole("heading", { name: "New login", level: 1 })).toBeInTheDocument();
+    // The editor has the screen to itself.
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Fastmail" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Fastmail" } });
     fireEvent.change(screen.getByLabelText("Email or username"), { target: { value: "me@fastmail.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw-for-test" } });
     fakeApi.itemList.mockResolvedValue([...ITEMS, entry({ id: "9", name: "Fastmail" })]);
-    fireEvent.click(screen.getByRole("button", { name: "Create login" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(fakeApi.itemSave).toHaveBeenCalledWith(
@@ -261,49 +341,59 @@ describe("MobileShell add and edit", () => {
       ),
     );
     await waitFor(() => expect(fakeApi.itemGet).toHaveBeenCalledWith("9"));
-    // One step back leaves the list, not the picker.
+    expect(await screen.findByText("Fastmail added.")).toBeInTheDocument();
+    // One step back leaves the list, not the editor.
     await pressBack();
-    expect(screen.getByText("All items (4)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "All items 4" })).toBeInTheDocument();
   });
 
   it("edits an item and returns to it", async () => {
     fakeApi.itemSave.mockResolvedValue("1");
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-    fireEvent.click(rows()[0] as HTMLElement);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-
-    expect(
-      await within(screen.getByRole("banner")).findByRole("heading", { name: "Edit AWS Root Console" }),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Email or username")).toHaveValue("ops@acme.dev");
+    await openAws();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("heading", { name: "Edit login", level: 1 })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Email or username"), { target: { value: "new@acme.dev" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(fakeApi.itemSave).toHaveBeenCalledWith("1", expect.objectContaining({ username: "new@acme.dev" })),
     );
-    await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
-  it("cancels an edit without saving", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    await screen.findByText("All items (3)");
-    fireEvent.click(rows()[0] as HTMLElement);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-
-    expect(fakeApi.itemSave).not.toHaveBeenCalled();
+  it("cancels an unchanged edit straight away", async () => {
+    await openAws();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(fakeApi.itemSave).not.toHaveBeenCalled();
+  });
+
+  it("asks before the back button throws away changes", async () => {
+    await openAws();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Email or username"), { target: { value: "new@acme.dev" } });
+
+    await pressBack();
+    expect(screen.getByRole("alertdialog", { name: /save your changes/i })).toBeInTheDocument();
+    // Pressing it again only closes the question.
+    await pressBack();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Email or username")).toHaveValue("new@acme.dev");
+
+    await pressBack();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(fakeApi.itemSave).not.toHaveBeenCalled();
   });
 });
 
 describe("MobileShell generator", () => {
   it("makes a password on open, copies it through Rust, and makes another on request", async () => {
     fakeApi.generatorCopy.mockResolvedValue(undefined);
-    render(<MobileShell settings={{ auto_lock_secs: 300, clipboard_clear_secs: 30, auto_sync_secs: 60, auto_update_check: true, background_lock_secs: 60 }} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Generator" }));
+    await renderHome();
+    goTo("Generator");
 
     expect(await screen.findByText("Xk9#generated-Pw")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
@@ -317,8 +407,8 @@ describe("MobileShell generator", () => {
   });
 
   it("makes a new password when the length changes", async () => {
-    render(<MobileShell onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Generator" }));
+    await renderHome();
+    goTo("Generator");
     await screen.findByText("Xk9#generated-Pw");
 
     fireEvent.change(screen.getByLabelText("Length"), { target: { value: "32" } });
@@ -329,8 +419,8 @@ describe("MobileShell generator", () => {
 
   it("shows an error when the copy fails", async () => {
     fakeApi.generatorCopy.mockRejectedValue("the vault is locked");
-    render(<MobileShell onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Generator" }));
+    await renderHome();
+    goTo("Generator");
     await screen.findByText("Xk9#generated-Pw");
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(await screen.findByText(/locked/i)).toBeInTheDocument();
@@ -338,11 +428,9 @@ describe("MobileShell generator", () => {
 });
 
 describe("MobileShell settings", () => {
-  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: true, background_lock_secs: 60 };
-
   it("lists the sections and opens one with a back arrow", async () => {
-    render(<MobileShell settings={settings} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
     for (const label of ["Security", "Account and devices", "Import and export"]) {
       expect(screen.getByRole("button", { name: new RegExp(label) })).toBeInTheDocument();
     }
@@ -358,7 +446,7 @@ describe("MobileShell settings", () => {
   it("saves a security setting and tells the app", async () => {
     const onSettingsChanged = vi.fn();
     render(<MobileShell settings={settings} onSettingsChanged={onSettingsChanged} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    goTo("Settings");
     fireEvent.click(screen.getByRole("button", { name: /Security/ }));
 
     fireEvent.change(await screen.findByLabelText("Lock when idle"), { target: { value: "900" } });
@@ -368,16 +456,16 @@ describe("MobileShell settings", () => {
 
   it("offers to choose MyVault as the autofill service and opens Android's screen", async () => {
     fakeApi.autofillOpenSettings.mockResolvedValue(undefined);
-    render(<MobileShell settings={settings} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
 
     fireEvent.click(await screen.findByRole("button", { name: "Choose MyVault" }));
     expect(fakeApi.autofillOpenSettings).toHaveBeenCalled();
   });
 
   it("says when autofill is on, and checks again when the app comes back", async () => {
-    render(<MobileShell settings={settings} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
     await screen.findByRole("button", { name: "Choose MyVault" });
 
     fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: true });
@@ -389,8 +477,8 @@ describe("MobileShell settings", () => {
   });
 
   it("checks again when the window regains focus", async () => {
-    render(<MobileShell settings={settings} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
     await screen.findByRole("button", { name: "Choose MyVault" });
 
     fakeApi.autofillStatus.mockResolvedValue({ supported: true, enabled: true });
@@ -402,20 +490,19 @@ describe("MobileShell settings", () => {
 
   it("leaves the autofill card out where the phone has no autofill", async () => {
     fakeApi.autofillStatus.mockResolvedValue({ supported: false, enabled: false });
-    render(<MobileShell settings={settings} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
     await waitFor(() => expect(fakeApi.autofillStatus).toHaveBeenCalled());
     expect(screen.queryByRole("heading", { name: "Autofill" })).not.toBeInTheDocument();
   });
 });
 
 describe("MobileShell biometric switch", () => {
-  const settings = { auto_lock_secs: 300, clipboard_clear_secs: 45, auto_sync_secs: 60, auto_update_check: false, background_lock_secs: 60 };
   const off = { supported: true, enabled: false, usable: false, denied: null };
 
   async function openSecurity() {
-    render(<MobileShell settings={settings} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
     fireEvent.click(screen.getByRole("button", { name: /Security/ }));
     return screen.findByRole("switch");
   }
@@ -468,8 +555,8 @@ describe("MobileShell biometric switch", () => {
 
   it("is left out on a phone without the native side (the desktop)", async () => {
     fakeApi.deviceUnlockStatus.mockRejectedValue("unavailable");
-    render(<MobileShell settings={settings} onLocked={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await renderHome();
+    goTo("Settings");
     fireEvent.click(screen.getByRole("button", { name: /Security/ }));
     await screen.findByLabelText("Lock when idle");
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();

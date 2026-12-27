@@ -22,7 +22,7 @@ const items: ItemIndexEntry[] = [
 ];
 
 function fillBasics() {
-  fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod-web" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "prod-web" } });
   fireEvent.change(screen.getByLabelText(/hostname or ip/i), {
     target: { value: "10.0.0.5" },
   });
@@ -44,7 +44,7 @@ describe("HostForm", () => {
 
     fillBasics();
     fireEvent.change(screen.getByLabelText(/^identity key$/i), { target: { value: "key-1" } });
-    fireEvent.click(screen.getByRole("button", { name: /create ssh host/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -62,7 +62,7 @@ describe("HostForm", () => {
     );
   });
 
-  it("saves the favorite flag and keeps the folder", async () => {
+  it("keeps the favorite flag and the folder", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     const item = {
       type: "ssh_host" as const,
@@ -74,11 +74,11 @@ describe("HostForm", () => {
       host_keys: [],
       notes: "",
       folder_id: "folder-1",
+      favorite: true,
     };
     render(<HostForm id="h1" item={item} items={items} onSave={onSave} onCancel={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /add to favorites/i }));
-    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -97,7 +97,7 @@ describe("HostForm", () => {
     fillBasics();
     fireEvent.click(screen.getByRole("button", { name: /password from a login/i }));
     fireEvent.change(screen.getByLabelText(/^login$/i), { target: { value: "login-1" } });
-    fireEvent.click(screen.getByRole("button", { name: /create ssh host/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -113,8 +113,8 @@ describe("HostForm", () => {
       <HostForm id={null} item={null} items={items} onSave={onSave} onCancel={vi.fn()} />,
     );
 
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "prod-web" } });
-    fireEvent.click(screen.getByRole("button", { name: /create ssh host/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "prod-web" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(screen.getByText(/enter a hostname or ip address/i)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
@@ -129,7 +129,7 @@ describe("HostForm", () => {
     fillBasics();
     fireEvent.change(screen.getByLabelText(/^identity key$/i), { target: { value: "key-1" } });
     fireEvent.change(screen.getByLabelText(/port/i), { target: { value: "70000" } });
-    fireEvent.click(screen.getByRole("button", { name: /create ssh host/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(screen.getByText(/port between 1 and 65535/i)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
@@ -159,7 +159,7 @@ describe("HostForm", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /forget/i }));
-    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(

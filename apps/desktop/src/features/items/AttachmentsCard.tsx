@@ -104,18 +104,18 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
       ? "Save the item to add files."
       : mode === "view"
         ? "Add or remove files from the item page."
-        : "Up to 10 MB per file. Files are encrypted with the item.";
+        : "Up to 10 MB per file, encrypted with the item";
 
   return (
     <section className="card cell-stack" aria-label="Attachments">
       <div className="cell-head">
-        <span className="cell-head-title">
-          <Icon name="attach" />
-          Attachments
-        </span>
+        <Icon name="attach" size={20} />
+        <div className="attachment-title">
+          <h2 className="card-title">Attachments</h2>
+          <p className="hint">{hint}</p>
+        </div>
         {manage && (
           <Button size="small" onClick={addFile} disabled={busy}>
-            <Icon name="plus" size={16} />
             Add file
           </Button>
         )}
@@ -184,7 +184,6 @@ export function AttachmentsCard({ itemId, mode, refreshKey = 0, onChanged }: Pro
           {notice}
         </p>
       )}
-      <p className="hint">{hint}</p>
     </section>
   );
 }

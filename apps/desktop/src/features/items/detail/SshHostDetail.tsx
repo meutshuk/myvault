@@ -1,11 +1,9 @@
-import { Button } from "../../../components/Button";
 import { FingerprintArt } from "../../../components/FingerprintArt";
 import { Icon } from "../../../components/Icon";
-import { Tag } from "../../../components/Tag";
 import { formatDate } from "../../../lib/format";
 import type { ItemIndexEntry, SshHostItem } from "../../../lib/ipc";
 import { FieldCard, ValueRow } from "../../../components/ItemParts";
-import type { CopyControls } from "./copy";
+import type { CopyButtonFor } from "./copy";
 import { LinkedItem, NoteBlock } from "./parts";
 
 function HostKeyCard({ host }: { host: SshHostItem }) {
@@ -53,61 +51,41 @@ function HostKeyCard({ host }: { host: SshHostItem }) {
 }
 
 type Props = {
-  id: string;
   item: SshHostItem;
   items: ItemIndexEntry[];
-  copy: CopyControls;
-  onConnect?: (id: string) => void;
+  copy: CopyButtonFor;
   onSelect?: (id: string) => void;
 };
 
-export function SshHostDetail({ id, item, items, copy, onConnect, onSelect }: Props) {
+export function SshHostDetail({ item, items, copy, onSelect }: Props) {
   return (
     <>
-      <section className="card connect-card" aria-label="Connect command">
-        <div className="value-main">
-          <span className="cell-label">Connect command</span>
-          <code className="connect-command">
-            ssh {item.username}@{item.hostname}
-            {item.port === 22 ? "" : ` -p ${item.port}`}
-          </code>
-        </div>
-        <div className="connect-actions">
-          {copy.button("connect_command", "connect command")}
-          {onConnect && (
-            <Button variant="primary" size="small" onClick={() => onConnect(id)}>
-              <Icon name="terminal" size={16} />
-              Connect
-            </Button>
-          )}
-        </div>
-      </section>
-
       <FieldCard>
+        <ValueRow label="SSH command" mono actions={copy("connect_command")}>
+          ssh {item.username}@{item.hostname}
+          {item.port === 22 ? "" : ` -p ${item.port}`}
+        </ValueRow>
         <div className="value-grid">
-          <ValueRow label="Host / IP" mono>
+          <ValueRow label="Host" mono>
             {item.hostname}
           </ValueRow>
           <ValueRow label="Port" mono>
             {item.port}
           </ValueRow>
         </div>
-        <ValueRow label="Username" mono actions={copy.button("username", "username")}>
+        <ValueRow label="Username" mono actions={copy("username")}>
           {item.username}
         </ValueRow>
-        <ValueRow label={item.auth.method === "key" ? "Identity key" : "Password from login"}>
-          <span className="identity">
-            <LinkedItem
-              id={item.auth.method === "key" ? item.auth.key_item_id : item.auth.login_item_id}
-              items={items}
-              onSelect={onSelect}
-            />
-            <Tag tone="trust">Stored in vault</Tag>
-          </span>
+        <ValueRow label={item.auth.method === "key" ? "Signs in with the key" : "Signs in with the password of"}>
+          <LinkedItem
+            id={item.auth.method === "key" ? item.auth.key_item_id : item.auth.login_item_id}
+            items={items}
+            onSelect={onSelect}
+          />
         </ValueRow>
       </FieldCard>
 
-      {item.notes && <NoteBlock text={item.notes} />}
+      {item.notes && <NoteBlock text={item.notes} copy={copy("notes")} />}
       <HostKeyCard host={item} />
     </>
   );

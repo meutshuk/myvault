@@ -1,14 +1,15 @@
 import { useCallback, useReducer } from "react";
 
-/** The bottom tabs. */
-export type Tab = "vault" | "ssh" | "generator" | "settings";
+/** The bottom tabs. Home is where the app opens and where back leads. */
+export type Tab = "home" | "vault" | "generator" | "ssh" | "settings";
 
-export const TABS: readonly Tab[] = ["vault", "ssh", "generator", "settings"];
+export const TABS: readonly Tab[] = ["home", "vault", "generator", "ssh", "settings"];
 
 export const TAB_TITLES: Record<Tab, string> = {
+  home: "Home",
   vault: "Vault",
-  ssh: "SSH",
   generator: "Generator",
+  ssh: "SSH",
   settings: "Settings",
 };
 
@@ -25,11 +26,13 @@ export type NavAction =
   | { type: "select-tab"; tab: Tab }
   | { type: "push"; route: Route }
   | { type: "back" }
-  | { type: "show"; routes: Route[] };
+  /** Closes one screen, and does nothing when it is no longer in front. */
+  | { type: "close"; id: string }
+  | { type: "show"; routes: Route[]; tab?: Tab };
 
 const ITEM_PREFIX = "item:";
 
-/** The screen for one vault item, opened from the list. */
+/** The screen for one vault item. */
 export function itemRoute(id: string, title: string): Route {
   return { id: `${ITEM_PREFIX}${id}`, title };
 }
@@ -73,30 +76,23 @@ export function settingsSectionOf(route: Route): SettingsSection | null {
   return key === "security" || key === "account" || key === "transfer" ? key : null;
 }
 
-export const PICKER_ROUTE_ID = "new-item";
-export const EDITOR_ROUTE_ID = "editor";
-
-/** The "what do you want to add?" screen. */
-export function pickerRoute(): Route {
-  return { id: PICKER_ROUTE_ID, title: "New item" };
-}
-
 /** An editor for a new item or an existing one; what it edits is held by the shell. */
-export function editorRoute(title: string): Route {
-  return { id: EDITOR_ROUTE_ID, title };
-}
+export const EDITOR_ROUTE: Route = { id: "editor", title: "Editor" };
+
+/** Deleted items, opened from Home. */
+export const TRASH_ROUTE: Route = { id: "trash", title: "Trash" };
 
 export function rootOf(tab: Tab): Route {
   return { id: `${tab}-root`, title: TAB_TITLES[tab] };
 }
 
 export function initialNav(): NavState {
-  return { tab: "vault", stack: [rootOf("vault")] };
+  return { tab: "home", stack: [rootOf("home")] };
 }
 
 /** True when a back press has somewhere to go inside the app. */
 export function canGoBack(state: NavState): boolean {
-  return state.stack.length > 1 || state.tab !== "vault";
+  return state.stack.length > 1 || state.tab !== "home";
 }
 
 export function navReducer(state: NavState, action: NavAction): NavState {
@@ -106,13 +102,17 @@ export function navReducer(state: NavState, action: NavAction): NavState {
       return { tab: action.tab, stack: [rootOf(action.tab)] };
     case "push":
       return { ...state, stack: [...state.stack, action.route] };
-    case "show":
-      // Replaces everything above the tab's root, such as after saving a new item.
-      return { ...state, stack: [state.stack[0], ...action.routes] };
+    case "show": {
+      // Replaces everything above a tab's root, such as after saving a new item.
+      const tab = action.tab ?? state.tab;
+      return { tab, stack: [rootOf(tab), ...action.routes] };
+    }
+    case "close":
+      return state.stack[state.stack.length - 1].id === action.id ? navReducer(state, { type: "back" }) : state;
     case "back":
       if (state.stack.length > 1) return { ...state, stack: state.stack.slice(0, -1) };
       // Android convention: back from another tab goes home, and back from home leaves.
-      if (state.tab !== "vault") return initialNav();
+      if (state.tab !== "home") return initialNav();
       return state;
   }
 }
@@ -122,6 +122,7 @@ export function useMobileNav() {
   const selectTab = useCallback((tab: Tab) => dispatch({ type: "select-tab", tab }), []);
   const push = useCallback((route: Route) => dispatch({ type: "push", route }), []);
   const back = useCallback(() => dispatch({ type: "back" }), []);
-  const show = useCallback((routes: Route[]) => dispatch({ type: "show", routes }), []);
-  return { state, selectTab, push, back, show };
+  const close = useCallback((route: Route) => dispatch({ type: "close", id: route.id }), []);
+  const show = useCallback((routes: Route[], tab?: Tab) => dispatch({ type: "show", routes, tab }), []);
+  return { state, selectTab, push, back, close, show };
 }

@@ -7,7 +7,7 @@ function renderBar(overrides: Partial<Parameters<typeof TopBar>[0]> = {}) {
   const props: Parameters<typeof TopBar>[0] = {
     email: "user@example.com",
     search: { query: "", onQuery: vi.fn() },
-    onNewItem: vi.fn(),
+    onNew: vi.fn(),
     ...overrides,
   };
   render(<TopBar {...props} />);
@@ -15,10 +15,9 @@ function renderBar(overrides: Partial<Parameters<typeof TopBar>[0]> = {}) {
 }
 
 describe("TopBar", () => {
-  it("shows the app, its unlocked state and the account", () => {
+  it("shows the app and the account", () => {
     renderBar();
     expect(screen.getByText("MyVault")).toBeInTheDocument();
-    expect(screen.getByText("Unlocked")).toBeInTheDocument();
     expect(screen.getByText("user@example.com")).toBeInTheDocument();
   });
 
@@ -47,9 +46,18 @@ describe("TopBar", () => {
     expect(screen.queryByLabelText(/search the vault/i)).not.toBeInTheDocument();
   });
 
-  it("offers a new item button", () => {
+  it("offers every kind of item from the New item button", () => {
     const props = renderBar();
-    fireEvent.click(screen.getByRole("button", { name: /new item/i }));
-    expect(props.onNewItem).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "New item" }));
+    expect(screen.getAllByRole("menuitem").map((option) => option.textContent)).toEqual([
+      "Login",
+      "Credit card",
+      "SSH key",
+      "SSH host",
+      "Secure note",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "SSH host" }));
+    expect(props.onNew).toHaveBeenCalledWith("ssh_host");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,60 @@
+.trash-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.trash-head > div {
+  flex: 1;
+  min-width: 220px;
+}
+
+.trash-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.trash-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+}
+
+.trash-row + .trash-row {
+  border-top: 1px solid var(--surface-container-highest);
+}
+
+.trash-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 140px;
+  line-height: 20px;
+}
+
+.trash-text b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.trash-sub,
+.trash-left {
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.trash-left {
+  margin-right: 8px;
+}
+
+.trash-acts {
+  display: flex;
+  gap: 8px;
+}

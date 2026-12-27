@@ -14,18 +14,18 @@ export function formatRelative(value: Date | string, now: Date = new Date()): st
   return formatDate(date);
 }
 
-/** Compact age for list rows: "just now", "5m ago", "2h ago", "3d ago", "2w ago", then "3 Dec". */
+/** Compact age for list rows: "now", "5m", "2h", "3d", "2w", then "3 Dec". */
 export function formatAgo(value: Date | string, now: Date = new Date()): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return typeof value === "string" ? value : "";
   const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  if (days < 35) return `${Math.floor(days / 7)}w ago`;
+  if (days < 7) return `${days}d`;
+  if (days < 35) return `${Math.floor(days / 7)}w`;
   return date.toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
@@ -80,4 +80,15 @@ export function formatBytes(bytes: number): string {
   // One decimal for small numbers, none once the number is two digits wide.
   const text = value < 10 ? value.toFixed(1).replace(/\.0$/, "") : String(Math.round(value));
   return `${text} ${units[unit]}`;
+}
+
+/** "web-01", "web-01 and db-primary", "web-01, db-primary and cache". */
+export function joinNames(names: string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** "1 item", "3 items". */
+export function countItemsLabel(count: number): string {
+  return count === 1 ? "1 item" : `${count} items`;
 }
