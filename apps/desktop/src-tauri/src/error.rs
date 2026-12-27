@@ -63,6 +63,8 @@ pub enum AppError {
     DeletionUnavailable,
     #[error("this account belongs to a different vault on this device")]
     VaultMismatch,
+    #[error("could not reach the leak service")]
+    LeakService,
     #[error("could not check for updates")]
     #[cfg_attr(target_os = "android", allow(dead_code))]
     UpdateCheck,

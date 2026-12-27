@@ -19,6 +19,7 @@ pub mod old_passwords;
 pub mod password;
 pub mod recovery;
 pub mod reset_password;
+pub mod security;
 pub mod ssh;
 pub mod sync;
 mod sync_attachments;

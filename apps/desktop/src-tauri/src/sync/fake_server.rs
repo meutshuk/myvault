@@ -1,5 +1,5 @@
 //! A stand-in for the sync server, for tests: the sign-in routes and the item and
-//! attachment routes. It keeps everything in memory and answers the way `apps/server`
+//! attachment routes. It also answers as the leak service (`/range/`). It keeps everything in memory and answers the way `apps/server`
 //! does (see its `tests/test_auth.py`, `test_recovery.py`, `test_items.py` and
 //! `test_attachments.py`), over a real socket, so the client's requests are tested as they
 //! go out on the wire. It holds one account, which is all the tests need.
@@ -83,6 +83,7 @@ struct Inner {
     max_file: usize,
     quota: usize,
     broken: HashSet<String>,
+    leaked: HashSet<String>,
     no_deletion: bool,
 }
 
@@ -110,6 +111,7 @@ impl FakeServer {
             max_file: 10 * 1024 * 1024,
             quota: 100 * 1024 * 1024,
             broken: HashSet::new(),
+            leaked: HashSet::new(),
             no_deletion: false,
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -186,6 +188,11 @@ impl FakeServer {
     /// Puts a blob there without a request, as another device would have.
     pub fn seed(&self, id: &str, bytes: Vec<u8>) {
         self.lock().blobs.insert(id.to_string(), bytes);
+    }
+
+    /// Puts a password's hash in the leak service's list.
+    pub fn leak(&self, hash: &str) {
+        self.lock().leaked.insert(hash.to_string());
     }
 
     /// Every request for this id fails with a 500.
@@ -589,6 +596,18 @@ fn auth_route(state: &mut Inner, request: &Recorded, rest: &str, body: &[u8]) ->
     }
 }
 
+/// Not the sync server but the leak service: the rest of every leaked hash that starts with
+/// `prefix`, among padding that counts zero.
+fn range_route(state: &Inner, prefix: &str) -> Reply {
+    if state.broken.contains(prefix) {
+        return detail(500, "Internal Server Error", "broken");
+    }
+    let mut lines = vec![format!("{}:0", "0".repeat(35))];
+    let leaked = state.leaked.iter();
+    lines.extend(leaked.filter_map(|hash| Some(format!("{}:7", hash.strip_prefix(prefix)?))));
+    (200, "OK", "text/plain", lines.join("\r\n").into_bytes())
+}
+
 fn route(state: &mut Inner, request: &Recorded, body: Vec<u8>) -> Reply {
     let (path, query) = request
         .path
@@ -596,6 +615,9 @@ fn route(state: &mut Inner, request: &Recorded, body: Vec<u8>) -> Reply {
         .unwrap_or((request.path.as_str(), ""));
     if let Some(rest) = path.strip_prefix("/api/v1/auth/") {
         return auth_route(state, request, rest, &body);
+    }
+    if let Some(prefix) = path.strip_prefix("/range/") {
+        return range_route(state, prefix);
     }
     if !signed_in(request) {
         return detail(401, "Unauthorized", "invalid token");

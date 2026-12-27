@@ -318,8 +318,8 @@ pub struct AttachmentUsage {
     pub quota_bytes: u64,
 }
 
-/// TLS for Android: rustls with the `ring` provider and the bundled Mozilla roots. The
-/// server is ours, so no private CA is needed.
+/// TLS for Android: rustls with the `ring` provider and the bundled Mozilla roots. The sync
+/// server and the leak service both have public certificates, so no private CA is needed.
 #[cfg(target_os = "android")]
 #[allow(deprecated)] // `ring`'s provider lacks post-quantum key exchange; the server does not use it
 fn android_tls_config() -> rustls::ClientConfig {
@@ -335,6 +335,14 @@ fn android_tls_config() -> rustls::ClientConfig {
     .with_no_client_auth()
 }
 
+/// An HTTP client with this platform's TLS and a 30 second limit for each request.
+pub(crate) fn http_client() -> Result<reqwest::Client> {
+    let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
+    #[cfg(target_os = "android")]
+    let builder = builder.use_preconfigured_tls(android_tls_config());
+    builder.build().map_err(|_| AppError::Network)
+}
+
 pub struct SyncClient {
     http: reqwest::Client,
     base: String,
@@ -346,11 +354,10 @@ impl SyncClient {
         if !(base.starts_with("http://") || base.starts_with("https://")) {
             return Err(AppError::InvalidInput);
         }
-        let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
-        #[cfg(target_os = "android")]
-        let builder = builder.use_preconfigured_tls(android_tls_config());
-        let http = builder.build().map_err(|_| AppError::Network)?;
-        Ok(Self { http, base })
+        Ok(Self {
+            http: http_client()?,
+            base,
+        })
     }
 
     pub async fn register(&self, body: &RegisterBody) -> Result<AuthResponse> {

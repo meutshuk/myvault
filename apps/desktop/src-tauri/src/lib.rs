@@ -7,9 +7,11 @@ mod crypto;
 mod device_unlock;
 mod error;
 mod impex;
+mod leaks;
 mod lifecycle;
 mod logging;
 mod recovery;
+mod security;
 mod ssh;
 mod state;
 mod storage;
@@ -134,6 +136,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .accelerator("CmdOrCtrl+6")
                 .build(app)?,
         )
+        .item(&MenuItemBuilder::with_id("security", "Security").build(app)?)
         .item(&MenuItemBuilder::with_id("trash", "Trash").build(app)?)
         .separator()
         .item(
@@ -192,6 +195,11 @@ pub fn run() {
         commands::item_copy_field,
         commands::item_totp,
         commands::website::item_open_website,
+        commands::security::security_check,
+        commands::security::problem_ignore,
+        commands::security::problems_show_again,
+        commands::security::leak_check_set,
+        commands::security::leak_check_run,
         commands::attachments::attachment_add,
         commands::attachments::attachment_save_as,
         commands::attachments::attachment_remove,

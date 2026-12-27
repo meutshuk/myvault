@@ -393,7 +393,7 @@ pub async fn account_logout(state: State<'_, AppState>, app: AppHandle) -> Resul
 
 /// Locks, ends SSH sessions and removes this device's copy of the vault and its account.
 /// `remember` is the email the sign-in screen offers next time; `None` leaves the last one.
-pub(super) fn wipe_device(state: &AppState, remember: Option<&str>) -> Result<()> {
+pub(crate) fn wipe_device(state: &AppState, remember: Option<&str>) -> Result<()> {
     state.vault().lock();
     state.ssh().disconnect_all();
     state.sync().access_token = None;
