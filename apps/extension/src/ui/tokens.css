@@ -88,8 +88,8 @@
   --space-6: 32px;
   --space-7: 48px;
 
-  --popup-width: 366px;
-  --popup-max-height: 584px;
+  --popup-width: 380px;
+  --popup-height: 600px;
 
   --ease-state: ease-out;
   --ease-enter: cubic-bezier(0.2, 0, 0, 1);

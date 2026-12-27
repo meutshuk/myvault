@@ -87,7 +87,7 @@ function CountdownRing({ remaining, period }: { remaining: number; period: numbe
 export function OneTimeCode({ id, actions }: Props) {
   const { current, remaining, error } = useOneTimeCode(id);
   return (
-    <ValueRow label="2FA code (one-time)" mono actions={current ? actions : undefined}>
+    <ValueRow label="One-time code" mono actions={current ? actions : undefined}>
       {error ? (
         <ErrorText as="span">
           Couldn’t make a code: {error}

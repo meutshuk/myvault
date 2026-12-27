@@ -93,6 +93,7 @@ document. Encrypted payload formats are never changed casually.
 | Password generator | OS CSPRNG; defaults 20 chars; passphrase mode is planned, not built |
 | Trash | Items stay encrypted in the vault for 30 days, on every device, then become tombstones. An item in the trash can be looked at, but it is never filled, never used for an SSH connection and never changed until it is restored; this is checked where the secret is read, not only in the list. The server cannot see that an item is in the trash. |
 | Deleting for good | The item is marked deleted and leaves every app, but its last ciphertext, old passwords included, stays in the database of the server and of each device until the account is deleted or the device signs out. Only the Vault Key opens it. |
+| Opening a website | "Open" on a login names the item and which of its saved websites to open (`item_open_website`); the address itself never comes from the webview. Rust opens it in the default browser only if the vault is unlocked, the item is not in the trash, and the address is `http` or `https` with no user name or password in it. An `http` address is marked as not protected. |
 | Old passwords | The last 10 passwords of a login are kept inside its encrypted payload, so a changed password can be looked up. Lists and item views carry only the dates; one password at a time is given out, by its date, when the person asks to see or copy it. They can be cleared per login. The CSV export leaves them and the trash out; the encrypted backup keeps both. |
 
 ## What the server must never receive
@@ -311,6 +312,8 @@ background accepts only from the extension origin.
 | Policy | Default |
 |---|---|
 | Auto-lock | 15 min by default (1, 5, 15, 60 min, or when the browser exits). Also locks when the system locks or goes idle. Lock zeroizes WASM keys and clears `storage.session` |
+| Copying from the list | The list holds no passwords. Pressing a copy button asks the background for that one item, copies the one value and drops the rest |
+| Opening a website | "Open" makes a new tab, only for a saved `http` or `https` address with no user name or password in it |
 | Clipboard | The extension does not clear the clipboard (it has no clipboard permission). A copied secret, including a password made by the generate icon, stays there until the user copies something else. This is weaker than the desktop's Rust clipboard (which clears after 45 s) and is a known limitation |
 | Revoked device | A password change on any device revokes the others. A 401 on refresh signs the extension out, wipes local data and asks for a full sign-in |
 | Logging | Never log secrets, keys, decrypted payloads or form values |

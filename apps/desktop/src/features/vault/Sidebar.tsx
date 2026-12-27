@@ -8,26 +8,13 @@ import { shortcutLabel } from "../../lib/platform";
 import { useNow } from "../../lib/useNow";
 import type { SyncState } from "../sync/useSyncStatus";
 import type { TerminalSession } from "../terminal/useSessions";
-
-import type { Filter } from "./itemFilter";
-
-export type { Filter };
-
-type Section = { key: Exclude<Filter, "all">; label: string; icon: IconName };
-
-/** In the order of the design. */
-const SECTIONS: Section[] = [
-  { key: "favorites", label: "Favorites", icon: "star" },
-  { key: "login", label: "Logins", icon: "login" },
-  { key: "card", label: "Credit cards", icon: "card" },
-  { key: "ssh_key", label: "SSH keys", icon: "key" },
-  { key: "ssh_host", label: "SSH hosts", icon: "terminal" },
-  { key: "note", label: "Secure notes", icon: "note" },
-];
+import { SECTIONS, type Filter } from "./itemFilter";
 
 type Props = {
+  homeActive: boolean;
+  onHome: () => void;
   counts: Record<Filter, number>;
-  /** The highlighted filter, or null while a folder, a session or settings is in front. */
+  /** The highlighted section, or null while something else is in front. */
   filter: Filter | null;
   onFilter: (filter: Filter) => void;
   folders: FolderEntry[];
@@ -43,6 +30,9 @@ type Props = {
   onOpenSession: (id: string) => void;
   onReconnect: (id: string) => void;
   onDismissSession: (id: string) => void;
+  trashCount: number;
+  trashActive: boolean;
+  onTrash: () => void;
   sync: SyncState & { syncNow: () => void };
   autoLockSecs: number;
   settingsActive: boolean;
@@ -50,74 +40,65 @@ type Props = {
   onLock: () => void;
 };
 
-function serverHost(url: string | null): string {
-  if (!url) return "";
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
+/** What the Rust core says when the server cannot be reached. */
+const OFFLINE = "could not reach the sync server";
 
 function pendingLabel(count: number): string {
-  return count === 1 ? "1 change waiting to sync" : `${count} changes waiting to sync`;
+  return count === 1 ? "1 change is waiting to sync." : `${count} changes are waiting to sync.`;
 }
 
 function blockedLabel(count: number): string {
-  return count === 1 ? "1 file couldn’t upload. Storage may be full." : `${count} files couldn’t upload. Storage may be full.`;
+  return `${count === 1 ? "1 file" : `${count} files`} couldn’t upload. Storage may be full.`;
 }
 
-function SyncSummary({ sync, now, onSettings }: { sync: Props["sync"]; now: number; onSettings: () => void }) {
+/** One quiet line while all is well, and a box when something needs to be known. */
+function SyncLine({ sync, now, onSettings }: { sync: Props["sync"]; now: number; onSettings: () => void }) {
   const { status, error, syncing, lastSyncedAt, attachmentsBlocked } = sync;
   if (!status) return null;
 
   if (!status.configured) {
     return (
-      <button type="button" className="sync-card is-off" onClick={onSettings}>
-        <span className="sync-title">
-          <Icon name="cloudOff" size={16} />
-          Sync is off
-        </span>
-        <span className="sync-sub">Items stay on this device</span>
+      <button type="button" className="sync-line" title="Items stay on this device" onClick={onSettings}>
+        <Icon name="cloudOff" size={16} />
+        Sync is off
       </button>
     );
   }
 
+  const pending = status.pending_changes;
   if (error) {
     return (
-      <div className="sync-card is-error" role="status">
-        <span className="sync-title">
-          <Icon name="syncProblem" size={16} />
-          Can’t sync right now
+      <div className="sync-line is-warn" role="status">
+        <Icon name={error === OFFLINE ? "cloudOff" : "syncProblem"} size={16} />
+        <span>
+          {error === OFFLINE ? "Offline." : "Can’t sync right now."}{" "}
+          {pending > 0 ? pendingLabel(pending) : "Changes are kept on this device."}{" "}
+          <Button variant="link" onClick={sync.syncNow} disabled={syncing}>
+            {syncing ? "Trying…" : "Try again"}
+          </Button>
         </span>
-        <span className="sync-sub">
-          {status.pending_changes > 0
-            ? `${pendingLabel(status.pending_changes)}. They’re safe on this device.`
-            : "Changes are kept on this device until it reconnects."}
-        </span>
-        <Button variant="link" className="sync-retry" onClick={sync.syncNow} disabled={syncing}>
-          {syncing ? "Retrying…" : "Try again"}
-        </Button>
       </div>
     );
   }
-
-  const title = syncing
-    ? "Syncing…"
-    : lastSyncedAt
-      ? `Synced ${formatRelative(lastSyncedAt, new Date(now))}`
-      : "Sync is on";
+  if (attachmentsBlocked > 0) {
+    return (
+      <div className="sync-line is-warn" role="status">
+        <Icon name="syncProblem" size={16} />
+        {blockedLabel(attachmentsBlocked)}
+      </div>
+    );
+  }
   return (
-    <div className={`sync-card${attachmentsBlocked > 0 ? " is-warn" : ""}`} role="status">
-      <span className="sync-title">
-        <Icon name={syncing ? "sync" : "shieldCheck"} size={16} />
-        {title}
-      </span>
-      <span className="sync-sub mono">
-        {status.pending_changes > 0 ? pendingLabel(status.pending_changes) : serverHost(status.server_url)}
-      </span>
-      {attachmentsBlocked > 0 && <span className="sync-sub">{blockedLabel(attachmentsBlocked)}</span>}
-    </div>
+    <p className="sync-line" role="status">
+      <Icon name="sync" size={16} />
+      {syncing
+        ? "Syncing…"
+        : pending > 0
+          ? pendingLabel(pending)
+          : lastSyncedAt
+            ? `Synced ${formatRelative(lastSyncedAt, new Date(now))}`
+            : "Sync is on"}
+    </p>
   );
 }
 
@@ -128,12 +109,11 @@ type SessionListProps = Pick<
 
 function SessionList({ sessions, activeSessionId, now, onOpenSession, onReconnect, onDismissSession }: SessionListProps) {
   return (
-    <div className="nav-section">
-      <p className="nav-section-head nav-section-title" id="sidebar-sessions">
-        <Icon name="terminal" />
+    <div className="nav-group">
+      <p className="nav-head" id="sidebar-sessions">
         Open sessions
       </p>
-      <div role="group" aria-labelledby="sidebar-sessions" className="nav-children">
+      <div role="group" aria-labelledby="sidebar-sessions" className="nav-list">
         {sessions.map((session) =>
           session.status === "closed" ? (
             <div key={session.id} className="session-row is-closed">
@@ -184,7 +164,37 @@ function SessionList({ sessions, activeSessionId, now, onOpenSession, onReconnec
   );
 }
 
+type NavItemProps = {
+  icon: IconName;
+  label: string;
+  count?: number;
+  onClick: () => void;
+  /** A section or folder that narrows the list. */
+  pressed?: boolean;
+  /** A screen of its own. */
+  current?: boolean;
+};
+
+function NavItem({ icon, label, count, onClick, pressed, current }: NavItemProps) {
+  return (
+    <button
+      type="button"
+      className="nav-item"
+      aria-pressed={pressed}
+      aria-current={current ? "page" : undefined}
+      aria-label={count === undefined ? undefined : `${label}, ${count}`}
+      onClick={onClick}
+    >
+      <Icon name={icon} />
+      <span className="nav-label">{label}</span>
+      {count !== undefined && <span className="nav-count">{count}</span>}
+    </button>
+  );
+}
+
 export function Sidebar({
+  homeActive,
+  onHome,
   counts,
   filter,
   onFilter,
@@ -199,6 +209,9 @@ export function Sidebar({
   onOpenSession,
   onReconnect,
   onDismissSession,
+  trashCount,
+  trashActive,
+  onTrash,
   sync,
   autoLockSecs,
   settingsActive,
@@ -206,10 +219,13 @@ export function Sidebar({
   onLock,
 }: Props) {
   const now = useNow(15_000);
-  const [sectionsOpen, setSectionsOpen] = useState(true);
   const [addingFolder, setAddingFolder] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [folderError, setFolderError] = useState<string | null>(null);
+
+  const lockHint = `Locks itself after ${formatDuration(autoLockSecs)} idle${
+    sessions.some((session) => session.status !== "closed") ? " and ends open sessions" : ""
+  }`;
 
   function stopAddingFolder() {
     setAddingFolder(false);
@@ -235,154 +251,93 @@ export function Sidebar({
 
   return (
     <nav className="sidebar" aria-label="Vault">
-      <div className="sidebar-main">
-        <div className="nav-tree">
-          <div className={`nav-root${filter === "all" ? " is-selected" : ""}`}>
-            <button
-              type="button"
-              className="nav-toggle"
-              aria-expanded={sectionsOpen}
-              aria-label={sectionsOpen ? "Hide sections" : "Show sections"}
-              onClick={() => setSectionsOpen((open) => !open)}
-            >
-              <Icon name={sectionsOpen ? "chevronDown" : "chevronRight"} />
-            </button>
-            <button
-              type="button"
-              className="nav-root-button"
-              aria-pressed={filter === "all"}
-              aria-label={`All items, ${counts.all}`}
-              onClick={() => onFilter("all")}
-            >
-              <Icon name="all" className="nav-root-icon" />
-              <span className="nav-label">All items</span>
-              <span className="nav-count">{counts.all}</span>
-            </button>
-          </div>
-
-          {sectionsOpen && (
-            <div className="nav-children" role="group" aria-label="Sections">
-              {SECTIONS.map((section) => (
-                <button
-                  key={section.key}
-                  type="button"
-                  className="nav-item"
-                  aria-pressed={filter === section.key}
-                  aria-label={`${section.label}, ${counts[section.key]}`}
-                  onClick={() => onFilter(section.key)}
-                >
-                  <Icon name={section.icon} />
-                  <span className="nav-label">{section.label}</span>
-                  <span className="nav-count">{counts[section.key]}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="nav-section nav-folders">
-          <div className="nav-section-head">
-            <span className="nav-section-title">
-              <Icon name="folder" />
-              Folders
-            </span>
-            <span className="nav-section-actions">
-              <IconButton
-                icon="folderAdd"
-                label="Add folder"
-                size="small"
-                onClick={() => setAddingFolder(true)}
-              />
-              <IconButton
-                icon="tune"
-                label="Manage folders"
-                size="small"
-                iconSize={16}
-                disabled={folders.length === 0}
-                onClick={onManageFolders}
-              />
-            </span>
-          </div>
-
-          {addingFolder && (
-            <form className="folder-add" onSubmit={(event) => void submitFolder(event)}>
-              <input
-                className="input"
-                aria-label="Folder name"
-                placeholder="Folder name"
-                value={folderName}
-                autoFocus
-                onChange={(event) => setFolderName(event.target.value)}
-                onKeyDown={folderKeys}
-              />
-              <Button variant="primary" size="small" type="submit" disabled={!folderName.trim()}>
-                Add
-              </Button>
-              {folderError && (
-                <p className="error-text folder-add-error" role="alert">
-                  {folderError}
-                </p>
-              )}
-            </form>
-          )}
-
-          {folders.length > 0 ? (
-            <div className="nav-children" role="group" aria-label="Folders">
-              {folders.map((folder) => (
-                <button
-                  key={folder.id}
-                  type="button"
-                  className="nav-item"
-                  aria-pressed={activeFolderId === folder.id}
-                  aria-label={`${folder.name}, ${folderCounts[folder.id] ?? 0}`}
-                  onClick={() => onFolder(folder.id)}
-                >
-                  <Icon name="folder" />
-                  <span className="nav-label">{folder.name}</span>
-                  <span className="nav-count">{folderCounts[folder.id] ?? 0}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            !addingFolder && <p className="nav-empty">No folders yet</p>
-          )}
-        </div>
-
-        {sessions.length > 0 && (
-          <SessionList
-            sessions={sessions}
-            activeSessionId={activeSessionId}
-            now={now}
-            onOpenSession={onOpenSession}
-            onReconnect={onReconnect}
-            onDismissSession={onDismissSession}
+      <div className="nav-list">
+        <NavItem icon="home" label="Home" current={homeActive} onClick={onHome} />
+        {SECTIONS.map((section) => (
+          <NavItem
+            key={section.key}
+            icon={section.icon}
+            label={section.label}
+            count={counts[section.key]}
+            pressed={filter === section.key}
+            onClick={() => onFilter(section.key)}
           />
+        ))}
+      </div>
+
+      <div className="nav-group">
+        <div className="nav-head">
+          <span id="sidebar-folders">Folders</span>
+          <span className="nav-head-actions">
+            <IconButton icon="folderAdd" label="Add folder" onClick={() => setAddingFolder(true)} />
+            <IconButton icon="tune" label="Manage folders" disabled={folders.length === 0} onClick={onManageFolders} />
+          </span>
+        </div>
+
+        {addingFolder && (
+          <form className="folder-add" onSubmit={(event) => void submitFolder(event)}>
+            <input
+              className="input"
+              aria-label="Folder name"
+              placeholder="Folder name"
+              value={folderName}
+              autoFocus
+              onChange={(event) => setFolderName(event.target.value)}
+              onKeyDown={folderKeys}
+            />
+            <Button variant="primary" size="small" type="submit" disabled={!folderName.trim()}>
+              Add
+            </Button>
+            {folderError && (
+              <p className="error-text folder-add-error" role="alert">
+                {folderError}
+              </p>
+            )}
+          </form>
+        )}
+
+        {folders.length > 0 ? (
+          <div className="nav-list" role="group" aria-labelledby="sidebar-folders">
+            {folders.map((folder) => (
+              <NavItem
+                key={folder.id}
+                icon="folder"
+                label={folder.name}
+                count={folderCounts[folder.id] ?? 0}
+                pressed={activeFolderId === folder.id}
+                onClick={() => onFolder(folder.id)}
+              />
+            ))}
+          </div>
+        ) : (
+          !addingFolder && <p className="nav-empty">No folders yet</p>
         )}
       </div>
 
-      <div className="sidebar-foot">
-        <SyncSummary sync={sync} now={now} onSettings={onSettings} />
-        <div className="nav-list">
-          <button type="button" className="nav-item" onClick={onLock}>
-            <Icon name="lock" />
-            <span className="nav-label">Lock now</span>
-            <kbd>{shortcutLabel("L")}</kbd>
-          </button>
-          <p className="sidebar-caption">
-            {sessions.some((session) => session.status !== "closed")
-              ? `Locks after ${formatDuration(autoLockSecs)} idle and ends open sessions`
-              : `Locks itself after ${formatDuration(autoLockSecs)} idle`}
-          </p>
-          <button
-            type="button"
-            className="nav-item"
-            aria-current={settingsActive ? "page" : undefined}
-            onClick={onSettings}
-          >
-            <Icon name="settings" />
-            <span className="nav-label">Settings</span>
-          </button>
-        </div>
+      {sessions.length > 0 && (
+        <SessionList
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          now={now}
+          onOpenSession={onOpenSession}
+          onReconnect={onReconnect}
+          onDismissSession={onDismissSession}
+        />
+      )}
+
+      <hr className="nav-rule" />
+      <div className="nav-list">
+        <NavItem icon="trash" label="Trash" count={trashCount} current={trashActive} onClick={onTrash} />
+      </div>
+
+      <div className="nav-list sidebar-foot">
+        <SyncLine sync={sync} now={now} onSettings={onSettings} />
+        <button type="button" className="nav-item" title={lockHint} onClick={onLock}>
+          <Icon name="lock" />
+          <span className="nav-label">Lock now</span>
+          <kbd>{shortcutLabel("L")}</kbd>
+        </button>
+        <NavItem icon="settings" label="Settings" current={settingsActive} onClick={onSettings} />
       </div>
     </nav>
   );

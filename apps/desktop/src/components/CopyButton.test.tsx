@@ -12,14 +12,4 @@ describe("CopyButton", () => {
     fireEvent.click(button);
     expect(onCopy).toHaveBeenCalledTimes(1);
   });
-
-  it("shows it worked for a moment after copying", () => {
-    const { rerender, container } = render(<CopyButton label="username" onCopy={() => {}} />);
-    const before = container.querySelector("svg")?.innerHTML;
-    expect(screen.getByRole("button")).not.toHaveClass("is-done");
-
-    rerender(<CopyButton label="username" done onCopy={() => {}} />);
-    expect(screen.getByRole("button", { name: "Copy username" })).toHaveClass("is-done");
-    expect(container.querySelector("svg")?.innerHTML).not.toBe(before);
-  });
 });

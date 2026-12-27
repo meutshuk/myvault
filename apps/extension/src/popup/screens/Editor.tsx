@@ -1,11 +1,55 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { Button, Icon, PopupShell, ScreenHeader, SecretField, TextField } from "../../ui";
-import { suggestedSiteName } from "../activeTab";
 import { siteNameFor } from "../../background/siteName";
+import { Button, PopupShell, ScreenHeader } from "../../ui";
+import { hostOf, suggestedSiteName } from "../activeTab";
+import { AreaCell, FolderCell, SecretCell, TextCell, WebsitesCell } from "../fields";
 import { IpcError, describeError, send, type IndexEntry } from "../ipc";
 import { splitExpiry, strengthLabel } from "../items";
-import type { Kind } from "./NewItem";
+import { useReportUnsaved } from "../unsaved";
+import type { Kind } from "./Vault";
+
+type Form = {
+  name: string;
+  folder_id: string;
+  username: string;
+  password: string;
+  totp: string;
+  /** One line each, always at least one. */
+  urls: string[];
+  notes: string;
+  cardholder_name: string;
+  number: string;
+  expiry: string;
+  code: string;
+  content: string;
+};
+
+const EMPTY: Form = {
+  name: "", folder_id: "", username: "", password: "", totp: "", urls: [""], notes: "",
+  cardholder_name: "", number: "", expiry: "", code: "", content: "",
+};
+
+const TITLES: Record<Kind, string> = { login: "login", card: "credit card", note: "secure note" };
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+function formOf(item: Record<string, unknown>): Form {
+  const urls = Array.isArray(item.urls) ? (item.urls as string[]) : [];
+  return {
+    name: text(item.name),
+    folder_id: text(item.folder_id),
+    username: text(item.username),
+    password: text(item.password),
+    totp: text(item.totp),
+    urls: urls.length > 0 ? urls : [""],
+    notes: text(item.notes),
+    cardholder_name: text(item.cardholder_name),
+    number: text(item.number),
+    expiry: text(item.exp_month) ? `${text(item.exp_month).padStart(2, "0")} / ${text(item.exp_year).slice(-2)}` : "",
+    code: text(item.code),
+    content: text(item.content),
+  };
+}
 
 type Props = {
   /** The item being changed, or null for a new one. */
@@ -16,97 +60,65 @@ type Props = {
   prefillUrl?: string;
   /** A password to start a new login with, from the generator. */
   prefillPassword?: string;
-  /** The page the popup was opened on, offered as "From active tab". */
+  /** The page the popup was opened on, offered as one more website. */
   tabUrl: string | null;
-  onBack: () => void;
-  onSaved: (id: string) => void;
+  onCancel: () => void;
+  onSaved: (id: string, name: string) => void | Promise<void>;
 };
 
-type Form = {
-  name: string;
-  folder_id: string;
-  username: string;
-  password: string;
-  totp: string;
-  url: string;
-  notes: string;
-  cardholder_name: string;
-  number: string;
-  expiry: string;
-  code: string;
-  content: string;
-};
-
-const EMPTY: Form = {
-  name: "", folder_id: "", username: "", password: "", totp: "", url: "", notes: "",
-  cardholder_name: "", number: "", expiry: "", code: "", content: "",
-};
-
-const TITLES: Record<Kind, string> = { login: "Login", card: "Card", note: "Secure Note" };
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-
-export function Editor({ id, kind, folders, prefillUrl, prefillPassword, tabUrl, onBack, onSaved }: Props) {
-  const [form, setForm] = useState<Form>(() => ({
-    ...EMPTY,
-    password: prefillPassword ?? "",
-    url: prefillUrl ?? "",
-    name: prefillUrl ? siteNameFor(prefillUrl) : "",
-  }));
-  const [otherUrls, setOtherUrls] = useState<string[]>([]);
-  const [loading, setLoading] = useState(id !== null);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [bits, setBits] = useState<number | null>(null);
-
-  // A new login for the open page starts named after its domain; once the page says what it
-  // calls itself, use that, unless the person has already typed a name of their own.
-  useEffect(() => {
-    if (id !== null || !prefillUrl) return;
-    const start = siteNameFor(prefillUrl);
-    let live = true;
-    void suggestedSiteName(prefillUrl).then((name) => {
-      if (live) setForm((current) => (current.name === start ? { ...current, name } : current));
-    });
-    return () => {
-      live = false;
-    };
-  }, [id, prefillUrl]);
+/** Makes a new item, or loads one and changes it. */
+export function Editor({ id, ...props }: Props) {
+  const [loaded, setLoaded] = useState<Form | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (id === null) return;
     let live = true;
     send<Record<string, unknown>>({ type: "view", id })
-      .then((item) => {
-        if (!live) return;
-        const urls = Array.isArray(item.urls) ? (item.urls as string[]) : [];
-        setOtherUrls(urls.slice(1));
-        setForm({
-          ...EMPTY,
-          name: text(item.name),
-          folder_id: text(item.folder_id),
-          username: text(item.username),
-          password: text(item.password),
-          totp: text(item.totp),
-          url: urls[0] ?? "",
-          notes: text(item.notes),
-          cardholder_name: text(item.cardholder_name),
-          number: text(item.number),
-          expiry: text(item.exp_month) ? `${text(item.exp_month)} / ${text(item.exp_year).slice(-2)}` : "",
-          code: text(item.code),
-          content: text(item.content),
-        });
-        setLoading(false);
-      })
-      .catch(() => {
-        if (live) {
-          setError(describeError("error"));
-          setLoading(false);
-        }
-      });
+      .then((item) => live && setLoaded(formOf(item)))
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
   }, [id]);
+
+  if (id === null) return <EditorForm id={null} opened={EMPTY} {...props} />;
+  if (loaded) return <EditorForm id={id} opened={loaded} {...props} />;
+  return (
+    <PopupShell header={<ScreenHeader title={`Edit ${TITLES[props.kind]}`} onBack={props.onCancel} />}>
+      {failed ? (
+        <p className="mv-note mv-note-error" role="alert">
+          This item could not be opened.
+        </p>
+      ) : (
+        <p className="mv-sub">Opening…</p>
+      )}
+    </PopupShell>
+  );
+}
+
+function EditorForm({ id, kind, opened, folders, prefillUrl, prefillPassword, tabUrl, onCancel, onSaved }: Props & { opened: Form }) {
+  // What the editor starts with counts as saved, except a password the generator just made.
+  const [start] = useState<Form>(() => (prefillUrl ? { ...opened, urls: [prefillUrl] } : opened));
+  const [form, setForm] = useState<Form>(() => ({ ...start, password: prefillPassword ?? start.password }));
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [suggested, setSuggested] = useState(() => (prefillUrl ? siteNameFor(prefillUrl) : start.name));
+  const [error, setError] = useState<string | null>(null);
+  const [totpError, setTotpError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [bits, setBits] = useState<number | null>(null);
+  const name = typedName ?? suggested;
+
+  // A new login for the open page starts named after its domain; once the page says what it
+  // calls itself, that is used, unless the person has already typed a name of their own.
+  useEffect(() => {
+    if (id !== null || !prefillUrl) return;
+    let live = true;
+    void suggestedSiteName(prefillUrl).then((found) => live && setSuggested(found));
+    return () => {
+      live = false;
+    };
+  }, [id, prefillUrl]);
 
   useEffect(() => {
     if (kind !== "login" || !form.password) return;
@@ -119,7 +131,7 @@ export function Editor({ id, kind, folders, prefillUrl, prefillPassword, tabUrl,
     };
   }, [kind, form.password]);
 
-  const set = (key: keyof Form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const set = <K extends keyof Form>(key: K) => (value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   async function generate() {
     const result = await send<{ password: string }>({
@@ -130,32 +142,29 @@ export function Editor({ id, kind, folders, prefillUrl, prefillPassword, tabUrl,
   }
 
   function fieldsToSave(totp: string): Record<string, unknown> {
-    const folder_id = form.folder_id || null;
+    const shared = { name: name.trim(), folder_id: form.folder_id || null };
     if (kind === "login") {
-      const first = form.url.trim();
-      return {
-        type: "login", name: form.name.trim(), folder_id, username: form.username, password: form.password,
-        urls: first ? [first, ...otherUrls] : otherUrls, notes: form.notes, totp,
-      };
+      const urls = form.urls.map((url) => url.trim()).filter(Boolean);
+      return { type: "login", ...shared, username: form.username, password: form.password, urls, notes: form.notes, totp };
     }
     if (kind === "card") {
       return {
-        type: "card", name: form.name.trim(), folder_id, cardholder_name: form.cardholder_name,
+        type: "card", ...shared, cardholder_name: form.cardholder_name,
         number: form.number, ...splitExpiry(form.expiry), code: form.code, notes: form.notes,
       };
     }
-    return { type: "note", name: form.name.trim(), folder_id, content: form.content };
+    return { type: "note", ...shared, content: form.content };
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-    if (!form.name.trim()) {
+  async function save(): Promise<boolean> {
+    if (saving) return false;
+    setError(null);
+    setTotpError(null);
+    if (!name.trim()) {
       setError("Give this item a name.");
-      return;
+      return false;
     }
     setSaving(true);
-    setError(null);
     try {
       let totp = "";
       if (kind === "login" && form.totp.trim()) {
@@ -164,132 +173,116 @@ export function Editor({ id, kind, folders, prefillUrl, prefillPassword, tabUrl,
       const fields = fieldsToSave(totp);
       if (id === null) {
         const created = await send<{ id: string }>({ type: "create", fields });
-        onSaved(created.id);
+        await onSaved(created.id, name.trim());
       } else {
         const edit = { ...fields };
         delete edit.type; // an item never changes its kind
         await send({ type: "update", id, edit });
-        onSaved(id);
+        await onSaved(id, name.trim());
       }
+      return true;
     } catch (failure) {
-      setError(describeError(failure instanceof IpcError ? failure.code : "error"));
+      const code = failure instanceof IpcError ? failure.code : "error";
+      if (code === "invalid_totp") setTotpError(describeError(code));
+      else setError(describeError(code));
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
-  const title = `${id === null ? "New" : "Edit"} ${TITLES[kind]}`;
-  const folderSelect = (
-    <label className="mv-field">
-      <span className="mv-field-label">Vault folder</span>
-      <select className="mv-select mv-select-wide" value={form.folder_id} onChange={(event) => set("folder_id")(event.target.value)}>
-        <option value="">No folder</option>
-        {folders.map((folder) => (
-          <option key={folder.id} value={folder.id}>
-            {folder.name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+  const changed = JSON.stringify(form) !== JSON.stringify(start) || (typedName !== null && typedName !== start.name);
+  useReportUnsaved({ dirty: changed, name, save });
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void save();
+  }
+
+  // Escape closes the whole popup by default, and with it everything typed here.
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    onCancel();
+  }
+
+  const host = tabUrl ? hostOf(tabUrl) : null;
+  const offered = tabUrl && !form.urls.some((url) => hostOf(url.trim()) === host) ? { url: tabUrl, name: `Add ${host}` } : null;
 
   return (
-    <PopupShell
-      header={
-        <ScreenHeader
-          title={title}
-          onBack={onBack}
-          action={
-            <Button compact icon="check" type="submit" form="mv-editor" disabled={saving || loading}>
-              {saving ? "Saving…" : "Save"}
-            </Button>
-          }
-        />
-      }
-    >
-      {loading ? (
-        <p className="mv-sub">Opening…</p>
-      ) : (
-        <form id="mv-editor" className="mv-stack" onSubmit={submit} noValidate>
-          <div className="mv-card mv-stack">
-            <TextField label={kind === "card" ? "Card label" : "Item name"} value={form.name} onChange={set("name")} placeholder={kind === "card" ? "e.g. Corporate Visa" : "e.g. GitHub, AWS Console"} autoFocus />
-            {folderSelect}
-          </div>
+    <form className="mv-popup" onSubmit={submit} onKeyDown={onKeyDown} noValidate>
+      <header className="mv-header mv-editorbar">
+        <Button variant="secondary" compact onClick={onCancel}>
+          Cancel
+        </Button>
+        <h1 className="mv-screen-title">
+          {id === null ? "New" : "Edit"} {TITLES[kind]}
+        </h1>
+        <Button compact type="submit" disabled={saving}>
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      </header>
+      <main className="mv-body">
+        {error ? (
+          <p className="mv-note mv-note-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="mv-card mv-cells">
+          <TextCell label="Name" heading placeholder="Give it a name" value={name} onChange={setTypedName} autoFocus={id === null} />
+        </div>
 
+        <div className="mv-card mv-cells">
           {kind === "login" ? (
             <>
-              <div className="mv-card mv-stack">
-                <TextField label="Username or email" value={form.username} onChange={set("username")} autoComplete="off" spellCheck={false} />
-                <SecretField
-                  label="Password"
-                  value={form.password}
-                  onChange={set("password")}
-                  autoComplete="new-password"
-                  labelAction={
-                    <button type="button" className="mv-link-inline" onClick={generate}>
-                      <Icon name="generate" size={13} /> Generate
-                    </button>
-                  }
-                  hint={form.password && bits !== null ? `Strength: ${strengthLabel(bits)}` : undefined}
-                />
-                <TextField label="2FA secret key (TOTP)" value={form.totp} onChange={set("totp")} placeholder="JBSWY3DPEHPK3PXP" mono spellCheck={false} autoComplete="off" />
-              </div>
-              <div className="mv-card mv-stack">
-                <TextField
-                  label="Website URL"
-                  value={form.url}
-                  onChange={set("url")}
-                  type="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  labelAction={
-                    tabUrl && form.url !== tabUrl ? (
-                      <button type="button" className="mv-link-inline" onClick={() => set("url")(tabUrl)}>
-                        From active tab
-                      </button>
-                    ) : null
-                  }
-                />
-              </div>
+              <TextCell label="Email or username" placeholder="you@example.com" value={form.username} onChange={set("username")} />
+              <SecretCell
+                label="Password"
+                noun="password"
+                autoComplete="new-password"
+                placeholder="Enter or generate one"
+                value={form.password}
+                onChange={set("password")}
+                hint={form.password && bits !== null ? `Strength: ${strengthLabel(bits)}` : undefined}
+              >
+                <Button variant="secondary" compact icon="generate" aria-label="Generate password" onClick={() => void generate()}>
+                  Generate
+                </Button>
+              </SecretCell>
+              <SecretCell
+                label="2FA secret key or otpauth:// link"
+                noun="2FA secret"
+                placeholder="Paste the secret key or link"
+                value={form.totp}
+                onChange={(value) => {
+                  set("totp")(value);
+                  setTotpError(null);
+                }}
+                error={totpError ?? undefined}
+              />
+              <WebsitesCell urls={form.urls} onChange={set("urls")} suggestion={offered} />
             </>
           ) : null}
 
           {kind === "card" ? (
-            <div className="mv-card mv-stack">
-              <TextField label="Cardholder name" value={form.cardholder_name} onChange={set("cardholder_name")} autoComplete="off" />
-              <SecretField label="Card number" value={form.number} onChange={set("number")} autoComplete="off" icon="lock" placeholder="4532 •••• •••• 4821" inputMode="numeric" />
-              <div className="mv-two">
-                <TextField label="Expiration" value={form.expiry} onChange={set("expiry")} placeholder="08 / 28" inputMode="numeric" autoComplete="off" mono />
-                <SecretField label="Security code" value={form.code} onChange={set("code")} autoComplete="off" icon="lock" placeholder="•••" />
+            <>
+              <TextCell label="Cardholder name" placeholder="Name on the card" value={form.cardholder_name} onChange={set("cardholder_name")} />
+              <SecretCell label="Card number" noun="card number" placeholder="1234 5678 9012 3456" inputMode="numeric" value={form.number} onChange={set("number")} />
+              <div className="mv-cells-two">
+                <TextCell label="Expiry" mono placeholder="MM / YY" inputMode="numeric" value={form.expiry} onChange={set("expiry")} />
+                <SecretCell label="CVV" noun="CVV" placeholder="123" inputMode="numeric" value={form.code} onChange={set("code")} />
               </div>
-            </div>
+            </>
           ) : null}
 
           {kind === "note" ? (
-            <div className="mv-card mv-stack">
-              <label className="mv-field">
-                <span className="mv-field-label">Note</span>
-                <textarea className="mv-textarea" rows={7} value={form.content} onChange={(event) => set("content")(event.target.value)} />
-              </label>
-            </div>
-          ) : null}
-
-          {kind !== "note" ? (
-            <div className="mv-card mv-stack">
-              <label className="mv-field">
-                <span className="mv-field-label">Notes</span>
-                <textarea className="mv-textarea" rows={3} value={form.notes} onChange={(event) => set("notes")(event.target.value)} />
-              </label>
-            </div>
-          ) : null}
-
-          {error ? (
-            <p className="mv-note mv-note-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </form>
-      )}
-    </PopupShell>
+            <AreaCell label="Note" mono rows={9} placeholder="Write recovery codes or anything private…" value={form.content} onChange={set("content")} />
+          ) : (
+            <AreaCell label="Note" rows={3} placeholder="Anything else to remember" value={form.notes} onChange={set("notes")} />
+          )}
+          <FolderCell folders={folders} value={form.folder_id} onChange={set("folder_id")} />
+        </div>
+      </main>
+    </form>
   );
 }

@@ -114,7 +114,8 @@ trust travels with the host when sync lands. The server sees none of these field
 - Every command that touches vault data requires an unlocked vault; the core
   re-checks lock state per call, independent of UI state.
 - Secrets reach React only for display (`item_get`). Clipboard writes bypass the
-  webview entirely (`item_copy_field` handled in Rust).
+  webview entirely (`item_copy_field` handled in Rust), from an item and from its row in the list.
+- `item_open_website` takes an item id and the position of a saved website, never an address.
 - Terminal data flows as events; terminal sessions are terminated on vault lock.
 
 ## SSH session flow

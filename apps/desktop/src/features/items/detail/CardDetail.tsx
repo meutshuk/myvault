@@ -4,13 +4,13 @@ import { IconButton } from "../../../components/Button";
 import type { CardItem } from "../../../lib/ipc";
 import { formatExpiry, groupNumber, maskNumber } from "../cardFields";
 import { FieldCard, ValueRow } from "../../../components/ItemParts";
-import type { CopyControls } from "./copy";
+import type { CopyButtonFor } from "./copy";
 import { NoteBlock } from "./parts";
 
 /** The card values that stay hidden until asked for. */
 type CardSecret = "number" | "code" | "pin";
 
-type Props = { item: CardItem; copy: CopyControls };
+type Props = { item: CardItem; copy: CopyButtonFor };
 
 export function CardDetail({ item, copy }: Props) {
   const [revealed, setRevealed] = useState<ReadonlySet<CardSecret>>(new Set());
@@ -39,7 +39,7 @@ export function CardDetail({ item, copy }: Props) {
                 aria-pressed={visible}
                 onClick={() => toggle(field)}
               />
-              {copy.button(field, label.toLowerCase())}
+              {copy(field)}
             </>
           ) : undefined
         }
@@ -62,7 +62,7 @@ export function CardDetail({ item, copy }: Props) {
       <FieldCard>
         <ValueRow
           label="Cardholder name"
-          actions={item.cardholder_name ? copy.button("cardholder_name", "cardholder name") : undefined}
+          actions={item.cardholder_name ? copy("cardholder_name") : undefined}
         >
           {item.cardholder_name || <span className="muted">Not set</span>}
         </ValueRow>
@@ -74,7 +74,7 @@ export function CardDetail({ item, copy }: Props) {
         {secretRow("pin", "PIN", item.pin, "•".repeat(Math.min(item.pin.length, 12)), item.pin)}
       </FieldCard>
 
-      {item.notes && <NoteBlock text={item.notes} />}
+      {item.notes && <NoteBlock text={item.notes} copy={copy("notes")} />}
     </>
   );
 }

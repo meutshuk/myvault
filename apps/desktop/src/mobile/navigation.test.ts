@@ -1,20 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import { canGoBack, initialNav, navReducer, rootOf, settingsRoute, settingsSectionOf, type NavState } from "./navigation";
+import {
+  canGoBack,
+  EDITOR_ROUTE,
+  initialNav,
+  navReducer,
+  rootOf,
+  settingsRoute,
+  settingsSectionOf,
+  TRASH_ROUTE,
+  type NavState,
+} from "./navigation";
 
 const detail = { id: "item:1", title: "AWS Root Console" };
 
 describe("navReducer", () => {
-  it("starts on the vault tab at its root", () => {
+  it("starts on Home at its root", () => {
     const state = initialNav();
-    expect(state.tab).toBe("vault");
-    expect(state.stack).toEqual([rootOf("vault")]);
+    expect(state.tab).toBe("home");
+    expect(state.stack).toEqual([rootOf("home")]);
     expect(canGoBack(state)).toBe(false);
   });
 
   it("pushes a screen on top of the tab root", () => {
     const state = navReducer(initialNav(), { type: "push", route: detail });
-    expect(state.stack).toEqual([rootOf("vault"), detail]);
+    expect(state.stack).toEqual([rootOf("home"), detail]);
     expect(canGoBack(state)).toBe(true);
   });
 
@@ -22,9 +32,9 @@ describe("navReducer", () => {
     let state = navReducer(initialNav(), { type: "push", route: detail });
     state = navReducer(state, { type: "push", route: { id: "edit", title: "Edit" } });
     state = navReducer(state, { type: "back" });
-    expect(state.stack).toEqual([rootOf("vault"), detail]);
+    expect(state.stack).toEqual([rootOf("home"), detail]);
     state = navReducer(state, { type: "back" });
-    expect(state.stack).toEqual([rootOf("vault")]);
+    expect(state.stack).toEqual([rootOf("home")]);
   });
 
   it("goes home from another tab, and stays put on home", () => {
@@ -54,11 +64,22 @@ describe("navReducer", () => {
   });
 
   it("replaces everything above the root when showing screens", () => {
-    let state = navReducer(initialNav(), { type: "push", route: { id: "new-item", title: "New item" } });
-    state = navReducer(state, { type: "push", route: { id: "editor", title: "New login" } });
+    let state = navReducer(initialNav(), { type: "push", route: TRASH_ROUTE });
+    state = navReducer(state, { type: "push", route: EDITOR_ROUTE });
     state = navReducer(state, { type: "show", routes: [detail] });
-    expect(state.stack).toEqual([rootOf("vault"), detail]);
-    expect(navReducer(state, { type: "back" }).stack).toEqual([rootOf("vault")]);
+    expect(state.stack).toEqual([rootOf("home"), detail]);
+    expect(navReducer(state, { type: "back" }).stack).toEqual([rootOf("home")]);
+  });
+
+  it("shows screens on another tab, whose root is under them", () => {
+    const state = navReducer(initialNav(), { type: "show", routes: [detail], tab: "ssh" });
+    expect(state).toEqual({ tab: "ssh", stack: [rootOf("ssh"), detail] });
+  });
+
+  it("closes a screen only while it is in front", () => {
+    const state = navReducer(initialNav(), { type: "push", route: detail });
+    expect(navReducer(state, { type: "close", id: "item:2" })).toBe(state);
+    expect(navReducer(state, { type: "close", id: detail.id }).stack).toEqual([rootOf("home")]);
   });
 
   it("round-trips a settings section through its route", () => {
@@ -88,6 +109,6 @@ describe("session routes", () => {
     state = navReducer(state, { type: "back" });
     expect(state.stack).toEqual([rootOf("ssh")]);
     state = navReducer(state, { type: "back" });
-    expect(state.tab).toBe("vault");
+    expect(state.tab).toBe("home");
   });
 });

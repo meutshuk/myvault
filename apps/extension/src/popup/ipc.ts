@@ -3,11 +3,12 @@
 import { browser } from "wxt/browser";
 
 import type { IndexEntry } from "../background/index";
+import type { TrashEntry } from "../background/items";
 import type { ExtensionMessage, Reply } from "../background/messages";
 import type { Settings } from "../background/settings";
 import type { SyncReport, SyncStatus } from "../background/sync";
 
-export type { IndexEntry, Settings, SyncReport, SyncStatus };
+export type { IndexEntry, Settings, SyncReport, SyncStatus, TrashEntry };
 
 export type VaultState = "signed_out" | "locked" | "unlocked";
 export type Status = { state: VaultState; email: string | null; sync: SyncStatus };

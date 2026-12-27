@@ -26,6 +26,7 @@ mod sync_attachments;
 pub(crate) mod test_support;
 pub mod trash;
 pub mod update;
+pub mod website;
 
 #[tauri::command]
 pub fn vault_status(state: State<AppState>) -> Result<VaultStatus> {
@@ -102,14 +103,6 @@ pub fn item_save(
 }
 
 #[tauri::command]
-pub fn item_delete(state: State<AppState>, id: String) -> Result<()> {
-    state.touch();
-    let conn = state.db();
-    let session = state.vault();
-    vault::delete_item(&conn, &session, &id)
-}
-
-#[tauri::command]
 pub fn item_set_favorite(state: State<AppState>, id: String, favorite: bool) -> Result<()> {
     state.touch();
     let conn = state.db();
@@ -163,8 +156,11 @@ pub fn item_copy_field(
     let clear_after = Duration::from_secs(state.settings().clipboard_clear_secs);
     let conn = state.db();
     let session = state.vault();
-    let payload = vault::get_item(&conn, &session, &id)?;
+    let payload = vault::get_live_item(&conn, &session, &id)?;
     let value = Zeroizing::new(payload.copy_value(&field)?);
+    if value.is_empty() {
+        return Err(crate::error::AppError::NothingToCopy);
+    }
     clipboard::copy_secret(&app, &value, clear_after)?;
     state.touch();
     Ok(())

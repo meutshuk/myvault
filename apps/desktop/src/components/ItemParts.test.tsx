@@ -1,30 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { EditorBar, FavoriteButton, FieldCard, FolderCard, NoteCard, TitleCard, ValueRow } from "./ItemParts";
-
-describe("FavoriteButton", () => {
-  it("offers to add, and reflects that it is not a favourite", () => {
-    render(<FavoriteButton favorite={false} onToggle={() => {}} />);
-    expect(screen.getByRole("button", { name: "Add to favorites" })).toHaveAttribute("aria-pressed", "false");
-  });
-
-  it("offers to remove when it is one, and toggles on click", () => {
-    const onToggle = vi.fn();
-    render(<FavoriteButton favorite onToggle={onToggle} />);
-    const star = screen.getByRole("button", { name: "Remove from favorites" });
-    expect(star).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(star);
-    expect(onToggle).toHaveBeenCalledTimes(1);
-  });
-
-  it("does nothing while disabled", () => {
-    const onToggle = vi.fn();
-    render(<FavoriteButton favorite={false} onToggle={onToggle} disabled />);
-    fireEvent.click(screen.getByRole("button"));
-    expect(onToggle).not.toHaveBeenCalled();
-  });
-});
+import { EditorBar, FieldCard, FolderField, NameCard, NoteField, ValueRow } from "./ItemParts";
 
 describe("FieldCard and ValueRow", () => {
   it("shows a value under its label, with the actions beside it only when there are some", () => {
@@ -61,75 +38,78 @@ describe("FieldCard and ValueRow", () => {
 
 describe("EditorBar", () => {
   function setup(props: Partial<Parameters<typeof EditorBar>[0]> = {}) {
-    const handlers = { onCancel: vi.fn(), onToggleFavorite: vi.fn() };
+    const onCancel = vi.fn();
     render(
       <form>
-        <EditorBar submitLabel="Save changes" busy={false} favorite={false} {...handlers} {...props} />
+        <EditorBar title="Edit login" busy={false} onCancel={onCancel} {...props} />
       </form>,
     );
-    return handlers;
+    return onCancel;
   }
 
+  it("names what is being edited as the screen's heading", () => {
+    setup();
+    expect(screen.getByRole("heading", { name: "Edit login", level: 1 })).toBeInTheDocument();
+  });
+
   it("cancels without submitting the form", () => {
-    const { onCancel } = setup();
+    const onCancel = setup();
     const cancel = screen.getByRole("button", { name: "Cancel" });
     expect(cancel).toHaveAttribute("type", "button");
     fireEvent.click(cancel);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("submits with the label it was given, and is disabled while busy", () => {
+  it("submits the form with Save, or with the label it was given", () => {
     setup();
-    expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute("type", "submit");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("type", "submit");
+    setup({ submitLabel: "Generate key" });
+    expect(screen.getByRole("button", { name: "Generate key" })).toHaveAttribute("type", "submit");
   });
 
   it("cannot be submitted a second time while saving", () => {
     setup({ busy: true });
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  });
-
-  it("toggles the favourite from the bar", () => {
-    const { onToggleFavorite } = setup({ favorite: true });
-    fireEvent.click(screen.getByRole("button", { name: "Remove from favorites" }));
-    expect(onToggleFavorite).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 });
 
-describe("TitleCard", () => {
-  it("is labelled with the kind of item and suggests an untitled one", () => {
-    render(<TitleCard id="t" kind="Login" value="" onChange={() => {}} />);
-    expect(screen.getByLabelText("Title (Login)")).toHaveAttribute("placeholder", "Untitled login");
-  });
-
-  it("reports what is typed", () => {
+describe("NameCard", () => {
+  it("is a labelled field that reports what is typed", () => {
     const onChange = vi.fn();
-    render(<TitleCard id="t" kind="Login" value="AWS" onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText("Title (Login)"), { target: { value: "AWS Root" } });
+    render(<NameCard id="t" value="AWS" onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "AWS Root" } });
     expect(onChange).toHaveBeenCalledWith("AWS Root");
   });
+
+  it("takes the focus only when asked, so editing an item does not start in its name", () => {
+    const { rerender } = render(<NameCard key="a" id="t" value="" onChange={() => {}} />);
+    expect(screen.getByLabelText("Name")).not.toHaveFocus();
+    rerender(<NameCard key="b" id="t" value="" onChange={() => {}} autoFocus />);
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+  });
 });
 
-describe("FolderCard", () => {
+describe("FolderField", () => {
   const folders = [
     { id: "f1", name: "Home" },
     { id: "f2", name: "Work" },
   ];
 
   it("lists No folder and every folder, with the item's folder chosen", () => {
-    render(<FolderCard folders={folders} value="f2" onChange={() => {}} />);
+    render(<FolderField folders={folders} value="f2" onChange={() => {}} />);
     const select = screen.getByLabelText("Folder") as HTMLSelectElement;
     expect([...select.options].map((option) => option.text)).toEqual(["No folder", "Home", "Work"]);
     expect(select.value).toBe("f2");
   });
 
   it("reads a folder that no longer exists as No folder", () => {
-    render(<FolderCard folders={folders} value="gone" onChange={() => {}} />);
+    render(<FolderField folders={folders} value="gone" onChange={() => {}} />);
     expect((screen.getByLabelText("Folder") as HTMLSelectElement).value).toBe("");
   });
 
   it("reports the folder id, or null for No folder", () => {
     const onChange = vi.fn();
-    render(<FolderCard folders={folders} value="f1" onChange={onChange} />);
+    render(<FolderField folders={folders} value="f1" onChange={onChange} />);
     const select = screen.getByLabelText("Folder");
     fireEvent.change(select, { target: { value: "f2" } });
     expect(onChange).toHaveBeenLastCalledWith("f2");
@@ -138,18 +118,18 @@ describe("FolderCard", () => {
   });
 });
 
-describe("NoteCard", () => {
+describe("NoteField", () => {
   it("is a labelled text area that reports what is typed", () => {
     const onChange = vi.fn();
-    render(<NoteCard id="n" value="" onChange={onChange} />);
+    render(<NoteField id="n" value="" onChange={onChange} />);
     const note = screen.getByLabelText("Note");
     expect(note.tagName).toBe("TEXTAREA");
     fireEvent.change(note, { target: { value: "Rotate in May" } });
     expect(onChange).toHaveBeenCalledWith("Rotate in May");
   });
 
-  it("can carry its own label and hint", () => {
-    render(<NoteCard id="n" label="Comment" placeholder="Anything else" value="" onChange={() => {}} />);
-    expect(screen.getByLabelText("Comment")).toHaveAttribute("placeholder", "Anything else");
+  it("can carry its own hint", () => {
+    render(<NoteField id="n" placeholder="Owner, purpose" value="" onChange={() => {}} />);
+    expect(screen.getByLabelText("Note")).toHaveAttribute("placeholder", "Owner, purpose");
   });
 });

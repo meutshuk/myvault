@@ -1,6 +1,10 @@
 /* Attachments card */
 
-/* Attachments */
+.attachment-title {
+  flex: 1;
+  min-width: 0;
+}
+
 .attachment-list {
   align-self: stretch;
   display: flex;
@@ -9,7 +13,7 @@
   padding: 0;
   list-style: none;
   border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
 }
 
 .attachment-row {
@@ -22,7 +26,7 @@
 }
 
 .attachment-row + .attachment-row {
-  border-top: 1px solid var(--outline-variant);
+  border-top: 1px solid var(--surface-container-highest);
 }
 
 /* The buttons drop below the name when the pane is too narrow to fit both. */

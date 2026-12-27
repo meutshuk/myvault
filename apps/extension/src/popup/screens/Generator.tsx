@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { Button, Icon } from "../../ui";
-import { copyText } from "../clipboard";
+import { Button, Secret } from "../../ui";
 import { send } from "../ipc";
 import { strengthLabel } from "../items";
+import { useCopyValue } from "../useCopy";
 
 type Options = { length: number; uppercase: boolean; lowercase: boolean; digits: boolean; symbols: boolean };
 
@@ -17,7 +17,7 @@ const SETS: { key: "uppercase" | "lowercase" | "digits" | "symbols"; label: stri
 export function Generator({ onSave }: { onSave: (password: string) => void }) {
   const [options, setOptions] = useState<Options>({ length: 18, uppercase: true, lowercase: true, digits: true, symbols: true });
   const [result, setResult] = useState<{ password: string; bits: number } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const copy = useCopyValue();
   const [round, setRound] = useState(0);
 
   useEffect(() => {
@@ -32,13 +32,6 @@ export function Generator({ onSave }: { onSave: (password: string) => void }) {
 
   const regenerate = useCallback(() => setRound((n) => n + 1), []);
 
-  async function copy() {
-    if (result && (await copyText(result.password))) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
-  }
-
   function toggle(key: (typeof SETS)[number]["key"]) {
     setOptions((current) => {
       const next = { ...current, [key]: !current[key] };
@@ -50,29 +43,27 @@ export function Generator({ onSave }: { onSave: (password: string) => void }) {
   return (
     <>
       <section className="mv-card mv-stack" aria-label="Generated password">
-        <div className="mv-section-head">
-          <span>Generated password</span>
-          {result ? <span className="mv-tag">{strengthLabel(result.bits)} · {Math.round(result.bits)} bits</span> : null}
-        </div>
         <output className="mv-generated mono" aria-live="polite">
-          {result?.password ?? "…"}
+          {result ? <Secret value={result.password} /> : "…"}
         </output>
-        <div className="mv-chips">
-          <Button variant="secondary" icon={copied ? "check" : "copy"} onClick={copy} disabled={!result}>
-            {copied ? "Copied" : "Copy"}
+        {result ? (
+          <p className="mv-note">
+            {strengthLabel(result.bits)}, {result.password.length} characters
+          </p>
+        ) : null}
+        <div className="mv-acts">
+          <Button icon="copy" onClick={() => result && void copy("Password", result.password)} disabled={!result}>
+            Copy
           </Button>
           <Button variant="secondary" icon="generate" onClick={regenerate}>
-            Regenerate
+            New password
           </Button>
         </div>
       </section>
 
-      <section className="mv-card mv-stack" aria-label="Options">
-        <label className="mv-slider">
-          <span className="mv-section-head">
-            <span>Length</span>
-            <span className="mono">{options.length}</span>
-          </span>
+      <section className="mv-card mv-settings" aria-label="Options">
+        <label className="mv-check">
+          <span>Length</span>
           <input
             type="range"
             min={8}
@@ -81,20 +72,21 @@ export function Generator({ onSave }: { onSave: (password: string) => void }) {
             aria-label="Length"
             onChange={(event) => setOptions((current) => ({ ...current, length: Number(event.target.value) }))}
           />
+          <span className="mono">{options.length}</span>
         </label>
         {SETS.map((set) => (
           <label key={set.key} className="mv-check">
             <span>{set.label}</span>
-            <input type="checkbox" checked={options[set.key]} onChange={() => toggle(set.key)} />
+            <input type="checkbox" role="switch" className="mv-switch" checked={options[set.key]} onChange={() => toggle(set.key)} />
           </label>
         ))}
       </section>
 
-      <Button icon="plus" disabled={!result} onClick={() => result && onSave(result.password)}>
+      <Button variant="secondary" icon="plus" disabled={!result} onClick={() => result && onSave(result.password)}>
         Save as new login
       </Button>
       <p className="mv-note">
-        <Icon name="info" size={13} /> Passwords are made on this device and are not stored until you save them.
+        Passwords are made on this device and are not stored until you save them.
       </p>
     </>
   );

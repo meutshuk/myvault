@@ -5,14 +5,16 @@ import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Segmented } from "../../components/Segmented";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
+import { useReportUnsaved } from "../../lib/unsaved";
+import { EditorBar, FieldCard, FolderField, NameCard, NoteField } from "../../components/ItemParts";
 import "./ssh-forms.css";
 
 type Props = {
   id: string | null;
   item: SshKeyItem | null;
   folders?: FolderEntry[];
-  onCreated: (id: string) => void;
+  /** A new key is stored as soon as it is made, so there is nothing left to save. */
+  onCreated: (id: string, name: string) => Promise<void> | void;
   onSave: (id: string | null, payload: ItemPayload) => Promise<void>;
   onCancel: () => void;
 };
@@ -26,7 +28,6 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
   const editing = item !== null;
   const [mode, setMode] = useState<"generate" | "import">("generate");
   const [name, setName] = useState(item?.name ?? "");
-  const [favorite, setFavorite] = useState(item?.favorite ?? false);
   const [folderId, setFolderId] = useState<string | null>(item?.folder_id ?? null);
   const [keyType, setKeyType] = useState("ssh-ed25519");
   const [privateKey, setPrivateKey] = useState("");
@@ -51,99 +52,58 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
     }
   }
 
-  function validateName(): boolean {
+  /** The key is created in the Rust core, so its folder is set afterwards. */
+  async function create() {
+    const summary =
+      mode === "generate"
+        ? await api.sshKeyGenerate(name.trim(), keyType)
+        : await api.sshKeyImport(name.trim(), privateKey, passphrase);
+    try {
+      if (folderId) await api.itemSetFolder(summary.id, folderId);
+    } catch {
+      // The key exists; its folder can be set again by editing it.
+    }
+    await onCreated(summary.id, name.trim());
+  }
+
+  async function save(): Promise<boolean> {
     if (name.trim().length === 0) {
       setError("Give this key a name.");
       return false;
     }
-    return true;
-  }
-
-  /** The key is created in the Rust core, so the star and folder are set on it afterwards. */
-  async function organiseNewKey(keyId: string) {
-    try {
-      if (favorite) await api.itemSetFavorite(keyId, true);
-      if (folderId) await api.itemSetFolder(keyId, folderId);
-    } catch {
-      // The key exists; the star and folder can be set again by editing it.
-    }
-  }
-
-  async function generate() {
-    if (!validateName()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const summary = await api.sshKeyGenerate(name.trim(), keyType);
-      await organiseNewKey(summary.id);
-      onCreated(summary.id);
-    } catch (err) {
-      setError(toMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function importKey() {
-    if (!validateName()) return;
-    if (privateKey.trim().length === 0) {
+    if (!item && mode === "import" && privateKey.trim().length === 0) {
       setError("Paste a private key or choose a key file to import.");
-      return;
+      return false;
     }
     setBusy(true);
     setError(null);
     try {
-      const summary = await api.sshKeyImport(name.trim(), privateKey, passphrase);
-      await organiseNewKey(summary.id);
-      onCreated(summary.id);
+      if (item) await onSave(id, { ...item, name: name.trim(), passphrase, notes, folder_id: folderId });
+      else await create();
+      return true;
     } catch (err) {
       setError(toMessage(err));
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function saveEdited(event: FormEvent) {
+  useReportUnsaved([name, folderId, privateKey, passphrase, notes], name, save);
+
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (!item || !validateName()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(id, {
-        ...item,
-        name: name.trim(),
-        passphrase,
-        notes,
-        favorite,
-        folder_id: folderId,
-      });
-    } catch (err) {
-      setError(toMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    void save();
   }
 
   if (editing) {
     const algorithm = item.public_key.trim().split(/\s+/)[0] || "Unknown";
     return (
-      <form className="pane editor" onSubmit={saveEdited}>
-        <h1 className="visually-hidden">Edit SSH key</h1>
-        <EditorBar
-          onCancel={onCancel}
-          submitLabel="Save changes"
-          busy={busy}
-          favorite={favorite}
-          onToggleFavorite={() => setFavorite((current) => !current)}
-        />
-        {error && (
-          <ErrorText>
-            {error}
-          </ErrorText>
-        )}
+      <form className="pane editor" onSubmit={submit}>
+        <EditorBar title="Edit SSH key" onCancel={onCancel} busy={busy} />
+        {error && <ErrorText>{error}</ErrorText>}
 
-        <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} />
-        <FolderCard folders={folders} value={folderId} onChange={setFolderId} />
+        <NameCard id="key-name" value={name} onChange={setName} />
 
         <FieldCard>
           <div className="field-cell">
@@ -176,38 +136,24 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
               onChange={(event) => setPassphrase(event.target.value)}
             />
           </div>
+          <NoteField id="key-notes" value={notes} onChange={setNotes} />
+          <FolderField folders={folders} value={folderId} onChange={setFolderId} />
         </FieldCard>
-
-        <NoteCard id="key-notes" label="Notes" value={notes} onChange={setNotes} />
       </form>
     );
   }
 
   return (
-    <form
-      className="pane editor"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (mode === "generate") void generate();
-        else void importKey();
-      }}
-    >
-      <h1 className="visually-hidden">New SSH key</h1>
+    <form className="pane editor" onSubmit={submit}>
       <EditorBar
+        title="New SSH key"
         onCancel={onCancel}
         submitLabel={mode === "generate" ? "Generate key" : "Import key"}
         busy={busy}
-        favorite={favorite}
-        onToggleFavorite={() => setFavorite((current) => !current)}
       />
-      {error && (
-        <ErrorText>
-          {error}
-        </ErrorText>
-      )}
+      {error && <ErrorText>{error}</ErrorText>}
 
-      <TitleCard id="key-name" kind="SSH key" value={name} onChange={setName} autoFocus />
-      <FolderCard folders={folders} value={folderId} onChange={setFolderId} />
+      <NameCard id="key-name" value={name} onChange={setName} autoFocus />
 
       <FieldCard>
         <div className="field-cell">
@@ -285,6 +231,7 @@ export function KeyForm({ id, item, folders = [], onCreated, onSave, onCancel }:
             </div>
           </>
         )}
+        <FolderField folders={folders} value={folderId} onChange={setFolderId} />
       </FieldCard>
     </form>
   );

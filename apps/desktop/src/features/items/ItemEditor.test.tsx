@@ -18,13 +18,13 @@ describe("ItemEditor", () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
 
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub" } });
     fireEvent.change(screen.getByLabelText(/email or username/i), { target: { value: "octocat" } });
     fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: "s3cret" } });
     fireEvent.change(screen.getByLabelText("Website 1"), { target: { value: "github.com" } });
     fireEvent.click(screen.getByRole("button", { name: /add website/i }));
     fireEvent.change(screen.getByLabelText("Website 2"), { target: { value: "gist.github.com" } });
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -45,9 +45,9 @@ describe("ItemEditor", () => {
     render(<ItemEditor id={null} item={null} initialType="note" onSave={onSave} onCancel={() => {}} />);
 
     expect(screen.getByRole("heading", { name: /new secure note/i })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "Recovery" } });
-    fireEvent.change(screen.getByLabelText(/encrypted note content/i), { target: { value: "abc-123" } });
-    fireEvent.click(screen.getByRole("button", { name: /create secure note/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Recovery" } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "abc-123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -57,12 +57,12 @@ describe("ItemEditor", () => {
     );
   });
 
-  it("requires a title", async () => {
+  it("requires a name", async () => {
     const onSave = vi.fn();
     render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
-    expect(await screen.findByText(/give this item a title/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/give this item a name/i)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -85,8 +85,45 @@ describe("ItemEditor", () => {
     );
 
     expect(screen.getByRole("heading", { name: /edit login/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith("item-7", expect.anything()));
+  });
+
+  it("lists every website of a login on its own line, and saves what is left without doubles", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const item: LoginItem = {
+      type: "login",
+      name: "Shop",
+      username: "",
+      password: "",
+      urls: ["shop.example.com", "account.shop.example.com", "shop.example.net"],
+      notes: "",
+    };
+    render(<ItemEditor id="l1" item={item} onSave={onSave} onCancel={() => {}} />);
+    expect(screen.getByLabelText("Website 1")).toHaveValue("shop.example.com");
+    expect(screen.getByLabelText("Website 3")).toHaveValue("shop.example.net");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove website 2" }));
+    expect(screen.getByLabelText("Website 2")).toHaveValue("shop.example.net");
+    fireEvent.click(screen.getByRole("button", { name: "Add website" }));
+    expect(screen.getByLabelText("Website 3")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("Website 3"), { target: { value: " shop.example.com " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        "l1",
+        expect.objectContaining({ urls: ["shop.example.com", "shop.example.net"] }),
+      ),
+    );
+  });
+
+  it("empties the only website line instead of taking it away", () => {
+    render(<ItemEditor id={null} item={null} onSave={vi.fn()} onCancel={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Remove website 1" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Website 1"), { target: { value: "example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove website 1" }));
+    expect(screen.getByLabelText("Website 1")).toHaveValue("");
   });
 
   it("removes an empty website row", () => {
@@ -121,11 +158,11 @@ describe("ItemEditor", () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
 
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub" } });
     fireEvent.change(screen.getByLabelText(/2fa secret key or otpauth/i), {
       target: { value: "  jbsw y3dp ehpk 3pxp " },
     });
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     // Tidying the secret is left to the Rust core; the field is only trimmed here.
     await vi.waitFor(() =>
@@ -136,8 +173,8 @@ describe("ItemEditor", () => {
   it("saves a login without a 2FA secret as an empty one", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(null, expect.objectContaining({ totp: "" })),
@@ -169,9 +206,9 @@ describe("ItemEditor", () => {
   it("explains next to the field when the 2FA secret is not usable", async () => {
     const onSave = vi.fn().mockRejectedValue("invalid 2FA secret");
     render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub" } });
     fireEvent.change(screen.getByLabelText(/2fa secret key or otpauth/i), { target: { value: "nope" } });
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/isn’t a usable 2fa secret/i);
@@ -190,28 +227,11 @@ describe("ItemEditor", () => {
   it("still shows other save errors at the top", async () => {
     const onSave = vi.fn().mockRejectedValue("vault is locked");
     render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/vault is locked/i);
     expect(screen.getByLabelText(/2fa secret key or otpauth/i)).toHaveAttribute("aria-invalid", "false");
-  });
-
-  it("saves the favorite flag chosen with the star", async () => {
-    const onSave = vi.fn().mockResolvedValue(undefined);
-    render(<ItemEditor id={null} item={null} onSave={onSave} onCancel={() => {}} />);
-
-    const star = screen.getByRole("button", { name: /add to favorites/i });
-    expect(star).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(star);
-    expect(screen.getByRole("button", { name: /remove from favorites/i })).toHaveAttribute("aria-pressed", "true");
-
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
-
-    await vi.waitFor(() =>
-      expect(onSave).toHaveBeenCalledWith(null, expect.objectContaining({ type: "login", favorite: true })),
-    );
   });
 
   it("files a new item in the chosen folder", async () => {
@@ -225,8 +245,8 @@ describe("ItemEditor", () => {
     const picker = screen.getByLabelText("Folder");
     expect(picker).toHaveValue("");
     fireEvent.change(picker, { target: { value: "f2" } });
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub" } });
-    fireEvent.click(screen.getByRole("button", { name: /create login/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(null, expect.objectContaining({ type: "login", folder_id: "f2" })),
@@ -253,7 +273,7 @@ describe("ItemEditor", () => {
 
     expect(screen.getByLabelText("Folder")).toHaveValue("f1");
     fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith("n1", expect.objectContaining({ type: "note", folder_id: null })),
@@ -282,9 +302,8 @@ describe("ItemEditor", () => {
     };
     render(<ItemEditor id="1" item={item} onSave={onSave} onCancel={() => {}} />);
 
-    expect(screen.getByRole("button", { name: /remove from favorites/i })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.change(screen.getByLabelText(/^title/i), { target: { value: "GitHub work" } });
-    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(

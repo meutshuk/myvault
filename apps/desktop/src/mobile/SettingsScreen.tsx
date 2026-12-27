@@ -1,4 +1,3 @@
-import { Button } from "../components/Button";
 import { Icon, type IconName } from "../components/Icon";
 import { ImpexPanel } from "../features/impex/ImpexPanel";
 import { SettingsPanel } from "../features/settings/SettingsPanel";
@@ -23,10 +22,9 @@ type Props = {
   onSaveSettings: (settings: Settings) => Promise<void>;
   onImported: () => void;
   onAccountChanged: () => void;
-  onLock: () => void;
 };
 
-/** The settings tab: autofill, three sections that reuse the desktop panels, and Lock. */
+/** The settings tab: autofill, and three sections that reuse the desktop panels. */
 export function SettingsScreen({
   section,
   settings,
@@ -34,7 +32,6 @@ export function SettingsScreen({
   onSaveSettings,
   onImported,
   onAccountChanged,
-  onLock,
 }: Props) {
   if (section === "security") {
     return (
@@ -61,7 +58,7 @@ export function SettingsScreen({
   return (
     <div className="m-pane m-settings">
       <AutofillCard />
-      <nav className="m-settings-list" aria-label="Settings sections">
+      <nav className="card m-settings-list" aria-label="Settings sections">
         {ROWS.map((row) => (
           <button key={row.key} type="button" className="m-settings-row" onClick={() => onOpen(row.key)}>
             <Icon name={row.icon} size={22} />
@@ -73,9 +70,6 @@ export function SettingsScreen({
           </button>
         ))}
       </nav>
-      <Button variant="tonal" onClick={onLock}>
-        <Icon name="lock" size={18} /> Lock vault
-      </Button>
     </div>
   );
 }

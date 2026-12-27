@@ -52,14 +52,19 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--secondary);
   outline-offset: 2px;
 }
 
 kbd {
+  padding: 0 6px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 5px;
+  color: var(--on-surface-variant);
   font-family: var(--font-mono);
   font-size: var(--text-label-sm);
-  color: var(--on-surface-variant);
+  font-weight: 500;
+  line-height: 18px;
 }
 
 code {
@@ -167,26 +172,15 @@ code {
 }
 
 .btn-small {
-  height: 30px;
-  padding: 0 14px;
-  font-size: var(--text-xs);
-  line-height: 16px;
-  letter-spacing: 0.2px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--text-sm);
 }
 
 .btn-quiet {
-  height: 30px;
-  padding: 0 10px;
   border-color: transparent;
-  border-radius: var(--radius);
   background: transparent;
-  color: var(--on-surface-variant);
-  font-size: var(--text-xs);
-}
-
-.btn-quiet:hover {
-  background: var(--surface-container);
-  color: var(--on-surface);
+  color: inherit;
 }
 
 .btn-danger {
@@ -253,8 +247,7 @@ code {
 }
 
 .icon-btn:hover {
-  background: var(--surface-container);
-  color: var(--on-surface);
+  background: var(--surface-container-high);
 }
 
 .icon-btn.is-small {
@@ -262,8 +255,8 @@ code {
   height: 32px;
 }
 
-.icon-btn.is-done {
-  color: var(--secondary);
+.icon-btn.is-favorite {
+  color: var(--warning);
 }
 
 .btn-link {

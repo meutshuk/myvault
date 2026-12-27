@@ -56,8 +56,6 @@ type IconButtonProps = Omit<ComponentProps<"button">, "type" | "children" | "ari
   tone?: "default" | "danger" | "favorite";
   /** A bordered square like `Button`, instead of the plain icon used inside fields. */
   bordered?: boolean;
-  /** Shows the confirming state, such as "copied". */
-  done?: boolean;
   iconSize?: number;
   type?: "button" | "submit" | "reset";
 };
@@ -69,7 +67,6 @@ export function IconButton({
   size = "default",
   tone = "default",
   bordered = false,
-  done = false,
   iconSize,
   type = "button",
   className,
@@ -77,7 +74,7 @@ export function IconButton({
 }: IconButtonProps) {
   const classes = bordered
     ? cx("btn", "btn-icon", tone === "danger" && "is-danger", tone === "favorite" && "is-favorite", className)
-    : cx("icon-btn", size === "small" && "is-small", tone === "danger" && "is-danger", done && "is-done", className);
+    : cx("icon-btn", size === "small" && "is-small", tone === "danger" && "is-danger", tone === "favorite" && "is-favorite", className);
   return (
     <button type={type} className={classes} aria-label={label} title={label} {...rest}>
       <Icon name={icon} size={iconSize} />

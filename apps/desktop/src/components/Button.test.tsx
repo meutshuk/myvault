@@ -91,13 +91,13 @@ describe("IconButton", () => {
       <>
         <IconButton icon="copy" label="Copy" />
         <IconButton icon="copy" label="Copy small" size="small" />
-        <IconButton icon="copy" label="Copy done" done />
+        <IconButton icon="starFill" label="Remove from favorites" tone="favorite" />
         <IconButton icon="trash" label="Remove" tone="danger" />
       </>,
     );
     expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute("class", "icon-btn");
     expect(screen.getByRole("button", { name: "Copy small" })).toHaveAttribute("class", "icon-btn is-small");
-    expect(screen.getByRole("button", { name: "Copy done" })).toHaveAttribute("class", "icon-btn is-done");
+    expect(screen.getByRole("button", { name: "Remove from favorites" })).toHaveAttribute("class", "icon-btn is-favorite");
     expect(screen.getByRole("button", { name: "Remove" })).toHaveAttribute("class", "icon-btn is-danger");
   });
 

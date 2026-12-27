@@ -1,52 +1,35 @@
 /* Item editor: websites, password generator, card expiry row */
 
-.round-btn {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--surface-variant);
-  color: var(--primary);
-  cursor: pointer;
-  transition: background var(--duration-state);
+/* The ring goes around the website being typed, not around the whole list. */
+.field-cell.is-list {
+  padding-bottom: 14px;
 }
 
-.round-btn:hover {
-  background: var(--surface-container-highest);
+.field-cell.is-list:focus-within {
+  box-shadow: none;
 }
 
-.round-btn[aria-expanded="true"] {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
-}
-
-/* Websites list */
-.website-rows {
-  display: flex;
-  flex-direction: column;
-  align-self: stretch;
-  gap: var(--space-2);
-}
-
-.website-row {
+.website-line {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: 6px 6px 6px 12px;
-  border: 1px solid var(--outline-variant);
+  gap: 4px;
+  min-height: 44px;
+  margin-left: -10px;
+  padding-left: 10px;
+}
+
+.website-line + .website-line {
+  border-top: 1px solid var(--surface-container-highest);
+}
+
+.website-line:focus-within {
   border-radius: var(--radius);
-  background: var(--surface-container-lowest);
+  box-shadow: inset 0 0 0 2px var(--secondary);
 }
 
-.website-row:focus-within {
-  border-color: var(--primary);
-}
-
-.website-row .cell-input {
-  color: var(--secondary);
+.website-add {
+  align-self: flex-start;
+  margin: 4px 0 4px -12px;
 }
 
 /* Password generator */
@@ -93,11 +76,13 @@
 }
 
 .field-cell-trio > * + * {
-  border-left: 1px solid var(--outline-variant);
+  border-left: 1px solid var(--surface-container-highest);
 }
 
-.field-cell-trio .field-cell {
-  padding-inline: var(--space-4);
+@media (min-width: 641px) {
+  .field-cell-trio .field-cell {
+    padding-inline: var(--space-4);
+  }
 }
 
 @media (max-width: 640px) {
@@ -107,6 +92,6 @@
 
   .field-cell-trio > * + * {
     border-left: 0;
-    border-top: 1px solid var(--outline-variant);
+    border-top: 1px solid var(--surface-container-highest);
   }
 }

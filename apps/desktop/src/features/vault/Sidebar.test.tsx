@@ -8,6 +8,11 @@ const counts = { all: 6, favorites: 2, login: 2, card: 1, note: 1, ssh_host: 1, 
 
 function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props: Parameters<typeof Sidebar>[0] = {
+    homeActive: false,
+    onHome: vi.fn(),
+    trashCount: 0,
+    trashActive: false,
+    onTrash: vi.fn(),
     counts,
     filter: "all",
     onFilter: vi.fn(),
@@ -82,10 +87,16 @@ describe("Sidebar", () => {
     expect(screen.getByRole("button", { name: /^ssh hosts, 1$/i })).toBeEnabled();
   });
 
-  it("has nothing left marked as coming soon among the sections", () => {
-    renderSidebar();
-    const sections = screen.getByRole("group", { name: "Sections" });
-    expect(sections).not.toHaveTextContent(/soon/i);
+  it("opens Home and Trash, and marks the one that is showing", () => {
+    const props = renderSidebar({ filter: null, homeActive: true, trashCount: 3 });
+    const home = screen.getByRole("button", { name: "Home" });
+    const trash = screen.getByRole("button", { name: "Trash, 3" });
+    expect(home).toHaveAttribute("aria-current", "page");
+    expect(trash).not.toHaveAttribute("aria-current");
+    fireEvent.click(home);
+    fireEvent.click(trash);
+    expect(props.onHome).toHaveBeenCalledTimes(1);
+    expect(props.onTrash).toHaveBeenCalledTimes(1);
   });
 
   it("lists folders with their counts and reports a choice", () => {
@@ -148,20 +159,15 @@ describe("Sidebar", () => {
     expect(props.onManageFolders).toHaveBeenCalled();
   });
 
-  it("collapses and expands the sections under all items", () => {
-    renderSidebar();
-    fireEvent.click(screen.getByRole("button", { name: /hide sections/i }));
-    expect(screen.queryByRole("button", { name: /^logins, 2$/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /show sections/i }));
-    expect(screen.getByRole("button", { name: /^logins, 2$/i })).toBeInTheDocument();
-  });
-
   it("shows open sessions with how long they have run", () => {
     const props = renderSidebar({ sessions: [session({})] });
     expect(screen.getByText("14 min")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /prod-web-01/i }));
     expect(props.onOpenSession).toHaveBeenCalledWith("s1");
-    expect(screen.getByText(/ends open sessions/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /lock now/i })).toHaveAttribute(
+      "title",
+      "Locks itself after 5 minutes idle and ends open sessions",
+    );
   });
 
   it("offers reconnect and dismiss for a closed session", () => {
@@ -175,12 +181,13 @@ describe("Sidebar", () => {
 
   it("tells the user how long until the vault locks itself", () => {
     const props = renderSidebar({ autoLockSecs: 900 });
-    expect(screen.getByText("Locks itself after 15 minutes idle")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /lock now/i }));
+    const lock = screen.getByRole("button", { name: /lock now/i });
+    expect(lock).toHaveAttribute("title", "Locks itself after 15 minutes idle");
+    fireEvent.click(lock);
     expect(props.onLock).toHaveBeenCalled();
   });
 
-  it("shows when the last sync finished and which server it uses", () => {
+  it("shows when the last sync finished", () => {
     renderSidebar({
       sync: {
         status: {
@@ -200,7 +207,6 @@ describe("Sidebar", () => {
       },
     });
     expect(screen.getByText("Synced just now")).toBeInTheDocument();
-    expect(screen.getByText("vault.example.com")).toBeInTheDocument();
   });
 
   it("offers a retry when sync fails", () => {
@@ -223,9 +229,22 @@ describe("Sidebar", () => {
         syncNow,
       },
     });
-    expect(screen.getByText(/1 change waiting to sync/i)).toBeInTheDocument();
+    expect(screen.getByText(/can’t sync right now. 1 change is waiting to sync./i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(syncNow).toHaveBeenCalled();
+  });
+
+  it("says it is offline when the server cannot be reached", () => {
+    const { sync } = renderSidebar();
+    renderSidebar({ sync: { ...sync, error: "could not reach the sync server" } });
+    expect(screen.getByText(/offline. changes are kept on this device./i)).toBeInTheDocument();
+  });
+
+  it("says that sync is off without an account, and leads to the settings", () => {
+    const { sync } = renderSidebar();
+    const props = renderSidebar({ sync: { ...sync, status: { ...sync.status!, configured: false } } });
+    fireEvent.click(screen.getByRole("button", { name: "Sync is off" }));
+    expect(props.onSettings).toHaveBeenCalledTimes(1);
   });
 
   it("says when files could not be uploaded", () => {
@@ -247,7 +266,6 @@ describe("Sidebar", () => {
     });
     renderSidebar({ sync: sync(2) });
     expect(screen.getByText("2 files couldn’t upload. Storage may be full.")).toBeInTheDocument();
-    expect(screen.getByText("Synced just now")).toBeInTheDocument();
   });
 
   it("says nothing about files when all of them uploaded", () => {

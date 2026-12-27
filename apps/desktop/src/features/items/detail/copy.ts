@@ -5,6 +5,7 @@ export type CopyField =
   | "username"
   | "password"
   | "content"
+  | "notes"
   | "public_key"
   | "cardholder_name"
   | "number"
@@ -17,20 +18,20 @@ export const COPY_LABEL: Record<CopyField, string> = {
   username: "Username",
   password: "Password",
   content: "Note",
+  notes: "Note",
   public_key: "Public key",
   cardholder_name: "Cardholder name",
   number: "Card number",
   code: "Security code",
   pin: "PIN",
   totp: "One-time code",
-  connect_command: "Connect command",
+  connect_command: "SSH command",
 };
 
-/** What a section of the detail view needs to offer copying; the item view owns the state. */
-export type CopyControls = {
-  /** The field that was copied a moment ago, so its button can show a tick. */
-  active: CopyField | null;
-  copy: (field: CopyField) => void;
-  /** A copy button for one field, such as `button("password", "password")`. */
-  button: (field: CopyField, label: string) => ReactNode;
-};
+/** The label inside a sentence: "password", but still "PIN" and "SSH command". */
+export function fieldNoun(field: CopyField): string {
+  return COPY_LABEL[field].replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase());
+}
+
+/** Makes the copy button beside one field, such as `copy("password")`. */
+export type CopyButtonFor = (field: CopyField) => ReactNode;

@@ -1,14 +1,15 @@
 import { useEffect, useRef } from "react";
 
 import { Icon } from "../../components/Icon";
-import { Button } from "../../components/Button";
+import type { ItemType } from "../../lib/ipc";
 import { hasCommandKey, shortcutLabel } from "../../lib/platform";
+import { NewItemMenu } from "./NewItemMenu";
 
 type Props = {
   email: string | null;
-  /** Search only makes sense while the vault list is on screen. */
+  /** Left out while a terminal is in front: it needs the search shortcuts for itself. */
   search: { query: string; onQuery: (query: string) => void } | null;
-  onNewItem: () => void;
+  onNew: (type: ItemType) => void;
 };
 
 export function BrandMark({ size = "small" }: { size?: "small" | "large" }) {
@@ -19,7 +20,7 @@ export function BrandMark({ size = "small" }: { size?: "small" | "large" }) {
   );
 }
 
-export function TopBar({ email, search, onNewItem }: Props) {
+export function TopBar({ email, search, onNew }: Props) {
   const searchRef = useRef<HTMLInputElement>(null);
   const searching = search !== null;
 
@@ -43,10 +44,6 @@ export function TopBar({ email, search, onNewItem }: Props) {
       <div className="topbar-brand">
         <BrandMark />
         <span className="brand-name">MyVault</span>
-        <span className="status-chip">
-          <span className="status-dot" aria-hidden="true" />
-          Unlocked
-        </span>
       </div>
 
       {search && (
@@ -56,7 +53,7 @@ export function TopBar({ email, search, onNewItem }: Props) {
             ref={searchRef}
             type="search"
             aria-label="Search the vault"
-            placeholder="Search logins, SSH hosts, keys, or notes…"
+            placeholder="Search logins, hosts, keys and notes"
             value={search.query}
             onChange={(event) => search.onQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -72,10 +69,10 @@ export function TopBar({ email, search, onNewItem }: Props) {
 
       <div className="topbar-end">
         {email && <span className="topbar-email mono">{email}</span>}
-        <Button variant="primary" onClick={onNewItem}>
+        <NewItemMenu className="btn btn-primary" onNew={onNew}>
           <Icon name="plus" />
           New item
-        </Button>
+        </NewItemMenu>
       </div>
     </header>
   );

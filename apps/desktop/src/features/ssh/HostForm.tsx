@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 
 import { FingerprintArt } from "../../components/FingerprintArt";
-import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { Segmented } from "../../components/Segmented";
@@ -15,7 +14,8 @@ import {
   type SshHostItem,
   type SshHostKey,
 } from "../../lib/ipc";
-import { EditorBar, FieldCard, FolderCard, NoteCard, TitleCard } from "../../components/ItemParts";
+import { useReportUnsaved } from "../../lib/unsaved";
+import { EditorBar, FieldCard, FolderField, NameCard, NoteField } from "../../components/ItemParts";
 import "./ssh-forms.css";
 
 type Props = {
@@ -30,7 +30,6 @@ type Props = {
 export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Props) {
   const editing = item !== null;
   const [name, setName] = useState(item?.name ?? "");
-  const [favorite, setFavorite] = useState(item?.favorite ?? false);
   const [folderId, setFolderId] = useState<string | null>(item?.folder_id ?? null);
   const [hostname, setHostname] = useState(item?.hostname ?? "");
   const [port, setPort] = useState(String(item?.port ?? 22));
@@ -50,7 +49,7 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
   );
 
   function validate(): string | null {
-    if (name.trim().length === 0) return "Give this SSH host a title.";
+    if (name.trim().length === 0) return "Give this SSH host a name.";
     if (hostname.trim().length === 0) return "Enter a hostname or IP address.";
     if (username.trim().length === 0) return "Enter the SSH username.";
     const parsedPort = Number(port);
@@ -63,12 +62,11 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
     return null;
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function save(): Promise<boolean> {
     const problem = validate();
     if (problem) {
       setError(problem);
-      return;
+      return false;
     }
     const auth: SshAuth =
       method === "key"
@@ -88,14 +86,23 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
         auth,
         host_keys: hostKeys,
         notes,
-        favorite,
+        favorite: item?.favorite ?? false,
         folder_id: folderId,
       });
+      return true;
     } catch (err) {
       setError(toMessage(err));
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  useReportUnsaved([name, folderId, hostname, port, username, method, referenceId, notes, hostKeys], name, save);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void save();
   }
 
   function forget(key: SshHostKey) {
@@ -108,22 +115,10 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
 
   return (
     <form className="pane editor" onSubmit={submit}>
-      <h1 className="visually-hidden">{editing ? "Edit SSH host" : "New SSH host"}</h1>
-      <EditorBar
-        onCancel={onCancel}
-        submitLabel={editing ? "Save changes" : "Create SSH host"}
-        busy={busy}
-        favorite={favorite}
-        onToggleFavorite={() => setFavorite((current) => !current)}
-      />
-      {error && (
-        <ErrorText>
-          {error}
-        </ErrorText>
-      )}
+      <EditorBar title={editing ? "Edit SSH host" : "New SSH host"} onCancel={onCancel} busy={busy} />
+      {error && <ErrorText>{error}</ErrorText>}
 
-      <TitleCard id="host-name" kind="SSH host" value={name} onChange={setName} autoFocus />
-      <FolderCard folders={folders} value={folderId} onChange={setFolderId} />
+      <NameCard id="host-name" value={name} onChange={setName} autoFocus={!editing} />
 
       <FieldCard>
         <div className="field-cell-grid">
@@ -208,18 +203,15 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
             </p>
           )}
         </div>
+        <NoteField id="host-notes" value={notes} onChange={setNotes} placeholder="Owner, purpose, maintenance window…" />
+        <FolderField folders={folders} value={folderId} onChange={setFolderId} />
       </FieldCard>
-
-      <NoteCard id="host-notes" label="Notes" value={notes} onChange={setNotes} placeholder="Owner, purpose, maintenance window…" />
 
       {editing && hostKeys.length > 0 && (
         <section className="card cell-stack" aria-labelledby="host-keys-label">
-          <div className="cell-head">
-            <span className="cell-head-title" id="host-keys-label">
-              <Icon name="shieldCheck" />
-              Trusted host keys
-            </span>
-          </div>
+          <h2 className="card-title" id="host-keys-label">
+            Trusted host keys
+          </h2>
           <div className="trusted-keys">
             {hostKeys.map((key) => (
               <div key={`${key.key_type}:${key.fingerprint}`} className="trusted-key">
@@ -251,7 +243,7 @@ export function HostForm({ id, item, items, folders = [], onSave, onCancel }: Pr
       )}
 
       <p className="hint editor-foot">
-        MyVault connects straight from this computer. The host key is checked the first time you connect.
+        MyVault connects straight from this device. The host key is checked the first time you connect.
       </p>
     </form>
   );

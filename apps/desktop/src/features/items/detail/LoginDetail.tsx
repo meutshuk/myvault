@@ -1,23 +1,28 @@
 import { useState } from "react";
 
 import { IconButton } from "../../../components/Button";
-import type { LoginItem } from "../../../lib/ipc";
 import { FieldCard, ValueRow } from "../../../components/ItemParts";
+import type { HostRef, LoginItem } from "../../../lib/ipc";
 import { OneTimeCode } from "../OneTimeCode";
-import type { CopyControls } from "./copy";
-import { ColouredSecret, NoteBlock } from "./parts";
+import type { CopyButtonFor } from "./copy";
+import { ColouredSecret, LinkedHosts, NoteBlock } from "./parts";
+import { WebsitesCard } from "./WebsitesCard";
 
-type Props = { id: string; item: LoginItem; copy: CopyControls };
+type Props = {
+  id: string;
+  item: LoginItem;
+  copy: CopyButtonFor;
+  /** SSH hosts that sign in with this password. */
+  usedBy: HostRef[] | null;
+  onSelect?: (id: string) => void;
+};
 
-export function LoginDetail({ id, item, copy }: Props) {
+export function LoginDetail({ id, item, copy, usedBy, onSelect }: Props) {
   const [revealed, setRevealed] = useState(false);
   return (
     <>
       <FieldCard>
-        <ValueRow
-          label="Email or username"
-          actions={item.username ? copy.button("username", "username") : undefined}
-        >
+        <ValueRow label="Email or username" actions={item.username ? copy("username") : undefined}>
           {item.username || <span className="muted">Not set</span>}
         </ValueRow>
         <ValueRow
@@ -31,7 +36,7 @@ export function LoginDetail({ id, item, copy }: Props) {
                   label={revealed ? "Hide password" : "Show password"}
                   onClick={() => setRevealed((value) => !value)}
                 />
-                {copy.button("password", "password")}
+                {copy("password")}
               </>
             ) : undefined
           }
@@ -44,29 +49,19 @@ export function LoginDetail({ id, item, copy }: Props) {
             </span>
           ) : (
             <span className="secret-mask" aria-label="Password hidden">
-              {"•".repeat(Math.min(item.password.length, 16))}
+              {"•".repeat(12)}
             </span>
           )}
         </ValueRow>
-        {item.totp?.trim() && <OneTimeCode id={id} actions={copy.button("totp", "one-time code")} />}
+        {item.totp?.trim() && <OneTimeCode id={id} actions={copy("totp")} />}
+        {usedBy !== null && usedBy.length > 0 && (
+          <ValueRow label="Used by">
+            <LinkedHosts hosts={usedBy} onSelect={onSelect} />
+          </ValueRow>
+        )}
       </FieldCard>
-
-      <FieldCard>
-        <div className="cell-stack">
-          <span className="cell-label">Websites ({item.urls.length})</span>
-          {item.urls.length === 0 ? (
-            <span className="hint">No websites added</span>
-          ) : (
-            item.urls.map((url) => (
-              <span key={url} className="website mono">
-                {url}
-              </span>
-            ))
-          )}
-        </div>
-      </FieldCard>
-
-      {item.notes && <NoteBlock text={item.notes} />}
+      <WebsitesCard id={id} urls={item.urls} />
+      {item.notes && <NoteBlock text={item.notes} copy={copy("notes")} />}
     </>
   );
 }

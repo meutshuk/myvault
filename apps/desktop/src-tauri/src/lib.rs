@@ -16,6 +16,7 @@ mod storage;
 mod sync;
 mod trash;
 mod vault;
+mod website;
 
 use std::time::Duration;
 
@@ -80,7 +81,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&MenuItemBuilder::with_id("new-card", "New Credit Card").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("new-ssh-key", "New SSH Key").build(app)?)
-        .item(&MenuItemBuilder::with_id("new-ssh-host", "New Server").build(app)?)
+        .item(&MenuItemBuilder::with_id("new-ssh-host", "New SSH Host").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("import-export", "Import / Export...").build(app)?)
         .separator()
@@ -99,6 +100,11 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
     let view_menu = SubmenuBuilder::new(app, "View")
         .item(
+            &MenuItemBuilder::with_id("home", "Home")
+                .accelerator("CmdOrCtrl+0")
+                .build(app)?,
+        )
+        .item(
             &MenuItemBuilder::with_id("filter-all", "All Items")
                 .accelerator("CmdOrCtrl+1")
                 .build(app)?,
@@ -114,7 +120,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("filter-host", "Servers")
+            &MenuItemBuilder::with_id("filter-host", "SSH Hosts")
                 .accelerator("CmdOrCtrl+4")
                 .build(app)?,
         )
@@ -128,6 +134,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 .accelerator("CmdOrCtrl+6")
                 .build(app)?,
         )
+        .item(&MenuItemBuilder::with_id("trash", "Trash").build(app)?)
         .separator()
         .item(
             &MenuItemBuilder::with_id("toggle-terminal", "Show or Hide Session")
@@ -167,7 +174,6 @@ pub fn run() {
         commands::item_list,
         commands::item_get,
         commands::item_save,
-        commands::item_delete,
         commands::trash::trash_list,
         commands::trash::item_trash,
         commands::trash::item_restore,
@@ -185,6 +191,7 @@ pub fn run() {
         commands::folder_delete,
         commands::item_copy_field,
         commands::item_totp,
+        commands::website::item_open_website,
         commands::attachments::attachment_add,
         commands::attachments::attachment_save_as,
         commands::attachments::attachment_remove,
@@ -226,7 +233,15 @@ pub fn run() {
         commands::impex::vault_import
     ];
 
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        // Only for `item_open_website`: the webview has no permission to call it, and links
+        // in the page are left alone.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        );
     // Desktop only. The feed URL and key come from tauri.conf.json; the webview is granted
     // no updater permission and goes through `update_check` / `update_install` instead.
     #[cfg(desktop)]

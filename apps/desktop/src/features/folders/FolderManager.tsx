@@ -5,6 +5,7 @@ import { Icon } from "../../components/Icon";
 import { Button, IconButton } from "../../components/Button";
 import { ErrorText } from "../../components/ErrorText";
 import { ConfirmPanel } from "../../components/ConfirmPanel";
+import { countItemsLabel } from "../../lib/format";
 import { toMessage, type FolderEntry } from "../../lib/ipc";
 import "./folders.css";
 
@@ -18,10 +19,6 @@ type Props = {
 };
 
 type Action = { id: string; mode: "rename" | "delete" } | null;
-
-function itemsLabel(count: number): string {
-  return count === 1 ? "1 item" : `${count} items`;
-}
 
 /** Rename or delete folders. Deleting asks first and says where the items go. */
 export function FolderManager({ folders, counts, onRename, onDelete, onClose }: Props) {
@@ -114,7 +111,7 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                       <Icon name="folder" size={16} />
                       <span className="folder-name-text">{folder.name}</span>
                     </span>
-                    <span className="folder-count">{itemsLabel(count)}</span>
+                    <span className="folder-count">{countItemsLabel(count)}</span>
                     <IconButton
                       icon="edit"
                       label={`Rename ${folder.name}`}
@@ -139,7 +136,7 @@ export function FolderManager({ folders, counts, onRename, onDelete, onClose }: 
                     question={`Delete the folder “${folder.name}”? ${
                       count === 0
                         ? "It’s empty."
-                        : `The ${itemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`
+                        : `The ${countItemsLabel(count)} in it ${count === 1 ? "moves" : "move"} to No folder. Nothing else is deleted.`
                     }`}
                     confirmLabel="Delete folder"
                     busyLabel="Deleting…"

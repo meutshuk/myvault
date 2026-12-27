@@ -1,14 +1,14 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref, UIEventHandler } from "react";
 
 import { IconButton } from "./Button";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 export type NavTab = "vault" | "generator" | "settings";
 
-const TABS: { id: NavTab; label: string; icon: "all" | "login" | "tune" }[] = [
+const TABS: { id: NavTab; label: string; icon: IconName }[] = [
   { id: "vault", label: "Vault", icon: "all" },
-  { id: "generator", label: "Generator", icon: "login" },
-  { id: "settings", label: "Settings", icon: "tune" },
+  { id: "generator", label: "Generator", icon: "generate" },
+  { id: "settings", label: "Settings", icon: "settings" },
 ];
 
 /** The bottom navigation of the popup: Vault, Generator, Settings. */
@@ -23,7 +23,9 @@ export function BottomNav({ active, onSelect }: { active: NavTab; onSelect: (tab
           aria-current={tab.id === active ? "page" : undefined}
           onClick={() => onSelect(tab.id)}
         >
-          <Icon name={tab.icon} size={18} />
+          <span className="mv-nav-icon">
+            <Icon name={tab.icon} size={20} />
+          </span>
           {tab.label}
         </button>
       ))}
@@ -46,33 +48,46 @@ export function BrandHeader({ children }: { children?: ReactNode }) {
   );
 }
 
-/** The header of a sub-screen: a back arrow, the title, and one action on the right. */
-export function ScreenHeader({
-  title,
-  onBack,
-  action,
-}: {
-  title: string;
+type ScreenHeaderProps = {
+  /** Left out where the screen itself names what it shows. */
+  title?: string;
   onBack: () => void;
-  action?: ReactNode;
-}) {
+  /** Actions on the right. */
+  children?: ReactNode;
+};
+
+/** The header of a sub-screen: a back arrow, its title, and actions on the right. */
+export function ScreenHeader({ title, onBack, children }: ScreenHeaderProps) {
   return (
-    <header className="mv-header">
+    <header className="mv-header has-back">
       <div className="mv-header-start">
         <IconButton icon="back" label="Back" onClick={onBack} />
-        <h1 className="mv-screen-title">{title}</h1>
+        {title ? <h1 className="mv-screen-title">{title}</h1> : null}
       </div>
-      <div className="mv-header-actions">{action}</div>
+      <div className="mv-header-actions">{children}</div>
     </header>
   );
 }
 
-/** The popup frame: a fixed width, a scrolling body and an optional footer. */
-export function PopupShell({ header, children, footer }: { header: ReactNode; children: ReactNode; footer?: ReactNode }) {
+type PopupShellProps = {
+  header: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  /** The part that scrolls. */
+  bodyRef?: Ref<HTMLElement>;
+  onScroll?: UIEventHandler<HTMLElement>;
+  /** A list that runs from edge to edge, instead of padded cards. */
+  flush?: boolean;
+};
+
+/** The popup frame: a fixed size, a scrolling body and an optional footer. */
+export function PopupShell({ header, children, footer, bodyRef, onScroll, flush = false }: PopupShellProps) {
   return (
     <div className="mv-popup">
       {header}
-      <main className="mv-body">{children}</main>
+      <main ref={bodyRef} onScroll={onScroll} className={`mv-body${flush ? " is-flush" : ""}`}>
+        {children}
+      </main>
       {footer}
     </div>
   );

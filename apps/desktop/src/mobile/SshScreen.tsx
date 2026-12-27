@@ -1,6 +1,9 @@
 import { Icon } from "../components/Icon";
-import type { ItemIndexEntry } from "../lib/ipc";
+import { ItemGlyph } from "../components/ItemGlyph";
 import type { TerminalSession } from "../features/terminal/useSessions";
+import type { ItemIndexEntry } from "../lib/ipc";
+import { itemSubtitle } from "../lib/kinds";
+import "../features/items/item-row.css";
 import "../features/terminal/terminal.css";
 
 type Props = {
@@ -11,7 +14,6 @@ type Props = {
   hidden: boolean;
   /** The host a connection is being started for, so a second tap does not start another. */
   starting: string | null;
-  error: string | null;
   onConnect: (host: ItemIndexEntry) => void;
   onOpenSession: (session: TerminalSession) => void;
 };
@@ -19,71 +21,68 @@ type Props = {
 const STATUS_TEXT = { connecting: "Connecting", open: "Connected", closed: "Closed" } as const;
 
 /** The SSH tab: the sessions that are open, then every saved server to connect to. */
-export function SshScreen({ hosts, sessions, hidden, starting, error, onConnect, onOpenSession }: Props) {
+export function SshScreen({ hosts, sessions, hidden, starting, onConnect, onOpenSession }: Props) {
   return (
-    <div className="m-pane" hidden={hidden}>
-      {error && (
-        <p className="m-note" role="alert">
-          {error}
-        </p>
-      )}
-
+    <div className="m-pane is-flush" hidden={hidden}>
       {sessions.length > 0 && (
         <section aria-labelledby="ssh-sessions">
-          <div className="m-list-head">
-            <span className="m-list-heading" id="ssh-sessions">
-              Sessions ({sessions.length})
-            </span>
-          </div>
-          <div className="m-rows">
+          <h2 className="list-heading m-list-title" id="ssh-sessions">
+            Sessions <span className="muted">{sessions.length}</span>
+          </h2>
+          <div className="m-list">
             {sessions.map((session) => (
-              <button key={session.id} type="button" className="m-row" onClick={() => onOpenSession(session)}>
-                <span className={`status-dot is-${session.status}`} aria-hidden="true" />
-                <span className="m-row-text">
-                  <span className="m-row-name">{session.title}</span>
-                  <span className="m-row-sub mono">
-                    {STATUS_TEXT[session.status]}
-                    {session.status === "open" && session.latencyMs !== undefined ? ` · ${session.latencyMs} ms` : ""}
+              <div key={session.id} className="row">
+                <button type="button" className="row-open" onClick={() => onOpenSession(session)}>
+                  <span className="m-session-dot">
+                    <span className={`status-dot is-${session.status}`} aria-hidden="true" />
                   </span>
-                </span>
-                <Icon name="chevronRight" size={20} />
-              </button>
+                  <span className="row-text">
+                    <span className="row-name">
+                      <b>{session.title}</b>
+                    </span>
+                    <span className="row-sub">
+                      {STATUS_TEXT[session.status]}
+                      {session.status === "open" && session.latencyMs !== undefined ? ` · ${session.latencyMs} ms` : ""}
+                    </span>
+                  </span>
+                  <Icon name="chevronRight" size={20} />
+                </button>
+              </div>
             ))}
           </div>
         </section>
       )}
 
       <section aria-labelledby="ssh-hosts">
-        <div className="m-list-head">
-          <span className="m-list-heading" id="ssh-hosts">
-            Servers ({hosts.length})
-          </span>
-        </div>
+        <h2 className="list-heading m-list-title" id="ssh-hosts">
+          Servers <span className="muted">{hosts.length}</span>
+        </h2>
         {hosts.length === 0 ? (
           <div className="m-empty" role="status">
             <p className="m-empty-title">No servers yet</p>
-            <p className="muted">Add one from the Vault tab with the plus button, choosing “SSH host”.</p>
+            <p className="muted">Add one with the plus button above, choosing “SSH host”.</p>
           </div>
         ) : (
-          <div className="m-rows">
+          <div className="m-list">
             {hosts.map((host) => (
-              <button
-                key={host.id}
-                type="button"
-                className="m-row"
-                disabled={starting !== null}
-                aria-label={`Connect to ${host.name}`}
-                onClick={() => onConnect(host)}
-              >
-                <Icon name="terminal" size={22} />
-                <span className="m-row-text">
-                  <span className="m-row-name">{host.name}</span>
-                  <span className="m-row-sub mono">
-                    {starting === host.id ? "Connecting…" : (host.subtitle ?? host.username ?? "SSH host")}
+              <div key={host.id} className="row">
+                <button
+                  type="button"
+                  className="row-open"
+                  disabled={starting !== null}
+                  aria-label={`Connect to ${host.name}`}
+                  onClick={() => onConnect(host)}
+                >
+                  <ItemGlyph type={host.item_type} />
+                  <span className="row-text">
+                    <span className="row-name">
+                      <b>{host.name}</b>
+                    </span>
+                    <span className="row-sub">{starting === host.id ? "Connecting…" : itemSubtitle(host)}</span>
                   </span>
-                </span>
-                <Icon name="chevronRight" size={20} />
-              </button>
+                  <Icon name="terminal" size={20} />
+                </button>
+              </div>
             ))}
           </div>
         )}

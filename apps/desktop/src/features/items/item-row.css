@@ -1,0 +1,98 @@
+/* One item in any list. On a phone the actions are always there; see mobile.css for its sizes. */
+
+.row {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 56px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--surface-container-highest);
+  color: var(--on-surface);
+}
+
+.row:hover {
+  background: var(--surface-container-low);
+}
+
+.row:has(.row-open[aria-current="true"]) {
+  background: var(--surface-container-high);
+}
+
+.row-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 55px;
+  padding: 6px 4px 6px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  line-height: 20px;
+  text-align: left;
+}
+
+.row-open:focus-visible {
+  border-radius: 6px;
+  outline-offset: -2px;
+}
+
+.row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row-name b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-star {
+  display: inline-flex;
+  flex: none;
+  color: var(--warning);
+}
+
+.row-sub {
+  overflow: hidden;
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-time {
+  flex: none;
+  padding-right: 4px;
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+}
+
+.row-acts {
+  display: flex;
+  flex: none;
+}
+
+/* With a mouse and keyboard the actions wait until the row is pointed at, reached or open. */
+.app-frame .row:not(:hover, :focus-within, :has(.row-open[aria-current="true"])) .row-acts {
+  display: none;
+}
+
+.app-frame .row:is(:hover, :focus-within, :has(.row-open[aria-current="true"])):has(.row-acts) .row-time {
+  display: none;
+}

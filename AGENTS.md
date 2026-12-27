@@ -157,6 +157,12 @@ place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
 way. SSH session state is routed through `src/features/terminal/useSessions.ts`;
 sync HTTP lives in `apps/desktop/src-tauri/src/sync/`.
 
+The desktop, `src/mobile` and the extension's `popup/` share one design, but not their code. An
+editor reports unsaved changes with `useReportUnsaved`, and every way out of it goes through
+`leave` from `useUnsavedGuard`. What an app says after an action goes through `useSay`,
+and a question before one through `ConfirmDialog`. On the desktop and Android a login's website is
+opened by item id and position (`item_open_website`), never by an address from the UI.
+
 Phase 5 is built (see `docs/PHASE5_PLAN.md`): favorites, folders and credit cards (5A); one-time codes (5B); encrypted
 attachments that sync, 10 MiB a file and 100 MiB an account (5C); changing the
 master password, the recovery kit (a PDF made in Rust) and resetting a forgotten

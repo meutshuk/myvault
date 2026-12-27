@@ -1,0 +1,56 @@
+.menu-anchor {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 6px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  background: var(--surface-container-lowest);
+  box-shadow: var(--shadow-overlay);
+}
+
+.menu-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--on-surface);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.menu-option svg {
+  flex: none;
+}
+
+.menu-option:hover,
+.menu-option:focus-visible {
+  background: var(--surface-container);
+}
+
+.menu-option:focus-visible {
+  outline-offset: -2px;
+}
+
+.menu-option.is-danger {
+  color: var(--error);
+}
+
+.menu-tick {
+  display: flex;
+  width: 18px;
+}
