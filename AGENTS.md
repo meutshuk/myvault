@@ -65,6 +65,9 @@ without sudo; verified on this machine).
 - An item in the trash is never listed, filled, used to connect or changed. Code that uses
   an item reads it with `vault::get_live_item` (`VaultIndex.get` in the extension);
   `vault::get_item` is only for showing one. Old passwords leave Rust one at a time.
+- The leak check (`leaks.rs`) is off until the person turns it on, and sends 5 characters of a
+  password's SHA-1 hash and nothing else. Nothing else from the vault goes to a third party. The
+  password check returns item ids and problems, never a password.
 - Trusted SSH host keys live in the `ssh_host` item; `ssh_connect` takes only a
   host item id (never host/port/credentials from JS). Keys created via
   `ssh_key_generate` are generated in and kept in the Rust core.
@@ -156,6 +159,10 @@ Frontend design tokens live in `apps/desktop/src/styles/tokens.css`. The only
 place that calls Tauri `invoke` is `apps/desktop/src/lib/ipc.ts`; keep it that
 way. SSH session state is routed through `src/features/terminal/useSessions.ts`;
 sync HTTP lives in `apps/desktop/src-tauri/src/sync/`.
+
+The password check is `myvault_core::audit` (feature `audit`, left out of the WASM build) behind
+`security.rs`; the UI reads it from `SecurityContext` (`lib/security.ts`). The sites that support
+one-time codes are in `crates/myvault-core/data/`, with the script that updates them.
 
 The desktop, `src/mobile` and the extension's `popup/` share one design, but not their code. An
 editor reports unsaved changes with `useReportUnsaved`, and every way out of it goes through

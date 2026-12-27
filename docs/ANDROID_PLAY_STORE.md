@@ -42,7 +42,8 @@ syncs, so the server stores ciphertext only and cannot read your data.
 - Unlock with fingerprint or face; the master password is still required after a restart and
   every 7 days
 - Import from Bitwarden and 1Password
-- No analytics, no ads, no third parties
+- Finds weak and reused passwords on your device, and leaked ones if you turn that on
+- No analytics, no ads, no trackers
 
 You need a MyVault account. Create one in the app.
 
@@ -57,7 +58,9 @@ builds block screenshots (`FLAG_SECURE`), so take them from a debug build.
   encrypted before it leaves the device. Purpose: app functionality and account management.
   Encrypted in transit: yes. Users can delete their account in the app (Settings,
   Account and devices) or at `https://sync.utsh.uk/delete-account`, which is the data deletion
-  link the form asks for. Shared with third parties: no. No analytics or ads.
+  link the form asks for. Shared with third parties: no. No analytics or ads. The leak check,
+  which the person turns on after reading what it sends, asks Have I Been Pwned with 5
+  characters of a password's hash; `docs/PRIVACY.md` describes it.
 - **App access:** the app needs an account. Create a demo account and give the reviewers its
   email and master password under "All or some functionality is restricted".
 - **Autofill:** declare that the app provides an autofill service, and state the single

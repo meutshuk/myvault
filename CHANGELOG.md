@@ -12,6 +12,11 @@ version).
 - Trash: deleting an item moves it to the trash for 30 days. Undo it right away, or restore it later.
   "Delete forever" and "Empty trash" remove it for good. Update MyVault on every device before you
   rely on it: 0.2.3 and older show trashed items as normal ones.
+- Security screen, on desktop and Android: finds reused and weak passwords, websites saved with
+  `http://`, and logins that could have a one-time code. All on your device. Home shows how many logins
+  need attention, lists mark them, and any warning can be ignored.
+- Leak check, off until you turn it on: asks Have I Been Pwned whether a password is in a known leak.
+  It sends the first 5 characters of the password's SHA-1 hash, never the password.
 - Password history: a login keeps its last 10 passwords, with the dates. Show, copy or clear them.
 - Home, on desktop and Android: your favorites and what you edited last.
 - Copy a username, password, card number, note, public key or one-time code straight from the list,
@@ -33,6 +38,7 @@ version).
 
 ### Fixed
 
+- A website saved with `http://localhost` is no longer called unprotected: nothing leaves the computer.
 - A list that can't be opened says so, instead of saying the vault is empty.
 - Browser extension: no pale or dark box around the login menu and the save prompt on web pages.
 - `pnpm dev` no longer opens the installed app's vault. It has its own.
