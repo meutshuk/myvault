@@ -1,17 +1,21 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import {
   BottomNav,
   Button,
-  Chip,
+  ConfirmDialog,
+  FieldRow,
   Glyph,
   IconButton,
-  ListRow,
+  ItemRow,
+  Menu,
   ScreenHeader,
   SecretField,
   TextField,
+  ToastProvider,
   TotpBadge,
   groupCode,
+  useSay,
 } from "../src/ui";
 
 describe("Button and IconButton", () => {
@@ -95,29 +99,30 @@ describe("TotpBadge", () => {
   });
 });
 
-describe("ListRow, Chip, navigation and headers", () => {
-  it("a row shows both lines and is a button", () => {
-    const onClick = vi.fn();
-    render(<ListRow icon="card" title="Corporate Visa" subtitle="Alex Rivera • Exp 08/28" onClick={onClick} />);
-    fireEvent.click(screen.getByRole("button", { name: /Corporate Visa/ }));
-    expect(screen.getByText("Alex Rivera • Exp 08/28")).toBeInTheDocument();
-    expect(onClick).toHaveBeenCalledOnce();
+describe("ItemRow and Glyph", () => {
+  const row = { type: "login", icon: "login" as const, title: "GitHub", subtitle: "me@x.test", onOpen: () => {} };
+
+  it("opens from its text, and does each action from its own button", () => {
+    const onOpen = vi.fn();
+    const run = vi.fn();
+    render(<ItemRow {...row} favorite onOpen={onOpen} actions={[{ icon: "key", label: "Copy password of GitHub", run }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy password of GitHub" }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /GitHub.*favorite.*me@x\.test/ }));
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 
-  it("a row shows the site's picture in place of the type icon, and the icon when it will not load", () => {
+  it("shows the site's picture in place of the type icon, and the icon when it will not load", () => {
     const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-    const { container, rerender } = render(<ListRow icon="login" image={image} title="GitHub" onClick={() => {}} />);
+    const { container } = render(<ItemRow {...row} image={image} actions={[]} />);
     const picture = container.querySelector("img.mv-glyph-img")!;
     expect(picture).toHaveAttribute("src", image);
     expect(picture).toHaveAttribute("alt", "");
-    expect(container.querySelector("svg")).toBe(container.querySelector(".mv-row-chevron"));
-
+    expect(container.querySelector("svg")).toBeNull();
     fireEvent.error(picture);
     expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelectorAll("svg")).toHaveLength(2); // the type icon and the chevron
-
-    rerender(<ListRow icon="login" title="GitHub" onClick={() => {}} />);
-    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelectorAll("svg")).toHaveLength(1);
   });
 
   it("a picture that failed is tried again for a different one", () => {
@@ -127,12 +132,9 @@ describe("ListRow, Chip, navigation and headers", () => {
     rerender(<Glyph icon="login" image="data:image/png;base64,iVBORw0KGgoOTHER" size={16} />);
     expect(container.querySelector("img")).not.toBeNull();
   });
+});
 
-  it("a chip can carry a longer accessible name", () => {
-    render(<Chip icon="user" label="User" title="Copy username" onClick={() => {}} />);
-    expect(screen.getByRole("button", { name: "Copy username" })).toBeInTheDocument();
-  });
-
+describe("navigation and headers", () => {
   it("the bottom nav marks the current tab and switches", () => {
     const onSelect = vi.fn();
     render(<BottomNav active="generator" onSelect={onSelect} />);
@@ -148,5 +150,129 @@ describe("ListRow, Chip, navigation and headers", () => {
     expect(screen.getByRole("heading", { name: "New Login" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(onBack).toHaveBeenCalledOnce();
+  });
+});
+
+describe("FieldRow", () => {
+  it("shows, hides and copies a secret", () => {
+    const onCopy = vi.fn();
+    render(<FieldRow label="CVV" noun="CVV" value="123" secret mask="•••" onCopy={onCopy} />);
+    expect(screen.getByText("•••")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show CVV" }));
+    expect(screen.getByText("123")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy CVV" }));
+    expect(onCopy).toHaveBeenCalledOnce();
+  });
+
+  it("has nothing to show or copy when it is empty", () => {
+    render(<FieldRow label="Password" value="" secret onCopy={() => {}} />);
+    expect(screen.getByText("Not set")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("Menu", () => {
+  const onName = vi.fn();
+  const setup = () =>
+    render(
+      <Menu
+        className="x"
+        label="Sort by: Last edited"
+        menuLabel="Sort by"
+        options={[
+          { key: "updated", label: "Last edited", checked: true, onSelect: () => {} },
+          { key: "name", label: "Name", checked: false, onSelect: onName },
+        ]}
+      >
+        Sort
+      </Menu>,
+    );
+  const trigger = () => screen.getByRole("button", { name: "Sort by: Last edited" });
+
+  it("opens on the chosen option and moves with the arrow keys", () => {
+    setup();
+    fireEvent.click(trigger());
+    const [first, second] = screen.getAllByRole("menuitemradio");
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first!, { key: "ArrowDown" });
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second!, { key: "ArrowDown" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first!, { key: "End" });
+    fireEvent.click(second!);
+    expect(onName).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger()).toHaveFocus();
+  });
+
+  it("closes on Escape without letting the browser close the popup, and on a press elsewhere", () => {
+    setup();
+    fireEvent.click(trigger());
+    // `fireEvent` answers false when the default was prevented.
+    expect(fireEvent.keyDown(screen.getAllByRole("menuitemradio")[0]!, { key: "Escape" })).toBe(false);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger()).toHaveFocus();
+    fireEvent.click(trigger());
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
+
+describe("ConfirmDialog", () => {
+  const question = { title: "Empty the trash?", text: "This can’t be undone.", action: "Empty trash" };
+
+  it("starts on Cancel, and Escape cancels", () => {
+    const onClose = vi.fn();
+    const run = vi.fn();
+    render(<ConfirmDialog {...question} run={run} onClose={onClose} />);
+    expect(screen.getByRole("alertdialog", { name: "Empty the trash?" })).toHaveAccessibleDescription("This can’t be undone.");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("stays open and says why when it did not work", async () => {
+    const onClose = vi.fn();
+    render(<ConfirmDialog {...question} run={() => Promise.reject(new Error("Couldn’t empty the trash."))} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Empty trash" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t empty the trash.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes once it is done", async () => {
+    const onClose = vi.fn();
+    render(<ConfirmDialog {...question} run={async () => {}} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Empty trash" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+});
+
+describe("messages", () => {
+  afterEach(() => vi.useRealTimers());
+
+  function Speaker({ undo }: { undo?: () => void }) {
+    const say = useSay();
+    return <button onClick={() => say("Moved to Trash.", undo)}>Move</button>;
+  }
+
+  it("announces what happened, then goes away", () => {
+    vi.useFakeTimers();
+    render(<ToastProvider><Speaker /></ToastProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Moved to Trash.");
+    act(() => void vi.advanceTimersByTime(4100));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("leaves twice as long for Undo, which works once", () => {
+    vi.useFakeTimers();
+    const undo = vi.fn();
+    render(<ToastProvider><Speaker undo={undo} /></ToastProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    act(() => void vi.advanceTimersByTime(7000));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undo).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 });

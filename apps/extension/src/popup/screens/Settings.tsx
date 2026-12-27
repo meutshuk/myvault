@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { browser } from "wxt/browser";
 
 import { SYNC_URL } from "../../background/config";
-import { Button } from "../../ui";
+import { Button, ConfirmDialog, Icon } from "../../ui";
 import { send, type Settings as SettingsData, type Status, type SyncReport } from "../ipc";
 
 const AUTO_LOCK: { minutes: number; label: string }[] = [
@@ -27,7 +27,15 @@ function syncLine(status: Status["sync"], now = Date.now()): string {
   return seconds < 60 ? "Synced just now" : `Synced ${Math.round(seconds / 60)} min ago`;
 }
 
-export function Settings({ status, onChange }: { status: Status; onChange: () => void }) {
+type Props = {
+  status: Status;
+  /** How many items are in the trash. */
+  trashed: number;
+  onTrash: () => void;
+  onChange: () => void;
+};
+
+export function Settings({ status, trashed, onTrash, onChange }: Props) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [sync, setSync] = useState(status.sync);
   const [syncing, setSyncing] = useState(false);
@@ -67,14 +75,12 @@ export function Settings({ status, onChange }: { status: Status; onChange: () =>
   if (!settings) return null;
   return (
     <>
-      <section className="mv-card mv-stack" aria-label="Security">
-        <div className="mv-section-head">
-          <span>Security</span>
-        </div>
+      <section className="mv-card mv-settings" aria-label="Security">
+        <h2>Security</h2>
         <label className="mv-field">
           <span className="mv-field-label">Lock the vault after</span>
           <select
-            className="mv-select mv-select-wide"
+            className="mv-select"
             value={settings.autoLockMinutes}
             onChange={(event) => change({ autoLockMinutes: Number(event.target.value) })}
           >
@@ -87,14 +93,12 @@ export function Settings({ status, onChange }: { status: Status; onChange: () =>
         </label>
         <label className="mv-check">
           <span>Lock when the computer locks</span>
-          <input type="checkbox" checked={settings.lockOnSystemLock} onChange={(event) => change({ lockOnSystemLock: event.target.checked })} />
+          <input type="checkbox" role="switch" className="mv-switch" checked={settings.lockOnSystemLock} onChange={(event) => change({ lockOnSystemLock: event.target.checked })} />
         </label>
       </section>
 
-      <section className="mv-card mv-stack" aria-label="Matching">
-        <div className="mv-section-head">
-          <span>Match logins to pages</span>
-        </div>
+      <section className="mv-card mv-settings" aria-label="Matching">
+        <h2>Match logins to pages</h2>
         {MATCH.map((option) => (
           <label key={option.mode} className="mv-radio">
             <input type="radio" name="match" checked={settings.matchMode === option.mode} onChange={() => change({ matchMode: option.mode })} />
@@ -106,13 +110,11 @@ export function Settings({ status, onChange }: { status: Status; onChange: () =>
         ))}
       </section>
 
-      <section className="mv-card mv-stack" aria-label="Saving">
-        <div className="mv-section-head">
-          <span>Saving logins</span>
-        </div>
+      <section className="mv-card mv-settings" aria-label="Saving">
+        <h2>Saving logins</h2>
         <label className="mv-check">
           <span>Offer to save and update logins</span>
-          <input type="checkbox" checked={settings.offerToSave} onChange={(event) => change({ offerToSave: event.target.checked })} />
+          <input type="checkbox" role="switch" className="mv-switch" checked={settings.offerToSave} onChange={(event) => change({ offerToSave: event.target.checked })} />
         </label>
         {settings.neverSave.length > 0 ? (
           <ul className="mv-never" aria-label="Sites never offered">
@@ -128,10 +130,15 @@ export function Settings({ status, onChange }: { status: Status; onChange: () =>
         ) : null}
       </section>
 
-      <section className="mv-card mv-stack" aria-label="Account">
-        <div className="mv-section-head">
-          <span>Account</span>
-        </div>
+      <button type="button" className="mv-card mv-linkrow" onClick={onTrash}>
+        <Icon name="trash" size={18} />
+        <span>Trash</span>
+        <span className="mv-count">{trashed}</span>
+        <Icon name="chevronRight" size={18} />
+      </button>
+
+      <section className="mv-card mv-settings" aria-label="Account">
+        <h2>Account</h2>
         <p className="mv-account">{status.email}</p>
         <div className="mv-syncline">
           <span role="status">{syncing ? "Syncing…" : syncLine(sync)}</span>
@@ -139,27 +146,23 @@ export function Settings({ status, onChange }: { status: Status; onChange: () =>
             Sync now
           </Button>
         </div>
-        {confirmOut ? (
-          <div className="mv-confirm" role="alertdialog" aria-label="Sign out?">
-            <p>Sign out of this browser? Your vault stays safe on the server and your other devices. Changes not yet synced here are lost.</p>
-            <div className="mv-chips">
-              <Button variant="secondary" onClick={() => setConfirmOut(false)}>
-                Cancel
-              </Button>
-              <Button variant="danger" icon="logout" onClick={signOut}>
-                Sign out
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button variant="ghost" icon="logout" onClick={() => setConfirmOut(true)}>
-            Sign out
-          </Button>
-        )}
+        <Button variant="secondary" icon="logout" onClick={() => setConfirmOut(true)}>
+          Sign out
+        </Button>
         <a className="mv-link-inline" href={`${SYNC_URL}/delete-account`} target="_blank" rel="noreferrer">
           Delete account
         </a>
       </section>
+
+      {confirmOut ? (
+        <ConfirmDialog
+          title="Sign out of this browser?"
+          text="Your vault stays safe on the server and your other devices. Changes not yet synced here are lost."
+          action="Sign out"
+          run={signOut}
+          onClose={() => setConfirmOut(false)}
+        />
+      ) : null}
 
       <p className="mv-note">MyVault extension {browser.runtime.getManifest().version}</p>
     </>

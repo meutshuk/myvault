@@ -172,9 +172,6 @@ export class Router {
           } catch {
             return fail("invalid_totp");
           }
-        case "remove":
-          await items.remove(message.id);
-          return done(null);
         case "trash_list":
           return done(await items.listTrash());
         case "trash":

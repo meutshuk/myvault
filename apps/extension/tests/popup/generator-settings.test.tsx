@@ -24,21 +24,21 @@ beforeEach(() => {
 describe("Generator", () => {
   beforeEach(() => {
     send.mockImplementation(async (message: { type: string }) =>
-      message.type === "generate_password" ? { password: `pw-${++counter}`, bits: 95 } : null,
+      message.type === "generate_password" ? { password: ["first", "second", "third"][counter++ % 3], bits: 95 } : null,
     );
   });
 
-  it("shows a password with its strength, and makes a new one on Regenerate", async () => {
+  it("shows a password with its strength, and makes a new one when asked", async () => {
     render(<Generator onSave={() => {}} />);
-    expect(await screen.findByText("pw-1")).toBeInTheDocument();
-    expect(screen.getByText(/Strong · 95 bits/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
-    expect(await screen.findByText("pw-2")).toBeInTheDocument();
+    expect(await screen.findByText("first")).toBeInTheDocument();
+    expect(screen.getByText("Strong, 5 characters")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New password" }));
+    expect(await screen.findByText("second")).toBeInTheDocument();
   });
 
   it("asks for a new password when options change", async () => {
     render(<Generator onSave={() => {}} />);
-    await screen.findByText("pw-1");
+    await screen.findByText("first");
     fireEvent.change(screen.getByLabelText("Length"), { target: { value: "32" } });
     await waitFor(() =>
       expect(send).toHaveBeenLastCalledWith({ type: "generate_password", options: { length: 32, uppercase: true, lowercase: true, digits: true, symbols: true } }),
@@ -51,7 +51,7 @@ describe("Generator", () => {
 
   it("will not turn off the last kind of character", async () => {
     render(<Generator onSave={() => {}} />);
-    await screen.findByText("pw-1");
+    await screen.findByText("first");
     for (const label of ["Uppercase (A–Z)", "Lowercase (a–z)", "Numbers (0–9)"]) fireEvent.click(screen.getByLabelText(label));
     fireEvent.click(screen.getByLabelText("Symbols (!@#$%^&*)"));
     expect(screen.getByLabelText("Symbols (!@#$%^&*)")).toBeChecked();
@@ -60,17 +60,18 @@ describe("Generator", () => {
   it("copies and saves the shown password", async () => {
     const onSave = vi.fn();
     render(<Generator onSave={onSave} />);
-    await screen.findByText("pw-1");
+    await screen.findByText("first");
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-    await waitFor(() => expect(copyText).toHaveBeenCalledWith("pw-1"));
+    await waitFor(() => expect(copyText).toHaveBeenCalledWith("first"));
     fireEvent.click(screen.getByRole("button", { name: "Save as new login" }));
-    expect(onSave).toHaveBeenCalledWith("pw-1");
+    expect(onSave).toHaveBeenCalledWith("first");
   });
 });
 
 describe("Settings", () => {
   const sync = { syncing: false, lastSyncedAt: null, pending: 0, offline: false };
   const status = { state: "unlocked" as const, email: "me@example.com", sync };
+  const bin = { trashed: 0, onTrash: () => {} };
   const SETTINGS = { autoLockMinutes: 15, lockOnSystemLock: true, matchMode: "base_domain", offerToSave: true, neverSave: ["shop.test"] };
 
   beforeEach(() => {
@@ -83,7 +84,7 @@ describe("Settings", () => {
   });
 
   it("shows the current settings and saves a change", async () => {
-    render(<Settings status={status} onChange={() => {}} />);
+    render(<Settings status={status} {...bin} onChange={() => {}} />);
     const select = await screen.findByLabelText("Lock the vault after");
     expect(select).toHaveValue("15");
     fireEvent.change(select, { target: { value: "0" } });
@@ -92,7 +93,7 @@ describe("Settings", () => {
   });
 
   it("changes the matching mode and the lock-on-computer-lock switch", async () => {
-    render(<Settings status={status} onChange={() => {}} />);
+    render(<Settings status={status} {...bin} onChange={() => {}} />);
     await screen.findByLabelText("Lock the vault after");
     fireEvent.click(screen.getByLabelText(/Same host/));
     await waitFor(() => expect(send).toHaveBeenCalledWith({ type: "set_settings", settings: { matchMode: "host" } }));
@@ -101,7 +102,7 @@ describe("Settings", () => {
   });
 
   it("turns the save offer off and lets a site be removed from the never list", async () => {
-    render(<Settings status={status} onChange={() => {}} />);
+    render(<Settings status={status} {...bin} onChange={() => {}} />);
     await screen.findByText("shop.test");
     fireEvent.click(screen.getByLabelText("Offer to save and update logins"));
     await waitFor(() => expect(send).toHaveBeenCalledWith({ type: "set_settings", settings: { offerToSave: false } }));
@@ -110,7 +111,7 @@ describe("Settings", () => {
   });
 
   it("syncs on request and says when it last did", async () => {
-    render(<Settings status={status} onChange={() => {}} />);
+    render(<Settings status={status} {...bin} onChange={() => {}} />);
     await screen.findByText("Not synced yet");
     fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
     expect(await screen.findByText("Synced just now")).toBeInTheDocument();
@@ -118,13 +119,13 @@ describe("Settings", () => {
   });
 
   it("reports waiting changes while offline", async () => {
-    render(<Settings status={{ ...status, sync: { ...sync, offline: true, pending: 2 } }} onChange={() => {}} />);
+    render(<Settings status={{ ...status, sync: { ...sync, offline: true, pending: 2 } }} {...bin} onChange={() => {}} />);
     expect(await screen.findByText("Offline · 2 changes waiting")).toBeInTheDocument();
   });
 
   it("asks before signing out", async () => {
     const onChange = vi.fn();
-    render(<Settings status={status} onChange={onChange} />);
+    render(<Settings status={status} {...bin} onChange={onChange} />);
     await screen.findByText("me@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Changes not yet synced here are lost");
@@ -136,8 +137,15 @@ describe("Settings", () => {
     expect(send).toHaveBeenCalledWith({ type: "sign_out" });
   });
 
+  it("leads to the trash, with how much is in it", async () => {
+    const onTrash = vi.fn();
+    render(<Settings status={status} onChange={() => {}} trashed={2} onTrash={onTrash} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Trash.*2/ }));
+    expect(onTrash).toHaveBeenCalled();
+  });
+
   it("links to the page that deletes the account", async () => {
-    render(<Settings status={status} onChange={() => {}} />);
+    render(<Settings status={status} {...bin} onChange={() => {}} />);
     const link = await screen.findByRole("link", { name: "Delete account" });
     expect(link).toHaveAttribute("href", "http://127.0.0.1:8000/delete-account");
     expect(link).toHaveAttribute("target", "_blank");

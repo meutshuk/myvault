@@ -1,156 +1,254 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { browser } from "wxt/browser";
 
-import { Button, Chip, Icon, IconButton, ListRow, TotpBadge } from "../../ui";
-import { activeTabUrl, hostOf } from "../activeTab";
+import { Button, Icon, IconButton, ItemGlyph, ItemRow, Menu, TotpBadge } from "../../ui";
+import { hostOf } from "../activeTab";
 import { AutofillNotice } from "../autofill";
 import { HostAccess } from "../HostAccess";
-import { copyText } from "../clipboard";
-import { useAutofill, useTotp } from "../hooks";
-import { send, type IndexEntry } from "../ipc";
-import { TYPE_ICON, describeEntry, visibleItems } from "../items";
+import { useAutofill, useSortOrder, useTotp } from "../hooks";
+import type { IndexEntry } from "../ipc";
+import { SORT_LABELS, TYPE_ICON, TYPE_LABEL, describeEntry, foldersOf, typeIcon, visibleItems, type SortOrder } from "../items";
+import { rowActions, useCopyField, useCopyValue } from "../useCopy";
+
+/** What can be made here. SSH keys and hosts are made in the desktop app. */
+export type Kind = "login" | "card" | "note";
+const KINDS: Kind[] = ["login", "card", "note"];
+
+/** What the list shows. Kept while an item is open, so going back finds the list as it was. */
+export type ListState = { query: string; folderId: string | null };
 
 type Props = {
   items: IndexEntry[];
+  /** The page the popup was opened on, if it is a web page. */
+  tabUrl: string | null;
+  /** The logins saved for that page. */
+  matches: IndexEntry[];
+  list: ListState;
+  onList: (change: Partial<ListState>) => void;
+  trashed: number;
   onOpen: (id: string) => void;
+  onNew: (kind: Kind) => void;
+  onTrash: () => void;
 };
 
-export function Vault({ items, onOpen }: Props) {
-  const [query, setQuery] = useState("");
-  const [folderId, setFolderId] = useState<string | null>(null);
-  const [tabUrl, setTabUrl] = useState<string | null>(null);
-  const [matches, setMatches] = useState<IndexEntry[]>([]);
+export function Vault({ items, tabUrl, matches, list, onList, trashed, onOpen, onNew, onTrash }: Props) {
+  const [sort, setSort] = useSortOrder();
+  const copy = useCopyField();
 
-  useEffect(() => {
-    let live = true;
-    activeTabUrl().then(async (url) => {
-      if (!live) return;
-      setTabUrl(url);
-      if (!url) return;
-      const found = await send<IndexEntry[]>({ type: "matches", url }).catch(() => []);
-      if (live) setMatches(found.filter((entry) => entry.item_type === "login"));
-    });
-    return () => {
-      live = false;
-    };
-  }, [items]);
+  const folders = useMemo(() => foldersOf(items), [items]);
+  const folder = folders.find((entry) => entry.id === list.folderId) ?? null;
+  const shown = useMemo(() => visibleItems(items, list.query, folder?.id ?? null, sort), [items, list.query, folder, sort]);
+  const empty = items.every((entry) => entry.item_type === "folder");
 
-  const folders = useMemo(() => items.filter((entry) => entry.item_type === "folder"), [items]);
-  const shown = useMemo(() => visibleItems(items, query, folderId), [items, query, folderId]);
-  const total = items.filter((entry) => entry.item_type !== "folder").length;
+  if (empty) {
+    return (
+      <>
+        <HostAccess />
+        <FirstRun trashed={trashed} onNew={onNew} onTrash={onTrash} />
+      </>
+    );
+  }
 
   return (
     <>
-      <HostAccess />
-      <div className="mv-search">
-        <Icon name="search" size={16} className="mv-input-icon" />
-        <input
-          type="search"
-          className="mv-input"
-          placeholder="Search logins, cards, or notes..."
-          aria-label="Search the vault"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+      <div className="mv-listhead">
+        <HostAccess />
+        <label className="mv-search">
+          <Icon name="search" size={16} />
+          <input
+            type="search"
+            placeholder="Search logins, cards and notes"
+            aria-label="Search the vault"
+            autoComplete="off"
+            spellCheck={false}
+            value={list.query}
+            onChange={(event) => onList({ query: event.target.value })}
+          />
+        </label>
       </div>
 
-      {tabUrl && matches.length > 0 ? (
-        <section className="mv-stack" aria-label="Current site match">
-          <div className="mv-section-head">
-            <span>Current tab</span>
-            <span className="mono">{hostOf(tabUrl)}</span>
+      {tabUrl && matches.length > 0 && list.query === "" ? (
+        <section aria-label="For this site">
+          <div className="mv-section">
+            <h2>For this site</h2>
+            <span className="mono mv-host">{hostOf(tabUrl)}</span>
           </div>
           {matches.slice(0, 3).map((entry) => (
-            <MatchCard key={entry.id} entry={entry} onOpen={onOpen} />
+            <MatchCard key={entry.id} entry={entry} onOpen={onOpen} copy={copy} />
           ))}
         </section>
       ) : null}
 
-      <section className="mv-stack" aria-label="Vault items">
-        <div className="mv-section-head">
-          <span>{query || folderId ? `${shown.length} of ${total}` : `All items (${total})`}</span>
-          {folders.length > 0 ? (
-            <select
-              className="mv-select"
-              aria-label="Folder"
-              value={folderId ?? ""}
-              onChange={(event) => setFolderId(event.target.value || null)}
-            >
-              <option value="">All folders</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
+      <section aria-label="Vault items">
+        <div className="mv-section has-menus">
+          <h2>
+            <span className="mv-row-title">{folder?.name ?? "All items"}</span> <span className="mv-count">{shown.length}</span>
+          </h2>
+          {folders.length > 0 ? <FolderMenu folders={folders} current={folder} onPick={(folderId) => onList({ folderId })} /> : null}
+          <SortMenu order={sort} onChange={setSort} />
         </div>
-        {shown.length === 0 ? (
-          <p className="mv-empty">{total === 0 ? "Your vault is empty. Add an item with + New." : "Nothing matches."}</p>
+        {shown.length > 0 ? (
+          <ul className="mv-list">
+            {shown.map((entry) => (
+              <ItemRow
+                key={entry.id}
+                type={entry.item_type}
+                icon={typeIcon(entry)}
+                image={entry.icon}
+                title={entry.name}
+                subtitle={describeEntry(entry)}
+                favorite={entry.favorite}
+                onOpen={() => onOpen(entry.id)}
+                actions={rowActions(entry, copy)}
+              />
+            ))}
+          </ul>
+        ) : list.query ? (
+          <div className="mv-empty" role="status">
+            <h2>Nothing matches “{list.query.trim()}”</h2>
+            <p>Search looks at names, usernames, websites and hosts.</p>
+            <Button variant="secondary" onClick={() => onList({ query: "" })}>
+              Clear search
+            </Button>
+          </div>
         ) : (
-          shown.map((entry) => (
-            <ListRow
-              key={entry.id}
-              icon={TYPE_ICON[entry.item_type] ?? "note"}
-              image={entry.icon}
-              title={entry.name}
-              subtitle={describeEntry(entry)}
-              onClick={() => onOpen(entry.id)}
-              trailing={entry.favorite ? <Icon name="starFill" size={16} className="mv-star" /> : undefined}
-            />
-          ))
+          <div className="mv-empty" role="status">
+            <p>Nothing here yet.</p>
+          </div>
         )}
       </section>
     </>
   );
 }
 
-function MatchCard({ entry, onOpen }: { entry: IndexEntry; onOpen: (id: string) => void }) {
-  const totp = useTotp(entry.id, entry.has_totp);
-  const [copied, setCopied] = useState<string | null>(null);
-  const autofill = useAutofill();
+function FolderMenu({ folders, current, onPick }: { folders: IndexEntry[]; current: IndexEntry | null; onPick: (id: string | null) => void }) {
+  return (
+    <Menu
+      className={`mv-icon-btn${current ? " is-on" : ""}`}
+      label={`Folder: ${current?.name ?? "All items"}`}
+      menuLabel="Folder"
+      options={[
+        { key: "", label: "All items", checked: current === null, onSelect: () => onPick(null) },
+        ...folders.map((folder) => ({
+          key: folder.id,
+          label: folder.name,
+          checked: folder.id === current?.id,
+          onSelect: () => onPick(folder.id),
+        })),
+      ]}
+    >
+      <Icon name="folder" size={18} />
+    </Menu>
+  );
+}
 
-  async function copy(what: "username" | "password") {
-    const view = await send<{ username?: string; password?: string }>({ type: "view", id: entry.id }).catch(() => null);
-    const value = view?.[what];
-    if (value !== undefined && (await copyText(value))) {
-      setCopied(what);
-      setTimeout(() => setCopied((current) => (current === what ? null : current)), 1500);
-    }
-  }
+function SortMenu({ order, onChange }: { order: SortOrder; onChange: (order: SortOrder) => void }) {
+  return (
+    <Menu
+      className="mv-btn mv-btn-ghost mv-btn-compact"
+      label={`Sort by: ${SORT_LABELS[order]}`}
+      menuLabel="Sort by"
+      options={(Object.keys(SORT_LABELS) as SortOrder[]).map((key) => ({
+        key,
+        label: SORT_LABELS[key],
+        checked: key === order,
+        onSelect: () => onChange(key),
+      }))}
+    >
+      {SORT_LABELS[order]}
+      <Icon name="chevronDown" size={16} />
+    </Menu>
+  );
+}
+
+type MatchProps = { entry: IndexEntry; onOpen: (id: string) => void; copy: ReturnType<typeof useCopyField> };
+
+/** A login for the open page: fill it, copy a part of it, or open it. */
+function MatchCard({ entry, onOpen, copy }: MatchProps) {
+  const totp = useTotp(entry.id, entry.has_totp);
+  const autofill = useAutofill();
+  const copyValue = useCopyValue();
 
   return (
-    <div className="mv-card mv-match">
-      <ListRow icon="login" image={entry.icon} title={entry.name} subtitle={entry.username ?? undefined} onClick={() => onOpen(entry.id)} />
-      <Button icon="autofill" onClick={() => void autofill.run(entry.id)}>
-        Autofill
-      </Button>
+    <div className="mv-match">
+      <div className="mv-match-head">
+        <button type="button" className="mv-match-open" onClick={() => onOpen(entry.id)}>
+          <ItemGlyph type="login" icon="login" image={entry.icon} />
+          <span className="mv-row-text">
+            <span className="mv-row-title">{entry.name}</span>
+            {entry.username ? <span className="mv-row-sub">{entry.username}</span> : null}
+          </span>
+        </button>
+        <Button aria-label={`Fill ${entry.name}`} onClick={() => void autofill.run(entry.id)}>
+          Fill
+        </Button>
+      </div>
       <AutofillNotice failure={autofill.failure} />
-      <div className="mv-chips">
-        <Chip icon={copied === "username" ? "check" : "user"} label={copied === "username" ? "Copied" : "User"} title={`Copy username of ${entry.name}`} onClick={() => copy("username")} />
-        <Chip icon={copied === "password" ? "check" : "key"} label={copied === "password" ? "Copied" : "Pass"} title={`Copy password of ${entry.name}`} onClick={() => copy("password")} />
+      <div className="mv-match-acts">
+        <Button variant="secondary" icon="user" aria-label={`Copy username of ${entry.name}`} onClick={() => void copy(entry.id, "username")}>
+          Username
+        </Button>
+        <Button variant="secondary" icon="key" aria-label={`Copy password of ${entry.name}`} onClick={() => void copy(entry.id, "password")}>
+          Password
+        </Button>
         {totp ? (
-          <TotpBadge code={totp.code} remainingSecs={totp.remaining_secs} period={totp.period} onCopy={() => void copyText(totp.code)} />
+          <TotpBadge
+            code={totp.code}
+            remainingSecs={totp.remaining_secs}
+            period={totp.period}
+            onCopy={() => void copyValue("One-time code", totp.code)}
+          />
         ) : null}
       </div>
     </div>
   );
 }
 
-export function VaultActions({ onNew, onLock }: { onNew: () => void; onLock: () => void }) {
+/** What a vault with nothing in it shows. Import is in the desktop app only, so it says that. */
+function FirstRun({ trashed, onNew, onTrash }: { trashed: number; onNew: (kind: Kind) => void; onTrash: () => void }) {
+  return (
+    <div className="mv-firstrun">
+      <h1 className="mv-title">Your vault is ready</h1>
+      <p className="mv-sub">
+        Add your first login here. To bring logins over from another password manager, use Import in the MyVault desktop app.
+      </p>
+      <Button icon="plus" onClick={() => onNew("login")}>
+        Add a login
+      </Button>
+      <p className="mv-note">Or start with something else</p>
+      {KINDS.filter((kind) => kind !== "login").map((kind) => (
+        <Button key={kind} variant="ghost" icon={TYPE_ICON[kind]} onClick={() => onNew(kind)}>
+          {TYPE_LABEL[kind]}
+        </Button>
+      ))}
+      {trashed > 0 ? (
+        <Button variant="ghost" icon="trash" onClick={onTrash}>
+          Open the trash ({trashed})
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The buttons of the list's header. */
+export function VaultActions({ onNew, onLock }: { onNew: (kind: Kind) => void; onLock: () => void }) {
   return (
     <>
       <IconButton icon="external" label="Open in a window" onClick={popOut} />
       <IconButton icon="lock" label="Lock vault" onClick={onLock} />
-      <button type="button" className="mv-btn mv-btn-primary mv-btn-compact" onClick={onNew}>
-        <Icon name="plus" size={14} />
+      <Menu
+        className="mv-btn mv-btn-primary mv-btn-compact"
+        menuLabel="New item"
+        options={KINDS.map((kind) => ({ key: kind, label: TYPE_LABEL[kind]!, icon: TYPE_ICON[kind], onSelect: () => onNew(kind) }))}
+      >
+        <Icon name="plus" size={16} />
         New
-      </button>
+      </Menu>
     </>
   );
 }
 
 async function popOut() {
-  const { browser } = await import("wxt/browser");
   await browser.windows.create({ url: browser.runtime.getURL("/popup.html"), type: "popup", width: 400, height: 640 });
   window.close();
 }

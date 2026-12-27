@@ -126,6 +126,44 @@ test("a login in the trash is not offered on its site, and comes back with its o
   expect(old).toEqual({ password: "site-pass-1" });
 });
 
+test("the popup moves a login to the trash and back, and never shows its password unasked", async ({ ext }) => {
+  const popup = await signIn(ext);
+  const login = await siteLogin(ext);
+  await popup.reload();
+  await popup.getByLabel("Search the vault").fill(login.name);
+  await popup.getByRole("listitem").filter({ hasText: login.name }).getByRole("button").first().click();
+  await expect(popup.getByRole("heading", { name: login.name })).toBeVisible();
+  expect(await popup.locator("body").innerText()).not.toContain("site-pass-1");
+
+  await popup.getByRole("button", { name: "More actions" }).click();
+  await popup.getByRole("menuitem", { name: "Move to trash" }).click();
+  await expect(popup.getByText(`${login.name} moved to Trash.`)).toBeVisible();
+  expect(await ext.call({ type: "trash_list" })).toMatchObject([{ id: login.id }]);
+
+  await popup.getByRole("button", { name: "Undo" }).click();
+  await expect(popup.getByRole("heading", { name: login.name })).toBeVisible();
+  expect(await ext.call({ type: "trash_list" })).toEqual([]);
+});
+
+test("an edit in the popup keeps every website, and leaving asks about unsaved changes", async ({ ext }) => {
+  const popup = await signIn(ext);
+  const { id } = await ext.call<{ id: string }>({
+    type: "create",
+    fields: { type: "login", name: "Many sites", username: "me", password: "p", urls: ["https://one.test", "https://two.test"], notes: "", totp: "" },
+  });
+  await popup.reload();
+  await popup.getByLabel("Search the vault").fill("Many sites");
+  await popup.getByRole("listitem").getByRole("button").first().click();
+  await popup.getByRole("button", { name: "Edit" }).click();
+  await popup.getByRole("button", { name: "Add website" }).click();
+  await popup.getByRole("textbox", { name: "Website 3" }).fill("https://three.test");
+  await popup.keyboard.press("Escape");
+  await expect(popup.getByRole("alertdialog")).toContainText("Save your changes to Many sites?");
+  await popup.getByRole("button", { name: "Save changes" }).click();
+  await expect(popup.getByText("Changes saved.")).toBeVisible();
+  expect(await ext.call({ type: "view", id })).toMatchObject({ urls: ["https://one.test", "https://two.test", "https://three.test"] });
+});
+
 test("never fills a card on a page that is not https", async ({ ext }) => {
   await signIn(ext);
   const page = await ext.context.newPage();

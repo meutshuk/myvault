@@ -73,7 +73,6 @@ describe("who may talk to the vault", () => {
       { type: "totp", id: LOGIN.id },
       { type: "create", fields: { type: "note", name: "x", content: "y" } },
       { type: "update", id: LOGIN.id, edit: { password: "x" } },
-      { type: "remove", id: LOGIN.id },
       { type: "trash_list" },
       { type: "trash", id: LOGIN.id },
       { type: "restore", id: LOGIN.id },

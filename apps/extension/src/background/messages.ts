@@ -29,7 +29,6 @@ export type ExtensionMessage =
   | { type: "totp"; id: string }
   | { type: "create"; fields: Record<string, unknown> }
   | { type: "update"; id: string; edit: Record<string, unknown> }
-  | { type: "remove"; id: string }
   | { type: "trash_list" }
   | { type: "trash"; id: string }
   | { type: "restore"; id: string }
@@ -99,7 +98,7 @@ export type Reply<T = unknown> = { ok: true; data: T } | { ok: false; error: str
 
 export const EXTENSION_TYPES: ReadonlySet<string> = new Set<ExtensionMessage["type"]>([
   "status", "sign_in", "unlock", "lock", "sign_out", "list", "matches", "view", "totp",
-  "create", "update", "remove", "trash_list", "trash", "restore", "remove_forever", "trash_empty", "used_by",
+  "create", "update", "trash_list", "trash", "restore", "remove_forever", "trash_empty", "used_by",
   "old_password", "old_passwords_clear", "generate_password", "password_strength", "check_totp", "sync_now", "sync_status", "get_settings", "set_settings",
   "menu_state", "menu_pick", "menu_size", "menu_close", "bar_state", "bar_save", "bar_never", "bar_dismiss", "autofill_tab",
 ]);
