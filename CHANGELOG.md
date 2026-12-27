@@ -9,11 +9,32 @@ version).
 
 ### Added
 
+- Trash: deleting an item moves it to the trash for 30 days. Undo it right away, or restore it later.
+  "Delete forever" and "Empty trash" remove it for good. Update MyVault on every device before you
+  rely on it: 0.2.3 and older show trashed items as normal ones.
+- Password history: a login keeps its last 10 passwords, with the dates. Show, copy or clear them.
+- Home, on desktop and Android: your favorites and what you edited last.
+- Copy a username, password, card number, note, public key or one-time code straight from the list,
+  and connect to an SSH host from it.
+- Open a login's website from the item.
+- Sort the list by name, last edited or (desktop and Android) newest.
+- Browser extension: several websites on one login, favorites, and one-press adding of the open page.
+- An empty vault offers to import from another password manager or add the first item.
 - MyVault Beta: a separate Mac app, Android app and browser extension built from `develop`, with its
   own data, sync server and updates, so unreleased changes can be tried beside the real app.
 
+### Changed
+
+- New look on desktop, Android and in the browser extension: slimmer rows so more items fit, item
+  actions in one menu, and one design for the editors on all three.
+- Leaving an editor with unsaved changes asks whether to save them.
+- Android: the tabs are Home, Vault, Generator, SSH and Settings, and folders and types are above the
+  list.
+
 ### Fixed
 
+- A list that can't be opened says so, instead of saying the vault is empty.
+- Browser extension: no pale or dark box around the login menu and the save prompt on web pages.
 - `pnpm dev` no longer opens the installed app's vault. It has its own.
 - Desktop and Android: deleting an item that was edited on another device no longer stops sync. The
   edited item comes back instead.
