@@ -92,7 +92,14 @@ pub struct ItemMeta {
     /// the core adds to it; nothing an editor sends can. Always empty for other types.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub password_history: Vec<OldPassword>,
+    /// The password check's warnings the person chose to ignore on this item, by the names
+    /// in `audit`. The ones about the password itself go when the password changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored_problems: Vec<String>,
 }
+
+/// The ignorable problems that are about the password itself, not the item.
+pub const PASSWORD_PROBLEMS: [&str; 3] = ["leaked", "reused", "weak"];
 
 /// Whether `icon` is a small PNG in a `data:` URL, and nothing else. The apps show it in an
 /// `<img>`, so anything else (another type, SVG, a web address) is refused.
@@ -201,6 +208,7 @@ static NO_META: ItemMeta = ItemMeta {
     icon: None,
     trashed_at: None,
     password_history: Vec::new(),
+    ignored_problems: Vec::new(),
 };
 
 fn default_schema_version() -> u32 {
@@ -501,16 +509,18 @@ impl ItemPayload {
 
 const TRASHED_AT: &str = "trashed_at";
 const PASSWORD_HISTORY: &str = "password_history";
+const IGNORED_PROBLEMS: &str = "ignored_problems";
 
 /// Keys an edit may never change: what kind of item it is, its payload version, the files it
-/// holds (only the attachment commands on desktop touch those), whether it is in the trash
-/// and its old passwords.
-const PROTECTED_KEYS: [&str; 5] = [
+/// holds (only the attachment commands on desktop touch those), whether it is in the trash,
+/// its old passwords and its ignored warnings.
+const PROTECTED_KEYS: [&str; 6] = [
     "type",
     "schema_version",
     "attachments",
     TRASHED_AT,
     PASSWORD_HISTORY,
+    IGNORED_PROBLEMS,
 ];
 
 /// Keys that hold secrets which must never be shown by a client that cannot keep them
@@ -526,14 +536,17 @@ fn write_object(object: Map<String, Value>) -> Result<Vec<u8>> {
 }
 
 /// Carries the old passwords of the `stored` login over to the one replacing it, and adds
-/// the password it had if that has changed. The list in `saved` does not count.
-fn keep_old_passwords(stored: &ItemPayload, saved: &mut ItemPayload, now: u64) {
+/// the password it had if that has changed. The list in `saved` does not count. A new
+/// password also brings back the warnings that were ignored for the old one.
+fn note_password_change(stored: &ItemPayload, saved: &mut ItemPayload, now: u64) {
     let mut history = Vec::new();
+    let mut changed = false;
     if let (ItemPayload::Login { password: old, .. }, ItemPayload::Login { password: new, .. }) =
         (stored, &*saved)
     {
+        changed = old != new;
         history.clone_from(&stored.meta().password_history);
-        if !old.is_empty() && old != new {
+        if !old.is_empty() && changed {
             let newest = history.iter().map(|entry| entry.changed_at).max();
             history.retain(|entry| entry.password != *old);
             history.insert(
@@ -548,16 +561,25 @@ fn keep_old_passwords(stored: &ItemPayload, saved: &mut ItemPayload, now: u64) {
     }
     if let Some(meta) = saved.meta_mut() {
         meta.password_history = history;
+        if changed {
+            meta.ignored_problems
+                .retain(|problem| !PASSWORD_PROBLEMS.contains(&problem.as_str()));
+        }
     }
 }
 
 /// Makes the plaintext of a new item from the fields a client gives. The fields are read
 /// as an `ItemPayload` (so desktop and extension write the same shape), cleaned up and
-/// checked, then written out. A new item has no files, no old passwords and is not in the
-/// trash, whatever the fields say.
+/// checked, then written out. A new item has no files, no old passwords, no ignored warnings
+/// and is not in the trash, whatever the fields say.
 pub fn new_item_json(fields: &Value) -> Result<(&'static str, Vec<u8>)> {
     let mut object = fields.as_object().cloned().ok_or(CoreError::InvalidInput)?;
-    for key in ["attachments", TRASHED_AT, PASSWORD_HISTORY] {
+    for key in [
+        "attachments",
+        TRASHED_AT,
+        PASSWORD_HISTORY,
+        IGNORED_PROBLEMS,
+    ] {
         object.remove(key);
     }
     let mut payload: ItemPayload =
@@ -598,7 +620,7 @@ pub fn patch_item_json(current: &[u8], edit: &Value, now: u64) -> Result<Vec<u8>
         .map_err(|_| CoreError::InvalidInput)?;
     payload.normalize();
     payload.validate()?;
-    keep_old_passwords(&stored, &mut payload, now);
+    note_password_change(&stored, &mut payload, now);
     let Value::Object(mut cleaned) =
         serde_json::to_value(&payload).map_err(|_| CoreError::Internal)?
     else {
@@ -610,8 +632,11 @@ pub fn patch_item_json(current: &[u8], edit: &Value, now: u64) -> Result<Vec<u8>
         }
     }
     merged.remove(TRASHED_AT);
-    if let Some(history) = cleaned.remove(PASSWORD_HISTORY) {
-        merged.insert(PASSWORD_HISTORY.into(), history);
+    for key in [PASSWORD_HISTORY, IGNORED_PROBLEMS] {
+        match cleaned.remove(key) {
+            Some(value) => merged.insert(key.into(), value),
+            None => merged.remove(key),
+        };
     }
     write_object(merged)
 }
@@ -630,7 +655,7 @@ pub fn resave_item_json(current: &[u8], payload: &ItemPayload, now: u64) -> Resu
         serde_json::from_slice(current).map_err(|_| CoreError::InvalidInput)?;
     let known = serde_json::to_value(&typed).map_err(|_| CoreError::Internal)?;
     let mut payload = payload.clone();
-    keep_old_passwords(&typed, &mut payload, now);
+    note_password_change(&typed, &mut payload, now);
     let Value::Object(mut saved) =
         serde_json::to_value(&payload).map_err(|_| CoreError::Internal)?
     else {
@@ -918,6 +943,40 @@ mod tests {
         assert!(value.get("password").is_none());
         assert!(value.get("from_a_newer_app").is_none());
         assert!(resave_item_json(b"not json", &note, NOW).is_err());
+    }
+
+    #[test]
+    fn a_new_password_brings_back_the_warnings_ignored_for_the_old_one() {
+        let ignored = |plain: &[u8]| {
+            let payload: ItemPayload = serde_json::from_slice(plain).unwrap();
+            payload.meta().ignored_problems.clone()
+        };
+        let mut stored: Value = serde_json::from_slice(&login_json()).unwrap();
+        stored["ignored_problems"] = json!(["weak", "http", "reused", "leaked", "code"]);
+        let stored = serde_json::to_vec(&stored).unwrap();
+
+        let renamed = patch_item_json(&stored, &json!({"name": "Amazon"}), NOW).unwrap();
+        assert_eq!(ignored(&renamed).len(), 5);
+        let changed = patch_item_json(&stored, &json!({"password": "new"}), NOW).unwrap();
+        assert_eq!(ignored(&changed), ["http", "code"]);
+
+        let mut payload: ItemPayload = serde_json::from_slice(&stored).unwrap();
+        let same = resave_item_json(&stored, &payload, NOW).unwrap();
+        assert_eq!(ignored(&same).len(), 5);
+        if let ItemPayload::Login { password, .. } = &mut payload {
+            *password = "new".into();
+        }
+        let changed = resave_item_json(&stored, &payload, NOW).unwrap();
+        assert_eq!(ignored(&changed), ["http", "code"]);
+    }
+
+    #[test]
+    fn ignored_warnings_are_not_part_of_an_edit() {
+        let edit = json!({"ignored_problems": ["leaked"]});
+        assert!(patch_item_json(&login_json(), &edit, NOW).is_err());
+        let (_, plain) =
+            new_item_json(&login_fields(json!({"ignored_problems": ["leaked"]}))).unwrap();
+        assert!(!String::from_utf8(plain).unwrap().contains("ignored"));
     }
 
     #[test]

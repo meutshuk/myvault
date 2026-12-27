@@ -3,6 +3,8 @@
 //! Nothing here touches the disk, the network or a UI toolkit, so it also builds for
 //! WebAssembly. Established RustCrypto crates only; no custom primitives.
 
+#[cfg(feature = "audit")]
+pub mod audit;
 pub mod card;
 pub mod crypto;
 pub mod error;
