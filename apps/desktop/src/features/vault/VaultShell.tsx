@@ -5,7 +5,8 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ToastProvider } from "../../components/Toast";
 import { UnsavedDialog } from "../../components/UnsavedDialog";
 import { api, onMenu, toMessage, type ItemPayload, type ItemType, type Settings } from "../../lib/ipc";
-import { useSay } from "../../lib/toast";
+import { SecurityContext, summarize } from "../../lib/security";
+import { couldNot, useSay } from "../../lib/toast";
 import { EditorContext, useUnsavedGuard } from "../../lib/unsaved";
 import { FolderManager } from "../folders/FolderManager";
 import { AnyEditor, type EditTarget } from "../items/AnyEditor";
@@ -14,6 +15,8 @@ import { ItemList } from "../items/ItemList";
 import { TrashView } from "../items/TrashView";
 import { useCopyField } from "../items/useCopyField";
 import { useTrash } from "../items/useTrash";
+import { SecurityView } from "../security/SecurityView";
+import { useSecurityCheck } from "../security/useSecurityCheck";
 import { SettingsView, type SettingsSection } from "../settings/SettingsView";
 import { HostKeyDialog } from "../ssh/HostKeyDialog";
 import { QuickRun } from "../terminal/QuickRun";
@@ -34,6 +37,7 @@ import "./shell.css";
 type Screen =
   | { kind: "home" }
   | { kind: "vault" }
+  | { kind: "security" }
   | { kind: "trash" }
   | { kind: "settings"; section: SettingsSection };
 
@@ -102,6 +106,7 @@ function Shell({ settings, onLocked, onSettingsChanged }: Props) {
     onTrashed: () => setRequestedId(null),
     onUndone: setRequestedId,
   });
+  const security = useSecurityCheck(items, revision, changed);
   const sessions = useSessions();
   const activeSession = sessions.sessions.find((session) => session.id === sessions.activeId);
   const activeHost = useHostSummary(activeSession?.hostId ?? null, activeSession?.status);
@@ -166,6 +171,15 @@ function Shell({ settings, onLocked, onSettingsChanged }: Props) {
   );
   const startNew = useCallback((type: ItemType) => openEditor({ type, id: null, item: null }), [openEditor]);
 
+  /** Opens the editor of a login from a list, where only its name is known. */
+  async function changePassword(id: string) {
+    try {
+      openEditor({ type: "login", id, item: await api.itemGet(id) });
+    } catch (err) {
+      say(couldNot("open the login", err));
+    }
+  }
+
   const lock = useCallback(
     () =>
       leave(() => {
@@ -180,6 +194,7 @@ function Shell({ settings, onLocked, onSettingsChanged }: Props) {
       if (action in MENU_NEW) return startNew(MENU_NEW[action]);
       switch (action) {
         case "home":
+        case "security":
         case "trash":
           return go({ kind: action });
         case "settings":
@@ -251,6 +266,9 @@ function Shell({ settings, onLocked, onSettingsChanged }: Props) {
         />
       );
     }
+    if (screen.kind === "security") {
+      return <SecurityView items={items} onOpen={openItem} onChangePassword={(id) => void changePassword(id)} />;
+    }
     if (screen.kind === "trash") {
       return (
         <TrashView entries={trash} onRestore={(entry) => void bin.restore(entry)} onDeleteForever={bin.deleteForever} onEmpty={bin.empty} />
@@ -284,6 +302,7 @@ function Shell({ settings, onLocked, onSettingsChanged }: Props) {
           onCopy={copy}
           onConnect={(id) => void connectToHost(id)}
           onAllItems={() => showList({})}
+          onSecurity={() => go({ kind: "security" })}
         />
       );
     }
@@ -315,154 +334,159 @@ function Shell({ settings, onLocked, onSettingsChanged }: Props) {
 
   return (
     <EditorContext value={guard.report}>
-      <div className="app-frame">
-        <TopBar
-          email={sync.status?.email ?? null}
-          search={showingSession ? null : { query: view.query, onQuery: search }}
-          onNew={startNew}
-        />
-        <div className={`workbench${showingList ? "" : " is-wide"}`}>
-          <Sidebar
-            homeActive={screen.kind === "home" && !showingSession}
-            onHome={() => go({ kind: "home" })}
-            counts={counts}
-            filter={inVault && !showingSession && !folderId ? view.filter : null}
-            onFilter={(filter) => showList({ filter })}
-            folders={folders}
-            folderCounts={folderCounts}
-            activeFolderId={inVault && !showingSession ? folderId : null}
-            onFolder={(id) => showList({ folderId: id })}
-            onCreateFolder={(name) => changeFolders(api.folderSave(null, name))}
-            onManageFolders={() => setManagingFolders(true)}
-            sessions={sessions.sessions}
-            activeSessionId={showingSession ? sessions.activeId : null}
-            onOpenSession={(id) => {
-              sessions.setActiveId(id);
-              setInSession(true);
-            }}
-            onReconnect={(id) => void reconnect(id)}
-            onDismissSession={(id) => {
-              if (sessions.activeId === id) setInSession(false);
-              sessions.close(id);
-            }}
-            trashCount={trash.length}
-            trashActive={screen.kind === "trash" && !showingSession}
-            onTrash={() => go({ kind: "trash" })}
-            sync={sync}
-            autoLockSecs={effectiveSettings.auto_lock_secs}
-            settingsActive={screen.kind === "settings" && !showingSession}
-            onSettings={() => go({ kind: "settings", section: "security" })}
-            onLock={lock}
+      <SecurityContext value={security}>
+        <div className="app-frame">
+          <TopBar
+            email={sync.status?.email ?? null}
+            search={showingSession ? null : { query: view.query, onQuery: search }}
+            onNew={startNew}
           />
-
-          {showingList && (
-            <ItemList
-              items={visibleItems}
-              selectedId={editor ? editor.id : shownId}
-              heading={viewHeading({ ...view, folderId }, folders)}
-              query={view.query}
-              onClearQuery={() => search("")}
-              sort={sort}
-              onSort={setSort}
-              onSelect={openItem}
-              onCopy={copy}
-              onConnect={(id) => void connectToHost(id)}
+          <div className={`workbench${showingList ? "" : " is-wide"}`}>
+            <Sidebar
+              homeActive={screen.kind === "home" && !showingSession}
+              onHome={() => go({ kind: "home" })}
+              counts={counts}
+              filter={inVault && !showingSession && !folderId ? view.filter : null}
+              onFilter={(filter) => showList({ filter })}
+              folders={folders}
+              folderCounts={folderCounts}
+              activeFolderId={inVault && !showingSession ? folderId : null}
+              onFolder={(id) => showList({ folderId: id })}
+              onCreateFolder={(name) => changeFolders(api.folderSave(null, name))}
+              onManageFolders={() => setManagingFolders(true)}
+              sessions={sessions.sessions}
+              activeSessionId={showingSession ? sessions.activeId : null}
+              onOpenSession={(id) => {
+                sessions.setActiveId(id);
+                setInSession(true);
+              }}
+              onReconnect={(id) => void reconnect(id)}
+              onDismissSession={(id) => {
+                if (sessions.activeId === id) setInSession(false);
+                sessions.close(id);
+              }}
+              atRisk={security.check ? summarize(security.check).atRisk : 0}
+              securityActive={screen.kind === "security" && !showingSession}
+              onSecurity={() => go({ kind: "security" })}
+              trashCount={trash.length}
+              trashActive={screen.kind === "trash" && !showingSession}
+              onTrash={() => go({ kind: "trash" })}
+              sync={sync}
+              autoLockSecs={effectiveSettings.auto_lock_secs}
+              settingsActive={screen.kind === "settings" && !showingSession}
+              onSettings={() => go({ kind: "settings", section: "security" })}
+              onLock={lock}
             />
-          )}
 
-          <main className={`content${showingSession ? " is-session" : ""}`}>
-            {banner && (
-              <div className="banner" role="alert">
-                <p>{banner}</p>
-                {error && (
-                  <Button variant="link" onClick={() => setError(null)}>
-                    Dismiss
-                  </Button>
-                )}
-              </div>
-            )}
-
-            {/* Kept while a session is in front, so an open editor is still there afterwards. */}
-            <div className="content-body" hidden={showingSession}>
-              {renderScreen()}
-            </div>
-
-            {showingSession && activeSession && (
-              <SessionHeader
-                session={activeSession}
-                host={activeHost}
-                items={items}
-                onBack={() => setInSession(false)}
-                onShowHost={() => openItem(activeSession.hostId)}
-                onDisconnect={() => sessions.disconnect(activeSession.id)}
-                onReconnect={() => void reconnect(activeSession.id)}
+            {showingList && (
+              <ItemList
+                items={visibleItems}
+                selectedId={editor ? editor.id : shownId}
+                heading={viewHeading({ ...view, folderId }, folders)}
+                query={view.query}
+                onClearQuery={() => search("")}
+                sort={sort}
+                onSort={setSort}
+                onSelect={openItem}
+                onCopy={copy}
+                onConnect={(id) => void connectToHost(id)}
               />
             )}
 
-            <section className="terminal-window" aria-label="SSH terminal" hidden={!showingSession}>
-              {showingSession && activeSession && <TerminalChrome session={activeSession} host={activeHost} />}
-              <div className="terminal-stack">
-                {sessions.sessions.map((session) => (
-                  <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
-                    <TerminalView
-                      sessionId={session.id}
-                      onData={sessions.write}
-                      onResize={sessions.resize}
-                      registerWriter={sessions.registerWriter}
-                      unregisterWriter={sessions.unregisterWriter}
-                    />
-                  </div>
-                ))}
+            <main className={`content${showingSession ? " is-session" : ""}`}>
+              {banner && (
+                <div className="banner" role="alert">
+                  <p>{banner}</p>
+                  {error && (
+                    <Button variant="link" onClick={() => setError(null)}>
+                      Dismiss
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {/* Kept while a session is in front, so an open editor is still there afterwards. */}
+              <div className="content-body" hidden={showingSession}>
+                {renderScreen()}
               </div>
+
               {showingSession && activeSession && (
-                <QuickRun
-                  disabled={activeSession.status !== "open"}
-                  onSend={(bytes) => sessions.write(activeSession.id, bytes)}
+                <SessionHeader
+                  session={activeSession}
+                  host={activeHost}
+                  items={items}
+                  onBack={() => setInSession(false)}
+                  onShowHost={() => openItem(activeSession.hostId)}
+                  onDisconnect={() => sessions.disconnect(activeSession.id)}
+                  onReconnect={() => void reconnect(activeSession.id)}
                 />
               )}
-              {showingSession && activeSession && (
-                <SessionStatusBar session={activeSession} host={activeHost} items={items} />
-              )}
-            </section>
-          </main>
+
+              <section className="terminal-window" aria-label="SSH terminal" hidden={!showingSession}>
+                {showingSession && activeSession && <TerminalChrome session={activeSession} host={activeHost} />}
+                <div className="terminal-stack">
+                  {sessions.sessions.map((session) => (
+                    <div key={session.id} className="terminal-panel" hidden={sessions.activeId !== session.id}>
+                      <TerminalView
+                        sessionId={session.id}
+                        onData={sessions.write}
+                        onResize={sessions.resize}
+                        registerWriter={sessions.registerWriter}
+                        unregisterWriter={sessions.unregisterWriter}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {showingSession && activeSession && (
+                  <QuickRun
+                    disabled={activeSession.status !== "open"}
+                    onSend={(bytes) => sessions.write(activeSession.id, bytes)}
+                  />
+                )}
+                {showingSession && activeSession && (
+                  <SessionStatusBar session={activeSession} host={activeHost} items={items} />
+                )}
+              </section>
+            </main>
+          </div>
+
+          {managingFolders && (
+            <FolderManager
+              folders={folders}
+              counts={folderCounts}
+              onRename={(id, name) => changeFolders(api.folderSave(id, name))}
+              onDelete={(id) => changeFolders(api.folderDelete(id))}
+              onClose={() => setManagingFolders(false)}
+            />
+          )}
+
+          {sessions.hostKeyPrompt && (
+            <HostKeyDialog
+              key={sessions.hostKeyPrompt.prompt.session_id}
+              state={sessions.hostKeyPrompt}
+              hostId={promptSession?.hostId}
+              hostName={promptSession?.title}
+              onRespond={(accept, remember) => {
+                void sessions.respondHostKey(accept, remember).then(() => {
+                  if (accept && remember) void changed();
+                });
+              }}
+              onDismiss={sessions.clearHostKeyPrompt}
+              onShowHost={
+                promptSession
+                  ? () => {
+                      sessions.clearHostKeyPrompt();
+                      openItem(promptSession.hostId);
+                    }
+                  : undefined
+              }
+            />
+          )}
+
+          {bin.confirmation && <ConfirmDialog {...bin.confirmation} onClose={bin.closeConfirmation} />}
+          <UnsavedDialog {...guard} />
         </div>
-
-        {managingFolders && (
-          <FolderManager
-            folders={folders}
-            counts={folderCounts}
-            onRename={(id, name) => changeFolders(api.folderSave(id, name))}
-            onDelete={(id) => changeFolders(api.folderDelete(id))}
-            onClose={() => setManagingFolders(false)}
-          />
-        )}
-
-        {sessions.hostKeyPrompt && (
-          <HostKeyDialog
-            key={sessions.hostKeyPrompt.prompt.session_id}
-            state={sessions.hostKeyPrompt}
-            hostId={promptSession?.hostId}
-            hostName={promptSession?.title}
-            onRespond={(accept, remember) => {
-              void sessions.respondHostKey(accept, remember).then(() => {
-                if (accept && remember) void changed();
-              });
-            }}
-            onDismiss={sessions.clearHostKeyPrompt}
-            onShowHost={
-              promptSession
-                ? () => {
-                    sessions.clearHostKeyPrompt();
-                    openItem(promptSession.hostId);
-                  }
-                : undefined
-            }
-          />
-        )}
-
-        {bin.confirmation && <ConfirmDialog {...bin.confirmation} onClose={bin.closeConfirmation} />}
-        <UnsavedDialog {...guard} />
-      </div>
+      </SecurityContext>
     </EditorContext>
   );
 }

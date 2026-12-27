@@ -19,6 +19,11 @@ export const fakeApi = {
   oldPasswordCopy: vi.fn(),
   oldPasswordsClear: vi.fn(),
   itemOpenWebsite: vi.fn(),
+  securityCheck: vi.fn(),
+  problemIgnore: vi.fn(),
+  problemsShowAgain: vi.fn(),
+  leakCheckSet: vi.fn(),
+  leakCheckRun: vi.fn(),
   itemSetFavorite: vi.fn(),
   itemSetFolder: vi.fn(),
   folderList: vi.fn(),
@@ -103,6 +108,11 @@ export function resetFakeApi() {
   fakeApi.trashList.mockResolvedValue([]);
   fakeApi.itemUsedBy.mockResolvedValue([]);
   fakeApi.oldPasswordDates.mockResolvedValue([]);
+  fakeApi.securityCheck.mockResolvedValue({ checked: 0, problems: {}, ignored: 0, leak_check: null });
+  fakeApi.problemIgnore.mockResolvedValue(undefined);
+  fakeApi.problemsShowAgain.mockResolvedValue(undefined);
+  fakeApi.leakCheckSet.mockResolvedValue(undefined);
+  fakeApi.leakCheckRun.mockResolvedValue(undefined);
   fakeApi.itemCopyField.mockResolvedValue(undefined);
   fakeApi.recoveryStatus.mockResolvedValue({ configured: false, created_at: null });
   fakeApi.attachmentList.mockResolvedValue([]);

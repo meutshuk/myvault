@@ -5,6 +5,7 @@ import { ErrorText } from "../../components/ErrorText";
 import { IconButton } from "../../components/Button";
 import { formatDate } from "../../lib/format";
 import { api, toMessage, type FolderEntry, type HostRef, type ItemIndexEntry, type ItemPayload } from "../../lib/ipc";
+import { ItemAlert } from "../security/ItemAlert";
 import { AttachmentsCard } from "./AttachmentsCard";
 import { CardDetail } from "./detail/CardDetail";
 import { fieldNoun, type CopyButtonFor } from "./detail/copy";
@@ -141,6 +142,9 @@ export function ItemDetail({
 
       {error && <ErrorText>{error}</ErrorText>}
 
+      {payload.type === "login" && (
+        <ItemAlert id={id} websites={payload.urls.length} onEdit={() => onEdit(payload)} />
+      )}
       {payload.type === "login" && (
         <LoginDetail id={id} item={payload} copy={copy} usedBy={usedBy} onSelect={onSelect} />
       )}

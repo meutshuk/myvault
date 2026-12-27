@@ -3,6 +3,7 @@ import { Icon } from "../../components/Icon";
 import { ItemGlyph } from "../../components/ItemGlyph";
 import type { ItemIndexEntry } from "../../lib/ipc";
 import { itemSubtitle } from "../../lib/kinds";
+import { isPasswordProblem, problemReason, useSecurity } from "../../lib/security";
 import type { RowAction } from "./rowActions";
 import "./item-row.css";
 
@@ -18,6 +19,9 @@ type Props = {
 
 /** One item in any list: a button that opens it, and buttons that act on it. */
 export function ItemRow({ item, current, time, actions, onOpen }: Props) {
+  const { check, nameOf } = useSecurity();
+  const problem = check?.problems[item.id]?.find((one) => isPasswordProblem(one.kind));
+  const warning = problem && problemReason(problem, nameOf);
   return (
     <div className="row">
       <button type="button" className="row-open" aria-current={current} onClick={() => onOpen(item.id)}>
@@ -33,6 +37,16 @@ export function ItemRow({ item, current, time, actions, onOpen }: Props) {
           </span>
           <span className="row-sub">{itemSubtitle(item)}</span>
         </span>
+        {problem && (
+          <span
+            className={`row-warning${problem.kind === "leaked" ? " is-bad" : ""}`}
+            role="img"
+            aria-label={warning}
+            title={warning}
+          >
+            <Icon name="warning" size={18} />
+          </span>
+        )}
         {time && <span className="row-time">{time}</span>}
       </button>
       {actions.length > 0 && (

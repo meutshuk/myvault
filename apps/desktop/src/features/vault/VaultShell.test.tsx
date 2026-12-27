@@ -653,3 +653,40 @@ describe("VaultShell with unsaved changes", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("GitHub work");
   });
 });
+
+describe("VaultShell password check", () => {
+  const items = [
+    { id: "a", item_type: "login", name: "Streamly", username: "me", updated_at: "2026-12-02T00:00:00Z" },
+    { id: "b", item_type: "login", name: "Printer", username: "admin", updated_at: "2026-12-01T00:00:00Z" },
+  ];
+
+  beforeEach(() => {
+    fakeApi.itemList.mockResolvedValue(items);
+    fakeApi.itemGet.mockResolvedValue({ type: "login", name: "Printer", username: "admin", password: "print22", urls: [], notes: "" });
+    fakeApi.securityCheck.mockResolvedValue({
+      checked: 2,
+      problems: { b: [{ kind: "weak", why: "short", length: 7 }] },
+      ignored: 0,
+      leak_check: null,
+    });
+  });
+
+  it("leads from Home to the login to fix, and back to Security", async () => {
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /1 login needs attention/ }));
+    expect(screen.getByRole("heading", { name: "Security", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Security, 1 to fix" })).toHaveAttribute("aria-current", "page");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change password of Printer" }));
+    expect(await screen.findByRole("heading", { name: "Edit login" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("heading", { name: "Security", level: 1 })).toBeInTheDocument();
+  });
+
+  it("opens from the View menu", async () => {
+    render(<VaultShell settings={settings} onLocked={vi.fn()} />);
+    await screen.findByRole("heading", { name: "Home" });
+    act(() => menuHandler?.("security"));
+    expect(screen.getByRole("heading", { name: "Security", level: 1 })).toBeInTheDocument();
+  });
+});

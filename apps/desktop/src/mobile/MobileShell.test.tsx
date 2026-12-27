@@ -562,3 +562,22 @@ describe("MobileShell biometric switch", () => {
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 });
+
+describe("the password check on the phone", () => {
+  it("opens from Home, leads to the editor, and back", async () => {
+    fakeApi.securityCheck.mockResolvedValue({
+      checked: 1,
+      problems: { "1": [{ kind: "weak", why: "common" }] },
+      ignored: 0,
+      leak_check: null,
+    });
+    render(<MobileShell onLocked={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /1 login needs attention/ }));
+    expect(screen.getByRole("heading", { name: "Security", level: 1 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Change password of AWS Root Console" }));
+    expect(await screen.findByRole("heading", { name: "Edit login" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(screen.getByRole("heading", { name: "Home" })).toBeInTheDocument();
+  });
+});
