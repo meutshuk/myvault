@@ -170,6 +170,8 @@ xterm.js ◀─ terminal-output events ── session task
   device's clock, and does this on unlock. The rule lives in `myvault_core::trash`.
 - **Old passwords**: when a login's password changes, the core adds the replaced one to
   `password_history` (last 10, newest first), whichever app made the change.
+- **Ignored warnings** of the password check are a list in the item's payload, so they
+  follow the item to every device. A new password clears those about the old one.
 - Deletes are tombstones (`deleted=true` + newer version) so they propagate.
 - Pull is cursor-based (`GET /items?since=…`); the cursor lives in local `meta`.
 - The server enforces per-user isolation, blob size limits, and rate limits.

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { Icon } from "../components/Icon";
+import { SecurityStrip } from "../features/security/SecurityStrip";
 import { homeItems } from "../features/vault/itemFilter";
 import type { ItemIndexEntry } from "../lib/ipc";
 import { RowList, type RowHandlers } from "./RowList";
@@ -8,18 +9,22 @@ import { useKeptScroll } from "./useKeptScroll";
 
 type Props = RowHandlers & {
   items: ItemIndexEntry[];
+  onSecurity: () => void;
   trashCount: number;
   onTrash: () => void;
   /** True while something is open on top. */
   hidden: boolean;
 };
 
-/** The first tab: what is used most, what changed last, and the way to the trash. */
-export function HomeScreen({ items, trashCount, onTrash, hidden, ...rows }: Props) {
+/** The first tab: what needs care, what is used most, what changed last, and the way to the trash. */
+export function HomeScreen({ items, onSecurity, trashCount, onTrash, hidden, ...rows }: Props) {
   const scroller = useKeptScroll(hidden);
   const { favorites, recent } = useMemo(() => homeItems(items), [items]);
   return (
     <div className="m-pane is-flush" hidden={hidden} ref={scroller}>
+      <div className="m-home-top">
+        <SecurityStrip onOpen={onSecurity} />
+      </div>
       <section aria-labelledby="home-favorites">
         <h2 className="list-heading m-list-title" id="home-favorites">
           Favorites

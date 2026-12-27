@@ -95,6 +95,30 @@ document. Encrypted payload formats are never changed casually.
 | Deleting for good | The item is marked deleted and leaves every app, but its last ciphertext, old passwords included, stays in the database of the server and of each device until the account is deleted or the device signs out. Only the Vault Key opens it. |
 | Opening a website | "Open" on a login names the item and which of its saved websites to open (`item_open_website`); the address itself never comes from the webview. Rust opens it in the default browser only if the vault is unlocked, the item is not in the trash, and the address is `http` or `https` with no user name or password in it. An `http` address is marked as not protected. |
 | Old passwords | The last 10 passwords of a login are kept inside its encrypted payload, so a changed password can be looked up. Lists and item views carry only the dates; one password at a time is given out, by its date, when the person asks to see or copy it. They can be cleared per login. The CSV export leaves them and the trash out; the encrypted backup keeps both. |
+| Password check | Runs in Rust on the device (`security_check`, `myvault_core::audit`). The webview gets item ids and kinds of problems, never a password. Trashed items are left out. Weakness is judged by `zxcvbn`; the list of sites that support one-time codes ships with the app, so nobody is asked about a site. Ignored warnings are kept in the item's encrypted payload. |
+| Leak check | Off until the person turns it on, per device. It is the only thing derived from the vault that goes to anyone but the sync server: see "Leak check" below. |
+
+## Leak check
+
+The leak check asks [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords) whether a
+password is in a known leak (`leaks.rs`, desktop and Android).
+
+- **Off by default.** Turning it on is what creates its record on the device. The screen says what is
+  sent before the button. Without the record no request is made.
+- **What is sent:** the first 5 characters of the SHA-1 hash of each distinct password, one HTTPS
+  request each, sorted by hash. No account, item, website, cookie or key goes with it, and it does not
+  pass through our server. About a thousand leaked passwords share any 5 characters, so the reply
+  lists them all and the comparison happens on the device.
+- **What the service can learn:** the device's IP address, that it uses MyVault (the user agent),
+  roughly how many distinct passwords there are, and those 5 characters (20 bits) of each hash. Not the
+  password, whether it was found, or what it is for. Replies are padded, so their size says nothing to
+  someone watching the network.
+- **When:** new passwords when they are saved or arrive by sync, and all of them after 7 days, while
+  the vault is unlocked. These requests do not count as activity, so they never delay auto-lock.
+- **What is kept:** the full hashes and answers, in one record encrypted with the vault key. It does
+  not sync. Signing out or turning the check off deletes it.
+- **Failure:** an unexpected reply is an error, never "not leaked".
+- SHA-1 is the service's lookup format here. MyVault protects nothing with it.
 
 ## What the server must never receive
 
@@ -468,6 +492,8 @@ Every phase ships tests for its security claims:
   fields in the database schema, blob size limits
 - SSH: fingerprint TOFU flow, mismatch blocks, key material dropped after auth,
   sessions terminated on lock
+- Password check: its reply holds no password; a leak request carries exactly 5 characters of the
+  hash and nothing that identifies the account; nothing is asked while the leak check is off
 - Protocol: version conflicts return 409 and resolve without data loss
 
 ## Open items

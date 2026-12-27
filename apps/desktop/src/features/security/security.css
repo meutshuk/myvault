@@ -1,0 +1,175 @@
+/* The password check: its screen, the line on Home and the box above an open login. On a phone
+   the buttons of a row sit under its text; see the end of the file. */
+
+.security-help {
+  color: var(--on-surface-variant);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+.leak-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 20px;
+}
+
+.leak-check-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 200px;
+  max-width: 640px;
+}
+
+.leak-check.has-actions .leak-check-text {
+  gap: 0;
+}
+
+.leak-check-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.security-group {
+  overflow: hidden;
+}
+
+.security-group-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.security-group-head > div {
+  flex: 1;
+}
+
+.security-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--outline);
+}
+
+.security-dot:is(.is-reused, .is-weak) {
+  background: var(--warning);
+}
+
+.security-dot.is-leaked {
+  background: var(--error);
+}
+
+.security-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.security-row {
+  display: flex;
+  align-items: center;
+  padding-right: 12px;
+  border-top: 1px solid var(--surface-container-highest);
+}
+
+.security-row:hover {
+  background: var(--surface-container-low);
+}
+
+.security-row .row-sub {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.security-acts {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.security-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 68px;
+  padding: 12px 12px 12px 16px;
+  color: var(--on-surface);
+  text-align: left;
+}
+
+.security-strip:hover {
+  background: var(--surface-container-low);
+}
+
+.security-strip > svg:first-child {
+  flex: none;
+  color: var(--secondary);
+}
+
+.security-strip.is-warn > svg:first-child {
+  color: var(--warning);
+}
+
+.security-strip-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.security-strip-text b {
+  font-weight: 600;
+}
+
+.item-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--warning-container);
+  color: var(--on-warning-container);
+}
+
+.item-alert.is-bad {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+
+.item-alert > svg {
+  flex: none;
+}
+
+.item-alert-text {
+  flex: 1;
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+
+.item-alert .btn {
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+}
+
+.m-app .security-row {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 4px 8px 12px 0;
+}
+
+.m-app .security-acts {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-left: 64px;
+}

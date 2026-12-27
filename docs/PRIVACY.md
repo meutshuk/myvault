@@ -1,8 +1,9 @@
 # Privacy policy: MyVault
 
 MyVault is a zero-knowledge password manager. This describes the browser extension, the desktop
-app and the Android app. Both talk only to the MyVault sync server the app or extension was built for, which is run by
-the operator named in the store listing.
+app and the Android app. They talk to the MyVault sync server they were built for, which is run by
+the operator named in the store listing. The two exceptions, the leak check and the update check, are
+described below.
 
 ## What stays on your device
 
@@ -29,8 +30,17 @@ handles your email address and the text of those messages.
 ## What nobody receives
 
 No analytics, telemetry, advertising identifiers or crash reports are collected. Apart from
-the email provider above and the update check below, nothing is sent to third parties. Your data is not sold or used for anything other
-than keeping your own vault in sync.
+the email provider above, and the leak check and the update check below, nothing is sent to third
+parties. Your data is not sold or used for anything other than keeping your own vault in sync.
+
+## Leak check
+
+The desktop and Android apps can ask [Have I Been Pwned](https://haveibeenpwned.com) whether one of
+your passwords is in a known leak. This is **off until you turn it on**, and you can turn it off again
+at any time. For each password it sends the first 5 characters of a scrambled copy (a SHA-1 hash),
+never the password, the website or your account. The service can see your device's IP address and that
+MyVault is asking. The answers are stored encrypted on your device and deleted when you turn the check
+off or sign out. The other password checks run on your device and send nothing.
 
 ## Updates
 

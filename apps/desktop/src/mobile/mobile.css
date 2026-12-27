@@ -266,6 +266,10 @@ section + section > .m-list-title {
   width: 36px;
 }
 
+.m-home-top {
+  padding: 16px 16px 4px;
+}
+
 .m-strip {
   display: flex;
   align-items: center;
@@ -630,6 +634,18 @@ section + section > .m-list-title {
 .m-embed .settings-row {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
+}
+
+/* A switch fits beside its text, and reacts to a thumb around it too. */
+.m-embed .settings-row:has(.switch) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+}
+
+.m-embed .settings-row .switch::after {
+  position: absolute;
+  inset: -11px -6px;
+  content: "";
 }
 
 /* The app bar already names the screen, so the panel's own heading is dropped */

@@ -60,6 +60,7 @@ export function UpdateSettings({ autoCheck, onAutoCheckChange }: Props) {
         <input
           id="setting-auto_update_check"
           type="checkbox"
+          className="switch"
           checked={autoCheck}
           onChange={(event) => onAutoCheckChange(event.target.checked)}
         />

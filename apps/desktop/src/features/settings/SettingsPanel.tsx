@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Settings } from "../../lib/ipc";
 import { RecoveryKitCard } from "../recovery/RecoveryKitCard";
+import { LeakCheckSetting } from "../security/LeakCheckSetting";
 import { ChangePassword } from "./ChangePassword";
 import { ErrorText } from "../../components/ErrorText";
 import { isAndroid } from "../../lib/platform";
@@ -128,6 +129,7 @@ export function SettingsPanel({ settings, onSave }: Props) {
             </select>
           </div>
         ))}
+        <LeakCheckSetting />
       </div>
       <p className="settings-status" role="status">
         {status === "saving" && "Saving…"}

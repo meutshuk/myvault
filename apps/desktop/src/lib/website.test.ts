@@ -21,6 +21,13 @@ describe("describeWebsite", () => {
     });
   });
 
+  it.each(["http://localhost:3000", "http://app.localhost", "http://127.0.0.1:8080/admin", "http://[::1]/"])(
+    "does not warn about %s, which never leaves this device",
+    (address) => {
+      expect(describeWebsite(address).insecure).toBe(false);
+    },
+  );
+
   it("names a remembered Android app, which is nothing to open", () => {
     expect(describeWebsite("androidapp://com.github.android")).toEqual({
       text: "com.github.android",

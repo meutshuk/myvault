@@ -79,6 +79,9 @@ export function settingsSectionOf(route: Route): SettingsSection | null {
 /** An editor for a new item or an existing one; what it edits is held by the shell. */
 export const EDITOR_ROUTE: Route = { id: "editor", title: "Editor" };
 
+/** What the password check found, opened from Home. */
+export const SECURITY_ROUTE: Route = { id: "security", title: "Security" };
+
 /** Deleted items, opened from Home. */
 export const TRASH_ROUTE: Route = { id: "trash", title: "Trash" };
 

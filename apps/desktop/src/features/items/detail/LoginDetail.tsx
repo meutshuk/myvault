@@ -3,6 +3,7 @@ import { useState } from "react";
 import { IconButton } from "../../../components/Button";
 import { FieldCard, ValueRow } from "../../../components/ItemParts";
 import type { HostRef, LoginItem } from "../../../lib/ipc";
+import { OneTimeCodeHint } from "../../security/ItemAlert";
 import { OneTimeCode } from "../OneTimeCode";
 import type { CopyButtonFor } from "./copy";
 import { ColouredSecret, LinkedHosts, NoteBlock } from "./parts";
@@ -61,6 +62,7 @@ export function LoginDetail({ id, item, copy, usedBy, onSelect }: Props) {
         )}
       </FieldCard>
       <WebsitesCard id={id} urls={item.urls} />
+      <OneTimeCodeHint id={id} />
       {item.notes && <NoteBlock text={item.notes} copy={copy("notes")} />}
     </>
   );

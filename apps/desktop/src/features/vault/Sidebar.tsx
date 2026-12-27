@@ -30,6 +30,10 @@ type Props = {
   onOpenSession: (id: string) => void;
   onReconnect: (id: string) => void;
   onDismissSession: (id: string) => void;
+  /** How many logins have a password problem. */
+  atRisk: number;
+  securityActive: boolean;
+  onSecurity: () => void;
   trashCount: number;
   trashActive: boolean;
   onTrash: () => void;
@@ -173,21 +177,23 @@ type NavItemProps = {
   pressed?: boolean;
   /** A screen of its own. */
   current?: boolean;
+  /** The count is a number of things to fix. */
+  alert?: boolean;
 };
 
-function NavItem({ icon, label, count, onClick, pressed, current }: NavItemProps) {
+function NavItem({ icon, label, count, onClick, pressed, current, alert }: NavItemProps) {
   return (
     <button
       type="button"
       className="nav-item"
       aria-pressed={pressed}
       aria-current={current ? "page" : undefined}
-      aria-label={count === undefined ? undefined : `${label}, ${count}`}
+      aria-label={count === undefined ? undefined : `${label}, ${count}${alert ? " to fix" : ""}`}
       onClick={onClick}
     >
       <Icon name={icon} />
       <span className="nav-label">{label}</span>
-      {count !== undefined && <span className="nav-count">{count}</span>}
+      {count !== undefined && <span className={`nav-count${alert ? " is-alert" : ""}`}>{count}</span>}
     </button>
   );
 }
@@ -209,6 +215,9 @@ export function Sidebar({
   onOpenSession,
   onReconnect,
   onDismissSession,
+  atRisk,
+  securityActive,
+  onSecurity,
   trashCount,
   trashActive,
   onTrash,
@@ -327,6 +336,14 @@ export function Sidebar({
 
       <hr className="nav-rule" />
       <div className="nav-list">
+        <NavItem
+          icon="shieldCheck"
+          label="Security"
+          count={atRisk || undefined}
+          alert
+          current={securityActive}
+          onClick={onSecurity}
+        />
         <NavItem icon="trash" label="Trash" count={trashCount} current={trashActive} onClick={onTrash} />
       </div>
 

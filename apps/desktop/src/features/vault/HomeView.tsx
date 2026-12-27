@@ -7,6 +7,7 @@ import { useNow } from "../../lib/useNow";
 import { ItemRow } from "../items/ItemRow";
 import { rowActions } from "../items/rowActions";
 import type { CopyItemField } from "../items/useCopyField";
+import { SecurityStrip } from "../security/SecurityStrip";
 import { homeItems } from "./itemFilter";
 
 type Props = {
@@ -15,10 +16,11 @@ type Props = {
   onCopy: CopyItemField;
   onConnect: (id: string) => void;
   onAllItems: () => void;
+  onSecurity: () => void;
 };
 
-/** The first screen after unlocking: what is used most, and what changed last. */
-export function HomeView({ items, onOpen, onCopy, onConnect, onAllItems }: Props) {
+/** The first screen after unlocking: what needs care, what is used most, and what changed last. */
+export function HomeView({ items, onOpen, onCopy, onConnect, onAllItems, onSecurity }: Props) {
   const now = useNow(60_000);
   const { favorites, recent } = useMemo(() => homeItems(items), [items]);
   const rows = (list: ItemIndexEntry[]) =>
@@ -34,6 +36,7 @@ export function HomeView({ items, onOpen, onCopy, onConnect, onAllItems }: Props
   return (
     <div className="wide-pane">
       <h1 className="page-title">Home</h1>
+      <SecurityStrip onOpen={onSecurity} />
       <div className="home-panels">
         <section className="card panel" aria-labelledby="home-favorites">
           <header className="panel-head">

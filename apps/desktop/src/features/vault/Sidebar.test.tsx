@@ -10,6 +10,9 @@ function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   const props: Parameters<typeof Sidebar>[0] = {
     homeActive: false,
     onHome: vi.fn(),
+    atRisk: 0,
+    securityActive: false,
+    onSecurity: vi.fn(),
     trashCount: 0,
     trashActive: false,
     onTrash: vi.fn(),

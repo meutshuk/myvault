@@ -373,7 +373,7 @@ pub fn list_logins(conn: &Connection, session: &VaultSession) -> Result<Vec<Logi
 /// Loads an item, changes its organisation data, and saves it again. Saving bumps the
 /// version and marks it dirty, so the change syncs like any other edit. The secrets
 /// are decrypted and re-encrypted here and never leave Rust.
-fn update_meta(
+pub(crate) fn update_meta(
     conn: &Connection,
     session: &VaultSession,
     id: &str,
@@ -605,7 +605,8 @@ pub fn clear_old_passwords(conn: &Connection, session: &VaultSession, id: &str) 
 
 /// Saves an item the person edited. The files of an item are not part of editing, only
 /// the attachment commands change them, so whatever list the editor sent back is
-/// replaced by the stored one (none, for a new item). The same goes for its old passwords.
+/// replaced by the stored one (none, for a new item). The same goes for its old passwords
+/// and its ignored warnings.
 /// Saving an item that another device moved to the trash meanwhile brings it back.
 pub fn save_edited_item(
     conn: &Connection,
@@ -615,21 +616,17 @@ pub fn save_edited_item(
 ) -> Result<String> {
     let mut payload = payload.clone();
     // What the editor does not own: the files an item holds (the attachment commands change
-    // those) and the site icon (the browser extension sets it). Both come from what is stored,
-    // never from what the editor sent, so an edit neither loses them nor invents them.
-    let (attachments, icon) = match &id {
-        Some(existing) => {
-            let stored = get_item(conn, session, existing)?;
-            (
-                stored.meta().attachments.clone(),
-                stored.meta().icon.clone(),
-            )
-        }
-        None => (Vec::new(), None),
+    // those), the site icon (the browser extension sets it) and the warnings to leave out.
+    // They come from what is stored, never from what the editor sent, so an edit neither
+    // loses them nor invents them.
+    let stored = match &id {
+        Some(existing) => get_item(conn, session, existing)?.meta().clone(),
+        None => ItemMeta::default(),
     };
     if let Some(meta) = payload.meta_mut() {
-        meta.attachments = attachments;
-        meta.icon = icon;
+        meta.attachments = stored.attachments;
+        meta.icon = stored.icon;
+        meta.ignored_problems = stored.ignored_problems;
         meta.trashed_at = None;
         // For an item that exists, `save_item` puts the stored ones back.
         meta.password_history.clear();

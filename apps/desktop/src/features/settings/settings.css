@@ -107,6 +107,47 @@
   color: var(--on-surface-variant);
 }
 
+/* An on/off setting */
+.settings-row .switch {
+  position: relative;
+  justify-self: end;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-full);
+  appearance: none;
+  background: var(--surface-container-high);
+  cursor: pointer;
+}
+
+.settings-row .switch::before {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--on-surface-variant);
+  content: "";
+  transition: left var(--duration-state);
+}
+
+.settings-row .switch:checked {
+  border-color: var(--secondary);
+  background: var(--secondary);
+}
+
+.settings-row .switch:checked::before {
+  left: 22px;
+  background: var(--on-secondary);
+}
+
+.settings-row .switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .settings-status {
   min-height: 1.4em;
   font-size: var(--text-sm);

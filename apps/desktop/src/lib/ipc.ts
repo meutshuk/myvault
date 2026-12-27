@@ -316,6 +316,31 @@ export type ImportSummary = {
   ssh_hosts: number;
 };
 
+/** One thing wrong with a login. Other logins are named by item id; there is never a password. */
+export type SecurityProblem =
+  | { kind: "leaked" }
+  | { kind: "reused"; same_as: string[] }
+  | { kind: "weak"; why: "common" | "guessable" }
+  | { kind: "weak"; why: "short"; length: number }
+  | { kind: "http"; urls: string[] }
+  | { kind: "code" };
+
+export type SecurityCheck = {
+  /** How many logins were looked at. */
+  checked: number;
+  /** By item id, the most serious problem first. Logins without a problem are left out. */
+  problems: Record<string, SecurityProblem[]>;
+  /** How many warnings the person ignores. */
+  ignored: number;
+  /** Null while the leak check is off. */
+  leak_check: {
+    /** When every password was last asked about, in Unix seconds. */
+    checked_at: number | null;
+    /** There are passwords the leak service has not been asked about lately. */
+    due: boolean;
+  } | null;
+};
+
 export function toMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -348,6 +373,14 @@ export const api = {
   oldPasswordsClear: (id: string) => invoke<void>("old_passwords_clear", { id }),
   /** Opens one of the login's own saved websites in the browser. */
   itemOpenWebsite: (id: string, index: number) => invoke<void>("item_open_website", { id, index }),
+  /** Checks every login's password and websites on this device. */
+  securityCheck: () => invoke<SecurityCheck>("security_check"),
+  problemIgnore: (id: string, problem: SecurityProblem["kind"], ignored: boolean) =>
+    invoke<void>("problem_ignore", { id, problem, ignored }),
+  problemsShowAgain: () => invoke<void>("problems_show_again"),
+  leakCheckSet: (on: boolean) => invoke<void>("leak_check_set", { on }),
+  /** Asks the leak service about the passwords that are due, or about all of them. */
+  leakCheckRun: (everything: boolean) => invoke<void>("leak_check_run", { everything }),
   itemSetFavorite: (id: string, favorite: boolean) =>
     invoke<void>("item_set_favorite", { id, favorite }),
   itemSetFolder: (id: string, folderId: string | null) =>

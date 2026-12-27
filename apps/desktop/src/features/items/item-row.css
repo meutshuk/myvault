@@ -76,6 +76,16 @@
   white-space: nowrap;
 }
 
+.row-warning {
+  display: inline-flex;
+  flex: none;
+  color: var(--warning);
+}
+
+.row-warning.is-bad {
+  color: var(--error);
+}
+
 .row-time {
   flex: none;
   padding-right: 4px;
