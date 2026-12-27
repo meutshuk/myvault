@@ -37,6 +37,10 @@ pub enum AppError {
     Serde(#[from] serde_json::Error),
     #[error("clipboard error")]
     Clipboard,
+    #[error("nothing to copy")]
+    NothingToCopy,
+    #[error("could not open the browser")]
+    OpenWebsite,
     #[error("ssh error")]
     Ssh,
     #[error("ssh authentication failed")]

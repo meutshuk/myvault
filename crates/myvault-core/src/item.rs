@@ -319,6 +319,13 @@ impl ItemPayload {
                 },
                 "cardholder_name",
             ) => Some(cardholder_name),
+            (
+                ItemPayload::Login { notes, .. }
+                | ItemPayload::Card { notes, .. }
+                | ItemPayload::SshKey { notes, .. }
+                | ItemPayload::SshHost { notes, .. },
+                "notes",
+            ) => Some(notes),
             _ => None,
         }
     }

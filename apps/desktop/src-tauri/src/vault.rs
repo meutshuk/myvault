@@ -31,6 +31,13 @@ pub struct ItemIndexEntry {
     /// A small picture of the site (a PNG `data:` URL) the browser extension saved with a login.
     /// Cosmetic and not a secret; the editor never sets it (see `save_edited_item`).
     pub icon: Option<String>,
+    /// A login's websites, so that search finds them.
+    pub urls: Vec<String>,
+    /// Whether a login can make one-time codes. Never the secret or a code.
+    pub has_totp: bool,
+    /// When this device first had the item, which for one made elsewhere can be later than
+    /// when it was made.
+    pub created_at: String,
     pub updated_at: String,
 }
 
@@ -767,6 +774,10 @@ pub(crate) fn release_files(conn: &Connection, session: &VaultSession) {
 }
 
 pub(crate) fn index_entry(record: &ItemRecord, payload: &ItemPayload) -> ItemIndexEntry {
+    let (urls, has_totp) = match payload {
+        ItemPayload::Login { urls, totp, .. } => (urls.clone(), !totp.trim().is_empty()),
+        _ => (Vec::new(), false),
+    };
     ItemIndexEntry {
         id: record.id.clone(),
         item_type: record.item_type.clone(),
@@ -776,6 +787,9 @@ pub(crate) fn index_entry(record: &ItemRecord, payload: &ItemPayload) -> ItemInd
         favorite: payload.meta().favorite,
         folder_id: payload.meta().folder_id.clone(),
         icon: payload.meta().icon.clone(),
+        urls,
+        has_totp,
+        created_at: record.created_at.clone(),
         updated_at: record.updated_at.clone(),
     }
 }
@@ -1032,6 +1046,33 @@ mod tests {
             }],
             notes: String::new(),
         }
+    }
+
+    #[test]
+    fn the_index_says_when_an_item_was_added_and_whether_it_makes_codes() {
+        let conn = storage::open_in_memory().unwrap();
+        let session = unlocked_session(&conn);
+        let id = save_item(&conn, &session, None, &login("Mail")).unwrap();
+        let entry = |id: &str| {
+            let entries = list_items(&conn, &session).unwrap();
+            entries.into_iter().find(|entry| entry.id == id).unwrap()
+        };
+        let added = entry(&id);
+        assert!(!added.has_totp);
+        assert_eq!(added.urls, ["example.com"]);
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let mut with_code = login("Mail");
+        if let ItemPayload::Login { totp, .. } = &mut with_code {
+            *totp = "JBSWY3DPEHPK3PXP".to_string();
+        }
+        save_item(&conn, &session, Some(id.clone()), &with_code).unwrap();
+        let edited = entry(&id);
+        assert!(edited.has_totp);
+        assert_eq!(edited.created_at, added.created_at);
+        assert!(edited.updated_at > added.updated_at);
+        let json = serde_json::to_string(&edited).unwrap();
+        assert!(!json.contains("JBSWY3DPEHPK3PXP") && !json.contains("s3cret"));
     }
 
     #[test]
@@ -1799,7 +1840,7 @@ mod tests {
         assert_eq!(payload.field("code"), Some("123"));
         assert_eq!(payload.field("pin"), Some("4321"));
         assert_eq!(payload.field("cardholder_name"), Some("Alex Doe"));
-        assert_eq!(payload.field("notes"), None);
+        assert_eq!(payload.field("notes"), Some("Travel card"));
         assert_eq!(payload.field("password"), None);
     }
 
