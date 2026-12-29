@@ -26,8 +26,8 @@ def test_the_version_is_the_same_everywhere_it_is_shown() -> None:
         assert tags == [__version__], name
 
 
-def test_the_beta_stack_shares_no_name_with_the_real_one() -> None:
-    """Both run on one Docker network and one PostgreSQL, so a shared name would mix them."""
+def test_the_beta_stack_shares_nothing_with_the_real_one() -> None:
+    """It has its own database, network and tunnel, so it can never reach the real vaults."""
 
     def names(file: str) -> set[str]:
         text = (REPO / file).read_text()
@@ -38,4 +38,8 @@ def test_the_beta_stack_shares_no_name_with_the_real_one() -> None:
 
     real, beta = names("docker-compose.shared.yml"), names("docker-compose.beta.yml")
     assert real == {"myvault", "myvault-api"}
-    assert beta == {"myvault-beta", "myvault-api-beta", "myvault_beta"}
+    assert {"myvault-beta", "myvault-api-beta", "myvault-db-beta", "myvault_beta"} <= beta
+    assert not real & beta
+    text = (REPO / "docker-compose.beta.yml").read_text()
+    assert "@myvault-db-beta:5432/" in text
+    assert "external:" not in text and "ports:" not in text

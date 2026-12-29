@@ -1,26 +1,62 @@
 name: myvault-beta
 
-# The sync server for MyVault Beta, beside the real one from docker-compose.shared.yml. Deploy it
-# as a second Dockhand stack that follows `develop`; the real stack follows `main`.
+# The sync server for MyVault Beta, on a Docker host of its own (docs/SELF_HOSTING.md). It brings
+# its own PostgreSQL and Cloudflare Tunnel, so it shares nothing with the real server and opens
+# no port. Deploy it as a Dockhand Git stack that follows `develop`; the real one follows `main`.
 #
-# Everything that could mix the two is different here: the project, service, container and image
-# names, and the database and its role. The service name matters most. Both stacks share one
-# Docker network, where it is a host name, so a shared one would send real traffic to the beta.
-#
-# Variables: the same as docker-compose.shared.yml, with new values for JWT_SECRET and
-# MYVAULT_DB_PASSWORD, and PUBLIC_BASE_URL set to the beta address.
+# Variables (Dockhand stack variables; mark the ones in the first line as secret):
+#   JWT_SECRET, MYVAULT_DB_PASSWORD, CLOUDFLARE_TUNNEL_TOKEN, SMTP_PASSWORD   secret
+#   PUBLIC_BASE_URL, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_FROM, SMTP_STARTTLS
+# Use new values for the secrets, never the real server's.
 
 services:
   myvault-api-beta:
+    # The settings, health check and limits are the real server's.
     extends:
       file: docker-compose.shared.yml
       service: myvault-api
     image: myvault-api-beta:0.3.0
     container_name: myvault-api-beta
     environment:
-      DATABASE_URL: postgresql+asyncpg://myvault_beta:${MYVAULT_DB_PASSWORD:?set MYVAULT_DB_PASSWORD}@${DB_HOST:-postgres}:5432/myvault_beta
+      DATABASE_URL: postgresql+asyncpg://myvault_beta:${MYVAULT_DB_PASSWORD:?set MYVAULT_DB_PASSWORD}@myvault-db-beta:5432/myvault_beta
+    depends_on:
+      myvault-db-beta:
+        condition: service_healthy
+
+  myvault-db-beta:
+    image: postgres:16-alpine
+    container_name: myvault-db-beta
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: myvault_beta
+      # Used only when the database is first made. Changing it later does not change the password.
+      POSTGRES_PASSWORD: ${MYVAULT_DB_PASSWORD:?set MYVAULT_DB_PASSWORD}
+      POSTGRES_DB: myvault_beta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U myvault_beta -d myvault_beta"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [shared]
+
+  cloudflared-beta:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared-beta
+    restart: unless-stopped
+    # The public hostname is set in Cloudflare and points to http://myvault-api-beta:8000.
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      myvault-api-beta:
+        condition: service_healthy
+    networks: [shared]
 
 networks:
+  # The name comes from docker-compose.shared.yml. Here it is this stack's own network.
   shared:
-    external: true
-    name: ${SHARED_NETWORK:-backend}
+
+volumes:
+  pgdata:

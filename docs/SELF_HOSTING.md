@@ -78,22 +78,22 @@ publishes no port, and is reached as `myvault-api:8000`.
 
 The API applies its migrations on start.
 
-**A second stack for MyVault Beta.** The beta app (`docs/RELEASING.md`) needs a server of its own, so
-unreleased server code never reaches real vaults. Keep the real stack on the `main` branch.
+**A server for MyVault Beta.** The beta app (`docs/RELEASING.md`) needs a server of its own, so
+unreleased server code never reaches real vaults. `docker-compose.beta.yml` is a whole stack (API,
+PostgreSQL and tunnel) for a second Docker host, such as another Proxmox container, managed from the
+same Dockhand. Keep the real stack on the `main` branch.
 
-1. On the shared PostgreSQL:
-
-   ```sql
-   CREATE ROLE myvault_beta LOGIN PASSWORD '<random>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
-   CREATE DATABASE myvault_beta OWNER myvault_beta;
-   REVOKE CONNECT ON DATABASE myvault_beta FROM PUBLIC;
-   ```
-
-2. In Dockhand, create a stack from Git on the `develop` branch with compose file
-   `docker-compose.beta.yml`. Set the same variables as above, with a **new** `JWT_SECRET`, the new
-   role's `MYVAULT_DB_PASSWORD`, and `PUBLIC_BASE_URL` as the beta address.
-3. In NPM, add a proxy host such as `sync-beta.example.com` -> `http`, `myvault-api-beta`, `8000`.
-4. Check `https://sync-beta.example.com/health`, then set the repository variable
+1. **Agent.** On the beta host, run Dockhand's agent, [Hawser](https://github.com/Finsys/hawser), in
+   standard mode with a token of your own. In Dockhand, add the host under Settings > Environments.
+2. **Tunnel.** In Cloudflare, create a second tunnel with the public hostname
+   `sync-beta.example.com` -> `HTTP`, `myvault-api-beta:8000`. Copy its token. Its own DNS record
+   wins over a `*.example.com` one. The name needs exactly one label before the domain: Cloudflare's
+   free certificate does not cover `beta.sync.example.com`.
+3. **Stack.** In that environment, create a stack from Git on the `develop` branch with compose file
+   `docker-compose.beta.yml`. Set the variables above, with **new** values for `JWT_SECRET` and
+   `MYVAULT_DB_PASSWORD` (letters and digits), the tunnel's token as `CLOUDFLARE_TUNNEL_TOKEN`, and
+   `PUBLIC_BASE_URL` as the beta address. PostgreSQL makes the database on the first start.
+4. **Check** `https://sync-beta.example.com/health`, then set the repository variable
    `MYVAULT_BETA_SYNC_URL` to that address.
 
 **Backups on this setup.** Run `deploy/backup.sh` from the host with
