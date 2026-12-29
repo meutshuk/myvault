@@ -45,6 +45,9 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
+    // Icons that replace the real one in src/main/res: red in the beta, and red with a DEV badge in
+    // every debug build (src/debug/res, which Gradle finds by itself).
+    if (isBeta) sourceSets.getByName("release").res.srcDir("src/beta/res")
     signingConfigs {
         if (keystoreProperties.containsKey("storeFile")) {
             create("release") {
