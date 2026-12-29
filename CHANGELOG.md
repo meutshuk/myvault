@@ -7,6 +7,13 @@ version).
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-30
+
+### Fixed
+
+- Mac: a downloaded copy is no longer called "damaged". macOS still asks you to allow it the first time,
+  under Privacy & Security.
+
 ## [0.2.3] - 2026-12-22
 
 ### Added
