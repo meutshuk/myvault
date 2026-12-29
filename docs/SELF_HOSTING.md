@@ -96,6 +96,25 @@ unreleased server code never reaches real vaults. Keep the real stack on the `ma
 4. Check `https://sync-beta.example.com/health`, then set the repository variable
    `MYVAULT_BETA_SYNC_URL` to that address.
 
+The address needs exactly one label before the domain: Cloudflare's free certificate does not cover
+`beta.sync.example.com`.
+
+*On a Docker host of its own* (another Proxmox container, say), the stack is the same: it runs only the
+API and joins a network called `backend`. Give that host the rest first. In Dockhand, add it as a second
+environment through its agent, [Hawser](https://github.com/Finsys/hawser), and deploy the stack there.
+
+```bash
+docker network create backend
+docker run -d --name postgres --restart unless-stopped --network backend \
+  -e POSTGRES_USER=myvault_beta -e POSTGRES_DB=myvault_beta -e POSTGRES_PASSWORD='<random>' \
+  -v pgdata:/var/lib/postgresql/data postgres:16-alpine
+docker run -d --name cloudflared --restart unless-stopped --network backend \
+  -e TUNNEL_TOKEN='<token>' cloudflare/cloudflared:latest tunnel --no-autoupdate run
+```
+
+That makes the role and database, so skip step 1. Instead of step 3, give the new tunnel the public
+hostname `sync-beta.example.com` -> `HTTP`, `myvault-api-beta:8000`.
+
 **Backups on this setup.** Run `deploy/backup.sh` from the host with
 `BACKUP_PG_CONTAINER=postgres` (see the script header). A layout that survives Dockhand
 redeploys, because the Dockhand clone is not a stable place for scripts:
