@@ -45,14 +45,20 @@ FastAPI/PostgreSQL sync backend. SSH via russh, terminal via xterm.js.
 
 ## Development
 
-Prerequisites: Node 20+ with pnpm, Rust stable, [uv](https://docs.astral.sh/uv/),
-Docker (to run the backend).
+Prerequisites: Node 20.12+ with pnpm, Rust stable, [uv](https://docs.astral.sh/uv/).
+Docker only to run the backend the way an operator does.
 
 ```bash
 pnpm install
 
+# A sync server for MyVault Dev, in its own terminal. No Docker, PostgreSQL or email: it keeps
+# its data in apps/server/myvault-dev.db and prints the sign-up codes.
+pnpm server:dev
+
 # Desktop app (compiles the Rust core, opens MyVault Dev with its own empty vault)
 pnpm dev
+
+# Both read .env.dev, which the first run makes and git ignores. Edit it to use other settings.
 
 # Frontend checks
 pnpm --filter @myvault/desktop test

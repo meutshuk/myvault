@@ -19,6 +19,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.dev.example
 *.db*
 
 # OS / editor

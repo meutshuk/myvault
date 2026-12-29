@@ -33,11 +33,13 @@ uv sync --extra dev
 uv run ruff check . && uv run mypy . && uv run pytest -q
 
 # Run the app
+pnpm server:dev                            # sync server for it: SQLite, codes printed
 pnpm dev                                   # tauri dev (compiles Rust, opens window)
 ```
 
 `pnpm dev` runs as MyVault Dev, with its own empty vault (`tauri.dev.conf.json`). Never start it
-without that config: it would open the owner's real vault.
+without that config: it would open the owner's real vault. The dev commands take their settings from
+`.env.dev` (`scripts/with-dev-env.mjs`), never from the shell or `.env`.
 
 **macOS toolchain quirk:** if linking fails with "You have not agreed to the Xcode
 license agreements", either run `sudo xcodebuild -license accept` once, or prefix
