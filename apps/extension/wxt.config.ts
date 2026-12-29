@@ -4,7 +4,8 @@ import { buildManifest } from "./src/manifest";
 // The sync server is fixed when the extension is built, like the desktop app's
 // MYVAULT_SYNC_URL. It is not a setting and is never typed into the UI.
 const syncUrl = process.env.WXT_MYVAULT_SYNC_URL ?? "http://127.0.0.1:8000";
-// "beta" builds MyVault Beta, a separate extension (.github/workflows/beta.yml).
+// "beta" builds MyVault Beta, a separate extension (.github/workflows/beta.yml). `wxt` on its own
+// (`pnpm extension:dev`) makes MyVault Dev.
 const channel = process.env.WXT_MYVAULT_CHANNEL;
 
 export default defineConfig({
@@ -20,5 +21,6 @@ export default defineConfig({
       if (manifest.action) manifest.action.default_title = manifest.name;
     },
   },
-  manifest: ({ browser }) => buildManifest({ browser, syncUrl, channel }),
+  manifest: ({ browser, command }) =>
+    buildManifest({ browser, syncUrl, channel: channel ?? (command === "serve" ? "dev" : undefined) }),
 });

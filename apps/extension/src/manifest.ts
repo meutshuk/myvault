@@ -4,8 +4,13 @@ type Options = {
   browser: string;
   /** Origin of the sync server this build talks to, e.g. `https://vault.example.com`. */
   syncUrl: string;
-  /** `beta` makes a separate extension that installs beside the real one. */
+  /** `beta` and `dev` make separate extensions that install beside the real one. */
   channel?: string;
+};
+
+const TEST_CHANNELS: Record<string, { name: string; geckoId: string }> = {
+  beta: { name: "MyVault Beta", geckoId: "myvault-extension-beta@myvault.local" },
+  dev: { name: "MyVault Dev", geckoId: "myvault-extension-dev@myvault.local" },
 };
 
 /** The origin pattern the extension may call: `https://host/*`. */
@@ -17,8 +22,8 @@ export function syncHostPattern(syncUrl: string): string {
 const ICON_SIZES = [16, 32, 48, 128];
 
 export function buildManifest({ browser, syncUrl, channel }: Options): UserManifest {
-  const beta = channel === "beta";
-  const name = beta ? "MyVault Beta" : "MyVault";
+  const test = channel ? TEST_CHANNELS[channel] : undefined;
+  const name = test?.name ?? "MyVault";
   const manifest: UserManifest = {
     name,
     description: "Zero-knowledge password manager: autofill and save logins, cards and notes.",
@@ -41,13 +46,13 @@ export function buildManifest({ browser, syncUrl, channel }: Options): UserManif
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
     },
   };
-  if (beta) {
-    manifest.icons = Object.fromEntries(ICON_SIZES.map((size) => [size, `icon-beta/${size}.png`]));
+  if (test) {
+    manifest.icons = Object.fromEntries(ICON_SIZES.map((size) => [size, `icon-${channel}/${size}.png`]));
   }
   if (browser === "firefox") {
     manifest.browser_specific_settings = {
       gecko: {
-        id: beta ? "myvault-extension-beta@myvault.local" : "myvault-extension@myvault.local",
+        id: test?.geckoId ?? "myvault-extension@myvault.local",
         // data_collection_permissions needs Firefox 140, and 142 on Android.
         strict_min_version: "142.0",
         // What leaves the browser: the email, a key derived from the master password (not the

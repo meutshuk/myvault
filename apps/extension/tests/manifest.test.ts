@@ -50,17 +50,26 @@ describe("manifest", () => {
     expect(buildManifest({ browser: "chrome", ...opts }).browser_specific_settings).toBeUndefined();
   });
 
-  it("makes the beta a separate extension with the same permissions", () => {
-    const opts = { browser: "firefox", syncUrl: "https://sync-beta.example.com" };
-    const real = buildManifest(opts);
-    const beta = buildManifest({ ...opts, channel: "beta" });
+  it("keeps the real extension's name and icon without a channel", () => {
+    const real = buildManifest({ browser: "firefox", syncUrl: "https://sync.example.com" });
     expect(real.name).toBe("MyVault");
     expect(real.icons).toBeUndefined();
-    expect(beta.name).toBe("MyVault Beta");
-    expect(beta.icons).toHaveProperty("128", "icon-beta/128.png");
-    expect(beta.browser_specific_settings?.gecko?.id).not.toBe(real.browser_specific_settings?.gecko?.id);
-    expect(beta.permissions).toEqual(real.permissions);
-    expect(beta.host_permissions).toEqual(["https://sync-beta.example.com/*"]);
-    expect(beta.content_security_policy).toEqual(real.content_security_policy);
+    expect(real.browser_specific_settings?.gecko?.id).toBe("myvault-extension@myvault.local");
+  });
+
+  it.each([
+    ["beta", "MyVault Beta"],
+    ["dev", "MyVault Dev"],
+  ])("makes %s a separate extension with the same permissions", (channel, name) => {
+    const opts = { browser: "firefox", syncUrl: "https://sync-test.example.com" };
+    const real = buildManifest(opts);
+    const test = buildManifest({ ...opts, channel });
+    expect(test.name).toBe(name);
+    expect(test.action?.default_title).toBe(name);
+    expect(test.icons).toHaveProperty("128", `icon-${channel}/128.png`);
+    expect(test.browser_specific_settings?.gecko?.id).toBe(`myvault-extension-${channel}@myvault.local`);
+    expect(test.permissions).toEqual(real.permissions);
+    expect(test.host_permissions).toEqual(["https://sync-test.example.com/*"]);
+    expect(test.content_security_policy).toEqual(real.content_security_policy);
   });
 });
