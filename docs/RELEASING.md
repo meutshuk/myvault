@@ -52,7 +52,7 @@ MyVault and has its own data, account and sync server.
 | Desktop id | `com.myvault.desktop` | `com.myvault.beta` | `com.myvault.dev` |
 | Android id | `com.myvault.app` | `com.myvault.app.beta` | - |
 | Icon | light | red | red with a DEV badge |
-| Sync server | `MYVAULT_SYNC_URL` | `MYVAULT_BETA_SYNC_URL` | `.env` |
+| Sync server | `MYVAULT_SYNC_URL` | `MYVAULT_BETA_SYNC_URL` | `.env.dev`, on your computer |
 | Updates from | the latest release | the `beta` pre-release | nothing |
 
 Pushing to `develop` runs `.github/workflows/beta.yml`, except when only Markdown files or `docs/`

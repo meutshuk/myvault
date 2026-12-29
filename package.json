@@ -5,10 +5,10 @@
   "description": "Self-hosted, open-source password manager with integrated SSH terminal",
   "packageManager": "pnpm@9.4.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "scripts": {
-    "dev": "pnpm --filter @myvault/desktop tauri dev --config src-tauri/tauri.dev.conf.json",
+    "dev": "node scripts/with-dev-env.mjs pnpm --filter @myvault/desktop tauri dev --config src-tauri/tauri.dev.conf.json",
     "build": "pnpm --filter @myvault/desktop tauri build",
     "test": "pnpm -r --if-present test",
     "lint": "pnpm -r --if-present lint",
@@ -16,9 +16,9 @@
     "version:check": "node scripts/version.mjs check",
     "version:set": "node scripts/version.mjs set",
     "test:scripts": "node --test scripts/*.test.mjs",
-    "server:dev": "uv run --directory apps/server uvicorn app.main:app --reload --port 8000",
+    "server:dev": "node scripts/with-dev-env.mjs uv run --extra dev --directory apps/server sh -c \"alembic upgrade head && uvicorn app.main:app --reload --port 8000\"",
     "server:test": "uv run --directory apps/server pytest",
-    "extension:dev": "pnpm --filter @myvault/extension dev",
+    "extension:dev": "node scripts/with-dev-env.mjs pnpm --filter @myvault/extension dev",
     "extension:build": "pnpm --filter @myvault/extension build",
     "extension:build:firefox": "pnpm --filter @myvault/extension build:firefox",
     "extension:zip": "pnpm --filter @myvault/extension zip",
