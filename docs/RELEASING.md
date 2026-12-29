@@ -51,6 +51,7 @@ MyVault and has its own data, account and sync server.
 | Comes from | a `vX.Y.Z` tag on `main` | every push to `develop` | `pnpm dev` |
 | Desktop id | `com.myvault.desktop` | `com.myvault.beta` | `com.myvault.dev` |
 | Android id | `com.myvault.app` | `com.myvault.app.beta` | - |
+| Icon | light | red | red with a DEV badge |
 | Sync server | `MYVAULT_SYNC_URL` | `MYVAULT_BETA_SYNC_URL` | `.env` |
 | Updates from | the latest release | the `beta` pre-release | nothing |
 
@@ -64,8 +65,7 @@ Actions > Beta > Run workflow on `develop`.
   set during the build and never committed.
 - **Mac:** open the `.dmg` once. macOS blocks the first launch: System Settings > Privacy &
   Security > Open Anyway. After that it updates itself.
-- **Android:** install each new APK over the last one. Its launcher icon is the same as MyVault's;
-  the name says Beta.
+- **Android:** install each new APK over the last one.
 - **Extension:** unzip and load it by hand each time (`apps/extension/README.md`).
 - **Server:** the beta stack in `docs/SELF_HOSTING.md`. The workflow stops if its address is unset or
   is the real server's.
@@ -73,6 +73,25 @@ Actions > Beta > Run workflow on `develop`.
   "Re-run failed jobs".
 
 The repository is public, so anyone can download a beta. Use a test account in it, not your vault.
+
+### A beta from your own Mac
+
+To try a branch before it is merged, build the Mac app from it. Nothing is published or signed:
+
+```bash
+MYVAULT_SYNC_URL=https://sync-beta.example.com pnpm --filter @myvault/desktop tauri build \
+  --bundles app --config src-tauri/tauri.beta.conf.json
+```
+
+The app is `target/release/bundle/macos/MyVault Beta.app`. It opens the same data as the published
+beta. Its version is the one in `VERSION`, so it offers to update itself to the published beta.
+
+### Icons
+
+`node scripts/channel-icons.mjs` makes the red and DEV icons from the drawings of the real one
+(`apps/desktop/src-tauri/icons`, `apps/extension/assets`). Run it after changing those, and commit the
+result. DEV is on `pnpm dev`, `pnpm extension:dev` and every Android debug build. An Android debug
+build is still `com.myvault.app`, so it cannot be installed beside the real app.
 
 ## Repository settings
 
