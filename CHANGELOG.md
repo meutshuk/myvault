@@ -50,6 +50,11 @@ version).
   the newer one. Clicking the generate icon twice quickly could leave the site and the vault with
   different passwords.
 - Desktop: copied passwords are marked as secret, so clipboard history apps can skip them.
+
+## [0.2.4] - 2026-12-30
+
+### Fixed
+
 - Mac: a downloaded copy is no longer called "damaged". macOS still asks you to allow it the first time,
   under Privacy & Security.
 

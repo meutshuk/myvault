@@ -2992,7 +2992,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "myvault"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -3028,7 +3028,7 @@ dependencies = [
 
 [[package]]
 name = "myvault-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -3048,7 +3048,7 @@ dependencies = [
 
 [[package]]
 name = "myvault-wasm"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
