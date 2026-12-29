@@ -102,6 +102,8 @@ jobs:
         run: |
           bundle=target/aarch64-apple-darwin/release/bundle
           plist="$bundle/macos/MyVault Beta.app/Contents/Info.plist"
+          # Without a signature over the whole app, macOS calls a downloaded copy damaged.
+          codesign --verify --deep --strict "$bundle/macos/MyVault Beta.app"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.myvault.beta
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
           mkdir out

@@ -64,7 +64,9 @@ Actions > Beta > Run workflow on `develop`.
 - **Version:** after 0.2.3, beta build 41 is `0.2.4-beta.41` (`scripts/version.mjs beta 41`). It is
   set during the build and never committed.
 - **Mac:** open the `.dmg` once. macOS blocks the first launch: System Settings > Privacy &
-  Security > Open Anyway. After that it updates itself.
+  Security > Open Anyway. After that it updates itself. If macOS says "damaged" instead, with no Open
+  Anyway, the app was built without `bundle.macOS.signingIdentity` in `tauri.conf.json`. `-` there
+  signs it without an Apple Developer account.
 - **Android:** install each new APK over the last one.
 - **Extension:** unzip and load it by hand each time (`apps/extension/README.md`).
 - **Server:** the beta stack in `docs/SELF_HOSTING.md`. The workflow stops if its address is unset or
